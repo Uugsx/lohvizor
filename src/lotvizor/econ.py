@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from . import auto
 from .fx import Fx
 
 
@@ -21,6 +22,26 @@ class Deal:
 
     def as_dict(self) -> dict[str, float]:
         return self.__dict__.copy()
+
+
+COSTS = ("shipping", "duty", "fees", "reserve")
+
+
+def counted(econ: dict[str, Any], default: tuple[str, ...] = COSTS) -> tuple[str, ...]:
+    """Какие расходы вычитать. Пользователь выбирает их галочками на странице, хранится в econ.count."""
+    chosen = econ.get("count")
+    return tuple(c for c in COSTS if c in chosen) if isinstance(chosen, list) else default
+
+
+def average(econ: dict[str, Any], name: str) -> bool:
+    """Брать ли среднее вместо своей цифры: пустое поле на странице."""
+    return name in (econ.get("auto") or ())
+
+
+def rates(econ: dict[str, Any]) -> tuple[float, float]:
+    """(размещение, запас на торг) долей от цены продажи."""
+    return (auto.FEES if average(econ, "fees") else float(econ.get("fees_pct") or 0),
+            auto.RESERVE if average(econ, "reserve") else float(econ.get("reserve_pct") or 0))
 
 
 def evaluate(buy_price: float | None, buy_cur: str, sell_price: float | None,
@@ -51,8 +72,11 @@ def evaluate(buy_price: float | None, buy_cur: str, sell_price: float | None,
         duty_rub = 0.0
 
     shipping = float(econ.get("shipping_rub") or 0)
-    fees = sell_rub * float(econ.get("fees_pct") or 0)
-    reserve = sell_rub * float(econ.get("reserve_pct") or 0)
+    fees_pct, reserve_pct = rates(econ)
+    fees, reserve = sell_rub * fees_pct, sell_rub * reserve_pct
+    use = counted(econ)
+    duty_rub, shipping, fees, reserve = (cost if name in use else 0.0 for name, cost in (
+        ("duty", duty_rub), ("shipping", shipping), ("fees", fees), ("reserve", reserve)))
     profit = sell_rub - buy_rub - duty_rub - shipping - fees - reserve
     return Deal(
         buy_rub=round(buy_rub, 2), sell_rub=round(sell_rub, 2),

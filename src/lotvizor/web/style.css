@@ -294,3 +294,12 @@ body.pro .brand p, body.pro .topActions > .where > span { display: none; } body.
 body.pro .top { gap: 16px; } body.pro .stats { gap: 14px; } body.pro .topActions { gap: 8px; }
 #boards-all { margin-top: 8px; }
 @media (max-width: 720px) { .topActions { justify-content: flex-start; } }
+.scan-note { margin-bottom: 14px; }
+.flip { display: grid; gap: 2px; width: 100%; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
+.flip-sum { color: var(--ok); font-size: 16px; } .flip .muted { font-size: 13px; } .flip-warn { margin-top: 12px; }
+.modes { flex-wrap: wrap; }
+.costs { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 20px 0 0; padding: 12px 16px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+.costs legend { float: left; width: 100%; padding: 0; font-weight: 600; font-size: 15px; } .cost { display: flex; align-items: center; gap: 8px; min-height: 34px; }
+.cost .check { font-size: 15px; } .cost input[type="number"] { width: 92px; padding: 5px 8px; } .cost input:disabled { opacity: .5; }
+.towns { display: flex; flex-wrap: wrap; gap: 12px; } .towns[hidden] { display: none; } .towns .fld { width: 240px; }
+.costs > p { flex-basis: 100%; font-size: 13px; }

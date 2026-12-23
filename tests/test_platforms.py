@@ -103,7 +103,7 @@ def test_duty_without_route_only_for_known_countries():
     econ = {"duty": {"rf": {"rate": 0.5}, "uz": {"rate": 0.3}}}
     duty = {sell: routes.best(1000, "RUB", 5000, "RUB", "olx_kz", sell, StubFx(), econ).duty_rub
             for sell in ("avito", "olx", "olx_pl")}
-    assert duty == {"avito": 500, "olx": 300, "olx_pl": 0}
+    assert duty == {"avito": 0, "olx": 300, "olx_pl": 0}  # Казахстан и Россия в ЕАЭС: пошлины нет
 
 
 def test_sell_targets_follow_routes(tmp_path):

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from typing import Any
 
-from . import cities, match, routes, sources
+from . import auto, cities, flip, match, routes, sources
 from .analysis import listing_dict, median
 from .config import Config
 from .db import Db
@@ -183,10 +183,16 @@ def summary(items: Items) -> dict[str, Any]:
 
 def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str, keys: list[str],
         stop: list[str] | None = None, weight: float | None = None, accessories: bool = False,
-        note: Callable[[str], None] = lambda text: None, city: str = "") -> dict[str, Any]:
+        note: Callable[[str], None] = lambda text: None, city: str = "",
+        towns: dict[str, str] | None = None) -> dict[str, Any]:
     fx.rates()  # один запрос курсов до параллельных потоков
 
+    def town(key: str) -> str:
+        """Город площадки: свой для её страны, если задан, иначе общий."""
+        return (towns or {}).get(sources.REGISTRY[key].country, city)
+
     def pull(key: str) -> list[Listing]:
+        city = town(key)
         native = cities.city_id(city, key)
         local = not native and cities.filters(city, key)
         deep = key in OLX_SITES
@@ -217,10 +223,10 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     pools: dict[str, Items] = {}
     seen: Counter[str] = Counter()
     for key in keys:
-        src = sources.REGISTRY[key]
+        src, place = sources.REGISTRY[key], town(key)
         rows[key] = {"source": key, "title": src.title, "country": src.country,
-                     "currency": src.currency, "count": 0, "error": "", "items": [],
-                     "city": not city or cities.filters(city, key)}
+                     "currency": src.currency, "count": 0, "error": "", "items": [], "flips": [],
+                     "city": not place or cities.filters(place, key), "town": place}
         markets.append(rows[key])
 
     def take(key: str, found: list[Listing]) -> None:
@@ -237,7 +243,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 continue
             if item.city:
                 seen[item.city] += 1  # куда ещё посмотреть, если в городе пусто
-            if cities.fits(city, item):
+            if cities.fits(town(key), item):
                 good.append((item, rub))
         pools[key] = drop_outliers(good)
 
@@ -280,18 +286,23 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         for item, rub in clean:
             db.upsert_listing(item.to_row(), norm_text(item.title), rub)
         row["items"] = [listing_dict(db.get_listing(item.uid)) for item, _ in clean[:SHOW]]
+        row["flips"] = [{"lot": listing_dict(db.get_listing(item.uid)), "deal": deal}
+                        for item, deal in flip.find(clean, {})]  # чистая разница, расходы вычтет страница
 
     ready = [m for m in markets if m["count"] >= MIN_SAMPLE]
+    # странице нужны все расходы: какие вычитать, пользователь решает галочками уже после поиска
+    econ = {k: v for k, v in (cfg.econ or {}).items() if k not in ("count", "auto", "duty_pct")}
     links = []
     for buy in ready:
         for sell in ready:
             if buy is sell or buy["source"][:6] == sell["source"][:6] == "vinted":
                 continue  # Vinted показывает одни и те же вещи в разных странах
             deal = routes.best(buy["low_rub"], "RUB", sell["median_rub"], "RUB", buy["source"],
-                               sell["source"], fx, cfg.econ or {}, cfg.routes, weight)
+                               sell["source"], fx, econ, cfg.routes, weight)
             if deal:
-                links.append({"buy": buy["source"], "sell": sell["source"], "deal": deal.as_dict(),
+                links.append({"buy": buy["source"], "sell": sell["source"], "deal": {**deal.as_dict(), "auto_shipping": auto.shipping(buy["country"], sell["country"], fx, weight),
+                                       "auto_duty": auto.duty(buy["country"], sell["country"], deal.buy_rub, fx)},
                               "doubtful": deal.margin >= TOO_GOOD})
     links.sort(key=lambda x: (x["deal"]["profit_rub"] <= 0, x["doubtful"],
                               -x["deal"]["profit_rub"]))
-    return {"query": query, "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:20]}
+    return {"query": query, "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}

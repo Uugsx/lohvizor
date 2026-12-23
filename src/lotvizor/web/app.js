@@ -62,13 +62,26 @@ async function refreshState() {
 /* ---------- сделки ---------- */
 const srcTitle = (key) => state.sources.find((s) => s.key === key)?.title || key;
 const dirTitle = (dir) => dir.split("2").map(srcTitle).join(" → ");
-function setDir(buy, sell) {
-  $("#dir-buy").value = buy; $("#dir-sell").value = sell;
+function pickDir(buy, sell) { // одна пара площадок на «Сбор» и «Сделки», помнится до следующего раза
+  $("#dir-buy").value = $("#scan-buy").value = buy; $("#dir-sell").value = $("#scan-sell").value = sell;
   state.dir = buy + "2" + sell;
+  $("#scan-city").hidden = ![buy, sell].includes("olx"); // список городов есть только у OLX.uz
+  try { localStorage.setItem("pair", JSON.stringify([buy, sell])); } catch (e) { /* хранилище закрыто */ }
+}
+function savedPair() {
+  try {
+    const pair = JSON.parse(localStorage.getItem("pair"));
+    if (Array.isArray(pair) && pair.length === 2 && pair.every((k) => state.sources.some((s) => s.key === k))) return pair;
+  } catch (e) { /* испорченная запись */ }
+  return ["olx", "avito"];
+}
+function setDir(buy, sell) {
+  pickDir(buy, sell);
   if (buy === sell) { $("#deals").innerHTML = '<div class="empty">выбери две разные площадки</div>'; $("#marketline").innerHTML = ""; return; }
   loadDeals();
 }
 $("#dir-buy").onchange = $("#dir-sell").onchange = () => setDir($("#dir-buy").value, $("#dir-sell").value);
+$("#scan-buy").onchange = $("#scan-sell").onchange = () => pickDir($("#scan-buy").value, $("#scan-sell").value);
 $("#dir-swap").onclick = () => setDir($("#dir-sell").value, $("#dir-buy").value);
 
 function card(it) {
@@ -253,14 +266,16 @@ $("#btn-scan").onclick = async () => {
   const q = $("#in-q").value.trim();
   if (!q) { $("#scan-log").textContent = "впиши запрос"; return; }
   const log = $("#scan-log"); log.textContent = "";
+  const pair = [$("#scan-buy").value, $("#scan-sell").value];
+  if (pair[0] === pair[1]) { log.textContent = "выбери две разные площадки"; return; }
   let j;
   try {
     const jid = (await api("/api/scan", { method: "POST", body: JSON.stringify({
-      query: q, city_id: Number($("#in-city-q").value), pages: Number($("#in-pages-q").value),
+      query: q, sources: pair, city_id: Number($("#in-city-q").value), pages: Number($("#in-pages-q").value),
     }) })).job;
-    j = await watchJob(jid, (st) => { log.textContent = st.log.join("\n"); log.scrollTop = log.scrollHeight; });
+    j = await watchJob(jid, (st) => { log.textContent = st.log.map(tr).join("\n"); log.scrollTop = log.scrollHeight; });
   } catch (e) { log.textContent += (log.textContent ? "\n" : "") + "ОШИБКА: " + e.message; return; }
-  log.textContent = j.log.join("\n");
+  log.textContent = j.log.map(tr).join("\n");
   state.category = null;
   document.querySelector('.tab[data-view="deals"]').click();
   loadDeals();
@@ -313,7 +328,7 @@ function watchJob(jid, onTick) {
 /* ---------- настройки ---------- */
 async function openSettings() {
   const s = await api("/api/settings");
-  const e = s.econ || {}, d = e.duty || {};
+  const e = state.econ = s.econ || {}, d = e.duty || {};
   $("#in-proxies").value = (s.proxies || []).join("\n");
   $("#in-ship").value = e.shipping_rub ?? 0;
   $("#in-fees").value = (e.fees_pct ?? 0) * 100;
@@ -327,6 +342,16 @@ async function openSettings() {
   $("#in-win-lo").value = w[0]; $("#in-win-hi").value = w[1];
   $("#drawer").classList.add("open");
 }
+/* своя цифра, вписанная здесь, важнее среднего; нетронутые поля остаются средними */
+function autoCosts() {
+  const e = state.econ || {}, d = e.duty || {};
+  if (!Array.isArray(e.auto)) return {};
+  const now = (id) => Number($(id).value) || 0, same = (a, b) => Math.abs(a - (b || 0)) < 1e-9;
+  const kept = { shipping: same(now("#in-ship"), e.shipping_rub), fees: same(now("#in-fees") / 100, e.fees_pct), reserve: same(now("#in-res") / 100, e.reserve_pct),
+    duty: same(now("#in-lim-rf"), d.rf?.free_limit_eur) && same(now("#in-rate-rf") / 100, d.rf?.rate) && same(now("#in-lim-uz"), d.uz?.free_limit_usd) && same(now("#in-rate-uz") / 100, d.uz?.rate) };
+  return { auto: e.auto.filter((k) => kept[k] !== false) };
+}
+
 $("#btn-settings").onclick = openSettings;
 $("#btn-close-drawer").onclick = () => $("#drawer").classList.remove("open");
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#drawer").classList.remove("open"); });
@@ -335,6 +360,7 @@ $("#btn-save").onclick = async () => {
   const body = {
     proxies: $("#in-proxies").value.split("\n").map((x) => x.trim()).filter(Boolean),
     econ: {
+      ...autoCosts(),
       shipping_rub: Number($("#in-ship").value) || 0,
       fees_pct: (Number($("#in-fees").value) || 0) / 100,
       reserve_pct: (Number($("#in-res").value) || 0) / 100,
@@ -347,7 +373,7 @@ $("#btn-save").onclick = async () => {
       price_window: [Number($("#in-win-lo").value) || 0.45, Number($("#in-win-hi").value) || 3.2] },
   };
   await api("/api/settings", { method: "POST", body: JSON.stringify(body) });
-  $("#save-note").textContent = "сохранено";
+  $("#save-note").textContent = "сохранено"; costs.loaded = false; // расходы на главной возьмутся заново
   refreshState();
 };
 
@@ -363,8 +389,9 @@ $("#btn-probe").onclick = async () => {
 async function loadSources() {
   state.sources = await api("/api/sources");
   state.sources.forEach((s) => {
-    ["#dir-buy", "#dir-sell", "#in-feed-src"].forEach((q) => { const o = el("option", null, s.title); o.value = s.key; $(q).append(o); });
+    ["#dir-buy", "#dir-sell", "#scan-buy", "#scan-sell", "#in-feed-src"].forEach((q) => { const o = el("option", null, s.title); o.value = s.key; $(q).append(o); });
   });
+  pickDir(...savedPair());
 }
 
 function table(head, rows) {

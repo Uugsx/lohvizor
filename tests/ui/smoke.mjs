@@ -86,6 +86,41 @@ async function russian() {
   all("#saved button").find((b) => /Не следить/.test(b.textContent))?.click();
   await sleep(1500);
   check(/Пока ни за чем/.test($("#saved").textContent), "«Не следить» не убрал слежение");
+  // перепродажа у себя: выгодные объявления с чистой разницей, расходы включаются галочкой
+  $('#modes [data-mode="flip"]').click();
+  all(".board input").forEach((i) => { i.checked = ["olx"].includes(i.value); });
+  await search(page, "iphone 13 128");
+  const flips = () => all("#home-result .flip-sum").map((x) => x.textContent);
+  const clean = flips();
+  check(clean.length > 0 && clean.every((x) => x.startsWith("Разница")), "нет выгодных объявлений с чистой разницей: " + clean[0]);
+  $('[data-cost="reserve"]').click();
+  check(flips().some((x) => x.startsWith("Останется")) && flips()[0] !== clean[0], "галочка расходов не пересчитала прибыль");
+  $('[data-cost="reserve"]').click();
+  check(flips()[0] === clean[0], "после снятия галочки не вернулась чистая разница");
+  // между странами: у каждой страны свой город
+  $('#modes [data-mode="resell"]').click();
+  all(".board input").forEach((i) => { i.checked = ["olx", "avito"].includes(i.value); });
+  $(".board input").dispatchEvent(new w.Event("change"));
+  check(all("#towns input").length === 2, "нет поля города для каждой страны");
+  $('[data-town="UZ"]').value = "Ташкент"; $('[data-town="UZ"]').dispatchEvent(new w.Event("input"));
+  await search(page, "iphone 13 128");
+  check(/OLX.uz, Ташкент/.test($("#home-result .tablewrap").textContent), "город не попал в поиск: " + $("#home-result .tablewrap").textContent.slice(0, 120));
+  check(/Разница/.test($("#home-result .deal-sum")?.textContent), "между странами нет чистой разницы");
+  $('[data-cost="shipping"]').click();
+  const cost = () => $("#home-result .calc").textContent.match(/Доставка-([\d\s]+)/)?.[1].replace(/\s/g, "");
+  check(Number(cost()) > 0, "пустое поле не дало среднюю доставку");
+  const ownShip = $('[data-cost="shipping"]').closest(".cost").querySelector("input[type=number]");
+  ownShip.value = "50000"; ownShip.dispatchEvent(new w.Event("change"));
+  check(cost() === "50000", "своя цена доставки не подставилась: " + cost());
+  // пару площадок для перепродажи выбирает пользователь, она общая для «Сбора» и «Сделок»
+  check(d.querySelectorAll("#scan-buy option").length > 40, "в «Сборе» нет выбора площадок");
+  $("#scan-buy").value = "avito"; $("#scan-sell").value = "olx";
+  $("#scan-sell").dispatchEvent(new w.Event("change"));
+  $("#in-q").value = "iphone 13";
+  $("#btn-scan").click();
+  await sleep(2500);
+  check(/Avito: найдено 30/.test($("#scan-log").textContent), "сбор не прошёл: " + $("#scan-log").textContent.slice(0, 200));
+  check($("#dir-buy").value === "avito" && $("#dir-sell").value === "olx", "«Сделки» не взяли пару из «Сбора»");
   check(w.location.hash.includes("q=iphone"), "в адресе нет ссылки на поиск");
   page.errors.forEach((e) => problems.push("ошибка JS (ru): " + e));
   w.close();

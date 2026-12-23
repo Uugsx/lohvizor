@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from .econ import Deal, evaluate
+from . import auto
+from .econ import Deal, average, evaluate
 from .fx import Fx
 from .sources import REGISTRY
 
@@ -58,5 +59,14 @@ def best(buy_price: float | None, buy_cur: str, sell_price: float | None, sell_c
             deals.append(deal)
     if deals:
         return max(deals, key=lambda d: d.profit_rub)
-    return evaluate(buy_price, buy_cur, sell_price, sell_cur,
-                    LEGACY.get(REGISTRY[sell].country, ""), fx, econ)
+    home, target = REGISTRY[buy].country, REGISTRY[sell].country
+    if average(econ, "shipping"):
+        econ = {**econ, "shipping_rub": auto.shipping(home, target, fx, weight) or 0}
+    paid: float | None = None
+    if average(econ, "duty"):
+        paid = auto.duty(home, target, buy_rub or 0, fx) or 0.0
+    elif econ.get("duty_pct") is not None:
+        paid = (buy_rub or 0) * float(econ["duty_pct"])
+    elif auto.one_market(home, target):
+        paid = 0.0  # внутри ЕАЭС и ЕС пошлины нет
+    return evaluate(buy_price, buy_cur, sell_price, sell_cur, LEGACY.get(target, ""), fx, econ, paid)

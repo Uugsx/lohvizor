@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from . import __version__, analysis, catalog, compare, engine, match
+from . import __version__, analysis, catalog, compare, engine, match, sources
 from . import setup as setup_mod
 from .bot import Telegram, split_filters, sub_sources
 from .bot import run as run_bot
@@ -33,7 +33,7 @@ from .fx import Fx
 from .http_client import Fetcher
 from .normalize import norm_text
 from .relay import Relay
-from .sources import REGISTRY, avito, of_country, olx, parse_direction
+from .sources import REGISTRY, avito, of_country, olx, parse_direction, simple_search
 
 WEB = Path(__file__).resolve().parent / "web"
 DEFAULT_CITY = 4  # Ташкент
@@ -103,6 +103,7 @@ class CompareIn(BaseModel):
     weight: Amount | None = None
     accessories: bool = False
     city: str = Field(default="", max_length=100)
+    towns: dict[Annotated[str, Field(max_length=2)], Annotated[str, Field(max_length=100)]] = {}  # город для каждой страны
 
 
 def merged(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -145,6 +146,7 @@ class ScanIn(BaseModel):
     city_id: int = DEFAULT_CITY
     pages: int = 3
     with_avito: bool = True
+    sources: Keys | None = None  # свои площадки; без них прежний сбор OLX.uz и Avito
 
 
 class StatusIn(BaseModel):
@@ -312,6 +314,31 @@ class App:
         job.add(f"OLX готово: новых {stored}")
         avito_stats = self.pull_avito(search, job) if with_avito else {}
         return {"stored": stored, "avito": avito_stats}
+
+    def collect(self, keys: list[str], query: str, city_id: int, pages: int, job: Job) -> dict[str, Any]:
+        """Собрать объявления по запросу с любых выбранных площадок."""
+        limit = max(20, min(pages, 10) * 40)
+        out: dict[str, Any] = {}
+        for key in keys:
+            title, stored, found = REGISTRY[key].title, 0, 0
+            search = simple_search(key, query, limit, city_id=city_id if key == "olx" else None)
+            job.add(f"{title}: собираю")
+            error = ""
+            try:
+                for item in sources.fetch(key, self.fetcher, search, relay=self.relay, channel=self.cfg.avito_channel):
+                    found += 1
+                    job.step += 1
+                    price_rub = self.fx.to_rub(item.price, item.currency)
+                    stored += bool(self.db.upsert_listing(item.to_row(), norm_text(item.title), price_rub))
+            except Exception as exc:
+                error = str(exc)[:200]
+            if key == "avito":
+                self.avito_ok, self.avito_note = not error, error
+            job.add(f"{title}: не ответила" if error and not found else f"{title}: найдено {found}, новых {stored}")
+            out[key] = {"found": found, "stored": stored, "error": error}
+        if out and all(row["error"] and not row["found"] for row in out.values()):
+            raise RuntimeError("ни одна площадка не ответила, попробуй позже")
+        return {"sources": out}
 
     def pull_avito(self, search: Search, job: Job) -> dict[str, Any]:
         before = self.db.conn.execute("SELECT COUNT(*) c FROM listings WHERE source='avito'").fetchone()["c"]
@@ -488,7 +515,7 @@ def create_app(cfg_path: str) -> FastAPI:
         def fn(job: Job) -> dict[str, Any]:
             out = compare.run(app.cfg, db(), app.fx, app.fetcher, app.relay, query,
                               payload.sources, payload.stop, payload.weight, payload.accessories, job.add,
-                              city)
+                              city, {c: t.strip() for c, t in payload.towns.items() if t.strip()})
             if price:
                 out["price"] = {"min": price[0], "max": price[1], "cur": price[2]}
             if condition:
@@ -499,7 +526,12 @@ def create_app(cfg_path: str) -> FastAPI:
     # ---------- скан ----------
     @api.post("/api/scan")
     def scan(payload: ScanIn) -> dict[str, Any]:
+        if payload.sources and not norm_text(payload.query):
+            raise HTTPException(422, "нужны слова для поиска")
+
         def fn(job: Job) -> dict[str, Any]:
+            if payload.sources:
+                return app.collect(payload.sources, payload.query, payload.city_id, payload.pages, job)
             return app.scan(payload.category_id, payload.slug, payload.query,
                             payload.city_id, payload.pages, job, payload.with_avito)
         return {"job": app.run_async("scan", fn)}

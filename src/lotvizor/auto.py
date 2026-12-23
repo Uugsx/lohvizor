@@ -1,0 +1,51 @@
+"""Средние расходы, когда своих цифр нет: доставка по зоне и весу, ввоз по правилам страны.
+
+Это прикидка, а не тариф. Доставка по Европе и миру: прайс DHL Paket для частных лиц (2025).
+Между странами СНГ единого прайса нет, там оценка программы. Ввоз: правила на 2026 год.
+"""
+from __future__ import annotations
+
+from .fx import Fx
+
+FEES = 0.05     # продвижение объявления
+RESERVE = 0.06  # торг и брак
+WEIGHT = 0.5    # кг, если вес не указан
+
+EAEU = {"RU", "KZ", "KG", "AM"}  # между собой без пошлины
+CIS = EAEU | {"UZ", "TJ", "GE"}
+EU = {"AT", "BE", "BG", "CZ", "DE", "DK", "ES", "FI", "FR", "GR", "HR", "HU", "IE", "IT", "LT", "NL", "PL",
+      "PT", "RO", "SE", "SI", "SK"}
+EUROPE = EU | {"GB", "NO", "UA"}
+
+# за посылку и за кг
+ZONES = ((CIS, 1400, 800, "RUB"), (EU, 13, 0.7, "EUR"), (EUROPE, 21, 0.9, "EUR"))
+FAR = (36, 7.8, "EUR")
+
+VAT = {**dict.fromkeys(EU, 0.21), "GB": 0.20, "NO": 0.25}  # НДС на ввоз со всей цены
+
+
+def one_market(buy: str, sell: str) -> bool:
+    """Страны без таможни между собой."""
+    return buy == sell or {buy, sell} <= EAEU or {buy, sell} <= EU
+
+
+def shipping(buy: str, sell: str, fx: Fx, weight: float | None = None) -> float | None:
+    if buy == sell:
+        return 0.0
+    base, per_kg, cur = next((z[1:] for z in ZONES if {buy, sell} <= z[0]), FAR)
+    return fx.to_rub(base + per_kg * (weight or WEIGHT), cur)
+
+
+def duty(buy: str, sell: str, buy_rub: float, fx: Fx) -> float | None:
+    """Пошлина и налог на ввоз. None: правил этой страны программа не знает."""
+    if one_market(buy, sell):
+        return 0.0
+    if sell in EAEU:
+        free, rate = fx.to_rub(200, "EUR"), 0.15
+    elif sell == "UZ":
+        free, rate = fx.to_rub(200, "USD"), 0.30
+    elif sell in VAT:
+        free, rate = 0.0, VAT[sell]
+    else:
+        return None
+    return None if free is None else max(0.0, buy_rub - free) * rate

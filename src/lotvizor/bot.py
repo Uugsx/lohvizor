@@ -18,7 +18,7 @@ from typing import Any
 
 import requests
 
-from . import compare
+from . import compare, flip
 from .cities import city_id, filters, fits, latin, split_words
 from .config import Config, load
 from .db import Db
@@ -612,7 +612,7 @@ class Bot:
             if notify:
                 if sent >= MAX_PER_TICK or stuck:
                     continue
-                if not self.send_listing(sub, item, old):
+                if not self.send_listing(sub, item, old, items):
                     # нет связи или бот заблокирован в чате: остальные карточки не шлём,
                     # иначе каждая ждёт свой таймаут; не помечаем, повторим следующим обходом
                     stuck = True
@@ -665,7 +665,23 @@ class Bot:
         if slot > now:
             time.sleep(slot - now)
 
-    def send_listing(self, sub: Any, item: Listing, old_price: float | None) -> bool:
+    def flip_text(self, sub: Any, item: Listing, rub: float | None, items: list[Listing]) -> str:
+        """Сколько останется, если продать здесь же. Цены берём из этого же обхода."""
+        if not rub or sub["price_min"] or sub["price_max"]:
+            return ""  # при фильтре по цене видна только часть рынка, оценка вышла бы кривой
+        stop = [w.strip() for w in (sub["stop"] or "").split(",") if w.strip()]
+        market = [(x, price) for x in items
+                  if (price := self.fx.to_rub(x.price, x.currency)) and compare.relevant(x.title, sub["query"], stop)]
+        deal = flip.estimate(item, rub, compare.drop_outliers(market), self.cfg.econ or {})
+        if not deal or deal["profit_rub"] <= 0 or deal["margin"] < flip.MIN_MARGIN:
+            return ""
+        where = f" в городе {deal['city']}" if deal["city"] else ""
+        text = (f"💰 перепродать{where}: около {self.cash(deal['sell_rub'])}, "
+                f"разница {self.cash(deal['profit_rub'])} (+{deal['margin'] * 100:.0f}%)")
+        return text + ("\n⚠️ подозрительно дёшево, проверь перед покупкой" if deal["doubtful"] else "")
+
+    def send_listing(self, sub: Any, item: Listing, old_price: float | None,
+                     items: list[Listing] | None = None) -> bool:
         chat = sub["chat_id"]
         rub = self.fx.to_rub(item.price, item.currency)
         self.db.upsert_listing(item.to_row(), norm_text(item.title), rub)
@@ -688,6 +704,9 @@ class Bot:
             lines.append(f"маржа {deal.margin * 100:.0f}%, профит {self.cash(deal.profit_rub)}"
                          f" (продажа {self.cash(deal.sell_rub)}, {REGISTRY[sell['source']].title}{way})"
                          if deal.profit_rub > 0 else "по похожим объявлениям прибыли нет")
+        local = self.flip_text(sub, item, rub, items or [])
+        if local:
+            lines.append(html.escape(local))
         lines += [f"📞 {p}" for p in phones(item.description)]
         lines += [f"✈️ @{h}" for h in handles(item.description)]
         if item.description:

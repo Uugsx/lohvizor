@@ -45,9 +45,9 @@
   <button class="tab" data-view="help">Помощь</button>
   <button class="tab adv" data-view="deals">Сделки</button>
   <button class="tab adv" data-view="market">Разделы OLX.uz</button>
-  <button class="tab adv" data-view="search">Сбор OLX.uz + Avito</button>
+  <button class="tab adv" data-view="search">Сбор объявлений</button>
   <button class="tab adv" data-view="feed">База объявлений</button>
-  <label class="check pro-switch"><input type="checkbox" id="pro"> Для опытных</label>
+  <label class="check pro-switch"><input type="checkbox" id="pro"> Инструменты перепродажи</label>
 </nav>
 
 <main>
@@ -64,13 +64,15 @@
       <div class="examples recent" id="recent" hidden></div>
       <div class="modes" id="modes" role="group" aria-label="Зачем ищем">
         <button type="button" data-mode="buy" aria-pressed="true">Купить дешевле</button>
-        <button type="button" data-mode="resell" aria-pressed="false">Купить и перепродать</button>
+        <button type="button" data-mode="flip" aria-pressed="false">Перепродать у себя</button>
+        <button type="button" data-mode="resell" aria-pressed="false">Перепродать в другой стране</button>
       </div>
       <p class="muted" id="mode-note"></p>
       <p class="note" id="country-hint" hidden></p>
       <label class="fld" id="city-box"><span>Город, если важен</span><input id="home-city" list="city-list" maxlength="100" autocomplete="off" placeholder="вся страна"><datalist id="city-list"></datalist></label>
       <fieldset><legend>Где искать</legend><div class="chips" id="boards"></div>
         <details class="more" id="boards-all"><summary>Другие страны</summary><div class="chips" id="boards-more"></div></details></fieldset>
+      <div id="towns" class="towns" hidden></div>
       <details class="more"><summary>Уточнить поиск</summary>
         <div class="grid2">
           <label class="fld"><span>Не показывать, если в названии есть</span><input id="home-stop" placeholder="разбит, icloud"></label>
@@ -105,7 +107,7 @@
     <p>Во вкладке «Сохранённое» поставь галочку «Включать Lotvizor вместе с компьютером». Браузер держать открытым не нужно. Пока компьютер выключен или спит, бот молчит.</p>
     <p>Нужно круглосуточно? Поставь программу на компьютер, который не выключается, или на свой Linux-сервер. Инструкция: файл docs/SERVER.md на странице проекта в GitHub. Держи бота включённым только в одном месте.</p>
     <h2>Как считается перепродажа</h2>
-    <p>Из цены продажи вычитаются покупка, доставка, пошлина, расходы на размещение и запас на торг. Чтобы расчёт был точным, впиши цены своего перевозчика во вкладке «Доставка». Ставки пошлин проверяй сам: они меняются.</p>
+    <p>Сначала видна чистая разница между ценой покупки и продажи. Доставку, пошлину, размещение и запас на торг включают галочки над результатом, суммы можно вписать свои. «Перепродать у себя» сравнивает объявление с похожими б/у в том же городе, а если их мало, то по всей стране. Ставки пошлин проверяй сам: они меняются.</p>
     <h2>Чьи это данные и кто за что отвечает</h2>
     <p>Программа, бот и все данные находятся только на твоём компьютере, автор их не видит. Сделки, проверка продавцов, налоги, пошлины и правила площадок остаются на тебе. Программа показывает оценки, а не обещает прибыль.</p>
   </section>
@@ -162,12 +164,15 @@
     <div class="toolbar">
       <label class="fld grow"><span>Запрос по названию</span>
         <input id="in-q" placeholder="iphone 13 128, dyson airwrap, playstation 5…"></label>
-      <label class="fld"><span>Город</span>
+      <label class="fld"><span>Купить на</span><select id="scan-buy"></select></label>
+      <label class="fld"><span>Продать на</span><select id="scan-sell"></select></label>
+      <label class="fld" id="scan-city"><span>Город</span>
         <select id="in-city-q"></select></label>
       <label class="fld"><span>Страниц</span>
         <input id="in-pages-q" type="number" value="2" min="1" max="10"></label>
       <button id="btn-scan" class="primary">Собрать</button>
     </div>
+    <p class="muted scan-note">Выбери любые две площадки. Соберу с них объявления и покажу, что выгодно купить на первой и продать на второй.</p>
     <div id="scan-log" class="log"></div>
     <div id="search-result" class="cards"></div>
   </section>
