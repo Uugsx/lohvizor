@@ -40,6 +40,8 @@ def main(port: int) -> None:
     sources.fetch = lambda key, *a, **k: iter(feed.get(key, []))
     os.environ.update(TG_TOKEN="123:abcdefghijklmnopqrstuvwxyz", TG_CHAT="42")  # бот «подключён», в сеть не ходит
     server.Fx = lambda *a, **k: StubFx()  # и после сохранения настроек курсы не идут в сеть
+    server.catalog.read = lambda fetcher, site: [
+        {"id": 1, "name": "Электроника", "slug": "e", "parent": None}, {"id": 2, "name": "Телефоны", "slug": "e/t", "parent": "e"}]
     api = server.create_app(str(cfg))
     uvicorn.run(api, host="127.0.0.1", port=port, log_level="warning")
 

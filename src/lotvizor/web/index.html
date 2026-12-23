@@ -44,7 +44,7 @@
   <button class="tab" data-view="routes">Доставка</button>
   <button class="tab" data-view="help">Помощь</button>
   <button class="tab adv" data-view="deals">Сделки</button>
-  <button class="tab adv" data-view="market">Разделы OLX.uz</button>
+  <button class="tab adv" data-view="market">Разделы OLX</button>
   <button class="tab adv" data-view="search">Сбор объявлений</button>
   <button class="tab adv" data-view="feed">База объявлений</button>
   <label class="check pro-switch"><input type="checkbox" id="pro"> Инструменты перепродажи</label>
@@ -143,18 +143,20 @@
 
   <!-- РАЗДЕЛЫ -->
   <section id="view-market" class="view">
+    <p class="muted scan-note">Выбери площадку и раздел. Соберу свежие объявления и покажу, что из них выгодно перепродать на месте.</p>
     <div class="toolbar">
+      <label class="fld"><span>Площадка</span><select id="cat-source"></select></label>
       <label class="fld"><span>Город</span>
-        <select id="in-city"></select></label>
+        <input id="cat-city" list="cat-cities" maxlength="100" autocomplete="off" placeholder="вся страна"><datalist id="cat-cities"></datalist></label>
       <label class="fld"><span>Страниц</span>
-        <input id="in-pages" type="number" value="3" min="1" max="10"></label>
-      <button id="btn-refresh-cats" class="ghost">Обновить дерево</button>
+        <input id="in-pages" type="number" value="5" min="1" max="10"></label>
+      <button id="btn-refresh-cats" class="ghost">Обновить разделы</button>
       <span class="hint" id="cats-note"></span>
     </div>
     <div class="split">
       <div id="cats" class="cats"></div>
       <div id="cat-panel" class="panel">
-        <p class="muted">Выбери раздел слева — покажу его рынок и соберу свежие объявления.</p>
+        <p class="muted">Выбери раздел слева.</p>
       </div>
     </div>
   </section>
@@ -172,7 +174,7 @@
         <input id="in-pages-q" type="number" value="2" min="1" max="10"></label>
       <button id="btn-scan" class="primary">Собрать</button>
     </div>
-    <p class="muted scan-note">Выбери любые две площадки. Соберу с них объявления и покажу, что выгодно купить на первой и продать на второй.</p>
+    <p class="muted scan-note">Выбери, где купить и где продать. Можно одну и ту же площадку: тогда покажу, что выгодно перепродать внутри неё.</p>
     <div id="scan-log" class="log"></div>
     <div id="search-result" class="cards"></div>
   </section>

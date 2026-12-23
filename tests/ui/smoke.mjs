@@ -121,6 +121,20 @@ async function russian() {
   await sleep(2500);
   check(/Avito: найдено 30/.test($("#scan-log").textContent), "сбор не прошёл: " + $("#scan-log").textContent.slice(0, 200));
   check($("#dir-buy").value === "avito" && $("#dir-sell").value === "olx", "«Сделки» не взяли пару из «Сбора»");
+  // одна площадка с обеих сторон: перепродажа внутри неё, а не ошибка
+  $("#in-margin").value = "5"; $("#in-profit").value = "0";
+  $("#dir-sell").value = "avito"; $("#dir-sell").dispatchEvent(new w.Event("change"));
+  await sleep(1500);
+  check(all("#deals .flip").length > 0, "нет перепродажи внутри одной площадки: " + $("#deals").textContent.slice(0, 160));
+  // разделы: выбор площадки, список и находки
+  $('.tab[data-view="market"]').click();
+  await sleep(1500);
+  check(d.querySelectorAll("#cat-source option").length === 7, "в «Разделах» нет выбора площадки");
+  const phones = all("#cats button.cat").find((b) => b.textContent === "Телефоны");
+  check(!!phones, "разделы не загрузились: " + $("#cats").textContent.slice(0, 160));
+  phones?.click();
+  await sleep(2500);
+  check(all("#cat-panel .flip").length > 0 && all("#cat-panel .lot").length > 5, "в разделе нет находок: " + $("#cat-panel").textContent.slice(0, 160));
   check(w.location.hash.includes("q=iphone"), "в адресе нет ссылки на поиск");
   page.errors.forEach((e) => problems.push("ошибка JS (ru): " + e));
   w.close();

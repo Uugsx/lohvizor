@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from . import __version__, analysis, catalog, compare, engine, match, sources
+from . import __version__, analysis, catalog, compare, engine, match, sections, sources
 from . import setup as setup_mod
 from .bot import Telegram, split_filters, sub_sources
 from .bot import run as run_bot
@@ -147,6 +147,13 @@ class ScanIn(BaseModel):
     pages: int = 3
     with_avito: bool = True
     sources: Keys | None = None  # свои площадки; без них прежний сбор OLX.uz и Avito
+
+
+class SectionIn(BaseModel):
+    source: str
+    category_id: int
+    city: str = Field(default="", max_length=100)
+    pages: int = Field(default=3, ge=1, le=10)
 
 
 class StatusIn(BaseModel):
@@ -463,6 +470,36 @@ def create_app(cfg_path: str) -> FastAPI:
         return {"rub_uzs": rates["uzs_per_rub"]}
 
     # ---------- разделы ----------
+    def olx_site(key: str) -> olx.Site:
+        if key not in olx.SITES:
+            raise HTTPException(422, "у этой площадки разделов нет")
+        return olx.SITES[key]
+
+    @api.get("/api/sections")
+    def section_list(source: str) -> dict[str, Any]:
+        olx_site(source)
+        data = sections.load(db().conn, source)
+        return {"at": data["at"], "tree": sections.tree(data["rows"])}
+
+    @api.post("/api/sections/refresh")
+    def refresh_sections(source: str) -> dict[str, Any]:
+        site = olx_site(source)
+        return {"job": app.run_async("sections", lambda job: {
+            "sections": sections.store(db().conn, source, catalog.read(app.fetcher, site))})}
+
+    @api.post("/api/section")
+    def section(payload: SectionIn) -> dict[str, Any]:
+        olx_site(payload.source)
+
+        def fn(job: Job) -> dict[str, Any]:
+            def step(n: int) -> None:
+                job.step = n
+                if n % 20 == 0:
+                    job.add(f"собрано {n}")
+            return sections.run(app.cfg, db(), app.fx, app.fetcher, payload.source, payload.category_id,
+                                payload.city.strip(), payload.pages * 40, step)
+        return {"job": app.run_async("section", fn)}
+
     @api.get("/api/categories")
     def categories() -> list[dict[str, Any]]:
         if not app.db.conn.execute("SELECT COUNT(*) c FROM categories").fetchone()["c"]:
@@ -555,6 +592,13 @@ def create_app(cfg_path: str) -> FastAPI:
         for it in data["items"]:
             it["buy"]["status"] = statuses.get(it["buy"]["uid"])
         return data
+
+    @api.get("/api/flips")
+    def flips(source: str, q: str = "") -> dict[str, Any]:
+        """Что перепродать внутри одной площадки: «Сделки», где купить и продать на одной и той же."""
+        if source not in REGISTRY:
+            raise HTTPException(422, "неизвестная площадка")
+        return sections.local(app.cfg, db(), source, q.strip())
 
     @api.get("/api/cheap")
     def cheap(category: int | None = None, q: str = "", limit: int = 40) -> dict[str, Any]:

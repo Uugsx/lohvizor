@@ -1,11 +1,13 @@
-"""Дерево разделов OLX.uz: тягается с сайта, кладётся в БД, из сети берётся редко."""
+"""Дерево разделов OLX: тягается с сайта, кладётся в БД, из сети берётся редко."""
 from __future__ import annotations
 
+import json
 import re
 import time
 from collections.abc import Iterable
 
 from .http_client import Fetcher
+from .sources.olx import Site
 
 HOME = "https://www.olx.uz/"
 HEADERS = {"Accept": "text/html", "Referer": HOME}
@@ -52,10 +54,38 @@ def _name_from_title(html: str) -> str:
     return name[:40]
 
 
+STATE = re.compile(r'__PRERENDERED_STATE__\s*=\s*("(?:\\.|[^"\\])*")')
+
+
+def parse_state(html: str) -> list[dict]:
+    """Разделы двух верхних уровней из данных главной страницы: они там все сразу."""
+    found = STATE.search(html)
+    if not found:
+        return []
+    try:
+        raw = json.loads(json.loads(found[1]))["categories"]["list"]
+        cats = {c["id"]: c for c in (raw.values() if isinstance(raw, dict) else raw)}
+        rows = [(c["level"], c.get("displayOrder") or 0, c, cats.get(c["parentId"])) for c in cats.values() if c["level"] in (1, 2)]
+        rows.sort(key=lambda r: r[:2])
+        return [{"id": int(c["id"]), "name": _clean(c["name"]), "slug": c["path"], "parent": top["path"] if top else None}
+                for level, _, c, top in rows if level == 1 or top]
+    except (ValueError, KeyError, TypeError, AttributeError):  # OLX поменял страницу
+        return []
+
+
+def read(fetcher: Fetcher, site: Site) -> list[dict]:
+    """Список разделов любого OLX одним запросом."""
+    home = f"https://www.olx.{site.domain}/"
+    return parse_state(fetcher.get(home, headers={"Accept": "text/html", "Referer": home}).text)
+
+
 def crawl(fetcher: Fetcher, pause: float = 0.6, on_step=None) -> list[dict]:
     """Плоский список разделов: {id, name, slug, parent}. Родитель — слаг верхнего раздела."""
     rows: list[dict] = []
     home = fetcher.get(HOME, headers=HEADERS).text
+    ready = parse_state(home)
+    if ready:
+        return ready  # иначе по старинке: страница за страницей
     labels = {s: _clean(t) for s, t in TOP.findall(home)}
     tops: Iterable[str] = dict.fromkeys(SLUG.findall(home))
     for top in tops:
