@@ -45,7 +45,7 @@ def test_unwrap_garbage_raises():
 
 
 def test_ozon_parse_takes_name_price_and_sku():
-    items = ozon.parse(json.loads((FIX / "ozon.json").read_text()))
+    items = ozon.parse(json.loads((FIX / "ozon.json").read_text(encoding="utf-8")))
     assert len(items) == 2
     first = items[0]
     assert first.source == "ozon" and first.currency == "RUB"
@@ -63,7 +63,7 @@ def test_ozon_skips_tile_without_price():
 
 
 def test_wildberries_parse_divides_kopecks():
-    items = wildberries.parse(json.loads((FIX / "wildberries.json").read_text()))
+    items = wildberries.parse(json.loads((FIX / "wildberries.json").read_text(encoding="utf-8")))
     assert items
     for item in items:
         assert item.source == "wildberries" and item.currency == "RUB"
@@ -81,7 +81,7 @@ def test_wildberries_photo_bucket_grows_with_volume():
 
 
 def test_vinted_parse_markdown_cards():
-    items = vinted.parse((FIX / "vinted.txt").read_text())
+    items = vinted.parse((FIX / "vinted.txt").read_text(encoding="utf-8"))
     assert len(items) >= 5
     first = items[0]
     assert first.source == "vinted" and first.currency == "EUR"

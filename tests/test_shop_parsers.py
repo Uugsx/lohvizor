@@ -97,10 +97,10 @@ def test_wildberries_and_ozon_stock():
 
     from lotvizor.sources import ozon, wildberries
     fix = Path(__file__).parent / "fixtures"
-    data = json.loads((fix / "wildberries.json").read_text())
+    data = json.loads((fix / "wildberries.json").read_text(encoding="utf-8"))
     data["products"][0]["totalQuantity"] = 0
     assert [x.ext_id for x in wildberries.parse(data)] == [str(data["products"][1]["id"])]
-    shop = json.loads((fix / "ozon.json").read_text())
+    shop = json.loads((fix / "ozon.json").read_text(encoding="utf-8"))
     assert {x.raw["mark"] for x in ozon.parse(shop)} == {"В наличии"}
     key = next(k for k in shop["widgetStates"] if k.startswith("tileGridDesktop"))
     tile = json.loads(shop["widgetStates"][key])
