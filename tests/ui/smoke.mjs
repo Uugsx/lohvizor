@@ -18,6 +18,7 @@ async function open(lang) {
     beforeParse(w) {
       w.fetch = (u, o) => fetch(new URL(u, base), o);
       w.localStorage.setItem("lang", lang);
+      w.matchMedia = (q) => ({ matches: q.includes("light"), addEventListener() {} });  // система со светлой темой
       w.HTMLElement.prototype.scrollIntoView = () => {};
       w.URL.createObjectURL = () => "blob:x";
       w.URL.revokeObjectURL = () => {};
@@ -39,6 +40,10 @@ async function search({ w, d }, query) {
 async function russian() {
   const page = await open("ru");
   const { w, d } = page, $ = (s) => d.querySelector(s), all = (s) => [...d.querySelectorAll(s)];
+  check(d.documentElement.dataset.theme === "light", "тема не взята из системы");
+  $("#theme").value = "dark";
+  $("#theme").dispatchEvent(new w.Event("change"));
+  check(d.documentElement.dataset.theme === "dark" && w.localStorage.getItem("theme") === "dark", "тема не переключилась");
   const country = $("#home-country");
   country.value = "UZ";
   country.dispatchEvent(new w.Event("change"));
