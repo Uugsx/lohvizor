@@ -23,6 +23,8 @@ ALIASES = {
     "плейстейшн": "playstation", "плейстейшен": "playstation",
     "сони": "sony", "sony": "sony",
     "ايفون": "iphone", "آيفون": "iphone", "아이폰": "iphone", "アイフォン": "iphone",
+    "série": "series", "serie": "series", "سيريس": "series", "сериес": "series",
+    "برو": "pro", "ماكس": "max", "ميني": "mini", "بلس": "plus",
     "эпл": "apple", "apple": "apple",
     "телефон": "phone", "смартфон": "phone", "phone": "phone",
     "пылесос": "vacuum", "плойка": "styler", "стайлер": "styler",
@@ -64,6 +66,9 @@ ALIASES = {
     "комнатную": "комнатная", "комнатной": "комнатная",
 }
 # «ps5», «PS 5», «пс4»: номер приставки остаётся, иначе запрос «ps5» находил PlayStation 4
+# «Play Station 5», «Playstaion», «плейстейшин», «بلايستيشن»: пишут кто как, а приставка одна
+_SPELLED = re.compile(r"(?<!\w)(?:play\s?(?:st?ation|staion|stion|statoin|staton)|playsatiton|plays?teyshon"
+                      r"|пл[еэ]й?\s?ст[еэ]й?ш[иеыэ]?н|плейсштейсон|بلا?ي\s?ستي?شن)(?=\s?[1-5٥](?!\d)|pro|\W|$)", re.IGNORECASE)
 CONSOLE = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?([1-5])(?!\d)")
 PS_PLUS = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?(?:plus|плюс)(?![a-zа-я])")
 GB = re.compile(r"(\d+)\s*(gb|гб|тб|tb|мб|mb)\b", re.IGNORECASE)
@@ -71,11 +76,17 @@ GLUED = re.compile(r"((?<![a-z])(?:iphone|pixel|note|ipad|watch|promax)(?=\d)|(?
 UNIT = {"gb": "g", "гб": "g", "тб": "t", "tb": "t", "мб": "m", "mb": "m"}
 INCH = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(\"|”|дюйм|inch)", re.IGNORECASE)
 # «S24+», «A54+»: плюс после модели это версия Plus. «iPhone 13 + чехол» с пробелом не трогаем
-PLUS_SIGN = re.compile(r"(?<=[0-9a-z])\+(?![\w+])")
+# «Grade B+» и «128gb+ чехол» тоже не она
+PLUS_SIGN = re.compile(r"(?<=[0-9a-z])(?<!(?<!\w)[a-z])(?<![gt]b)\+(?![\w+])")
 
 
 _TWINS = str.maketrans("аеорсухкмтвні", "aeopcyxkmtbhi")
 _MIXED = re.compile(r"[^\W_]+")
+
+
+def respell(text: str) -> str:
+    """PlayStation, как бы её ни написали, одним словом."""
+    return _SPELLED.sub("playstation", text)
 
 
 def one_script(text: str) -> str:
@@ -95,7 +106,7 @@ def norm_text(text: str) -> str:
     # «128 гб» и «128GB» — один и тот же объём памяти
     t = GB.sub(lambda m: m.group(1) + UNIT[m.group(2).lower()], t)
     t = GLUED.sub(lambda m: f"{m[1]} {m[2]}", t)  # «iphone13» и «13mini» пишут слитно
-    t = CONSOLE.sub(r"playstation \1", _PUNCT.sub(" ", t)).strip()
+    t = CONSOLE.sub(r"playstation \1", _PUNCT.sub(" ", respell(t))).strip()
     t = PS_PLUS.sub("psplus", t)  # подписка PS Plus, а не версия Plus
     toks = [ALIASES.get(w, w) for w in t.split()]
     return " ".join(w for w in toks if w and w not in _STOP)

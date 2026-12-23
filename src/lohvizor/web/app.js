@@ -1,6 +1,28 @@
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, cls, text) => { const n = document.createElement(t); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-const rub = (v) => v == null ? "–" : Math.round(v).toLocaleString(LOCALE) + " ₽";
+const rub = (v) => v == null ? "–" : cash(v); // в валюте выбранной страны, как и в «Поиске»
+/* сумма хранится в рублях, а показывается и вписывается в валюте страны */
+function setMoney(id, v) {
+  const i = $(id), k = home.rates[home.cur] || 1, n = v / k;
+  // в чужой валюте хватает трёх значащих цифр: 583 000 сум, а не 583 480
+  i.dataset.rub = v; i.value = i.dataset.shown = String(k === 1 ? n : Number(n.toPrecision(3)));
+}
+function getMoney(id) {
+  const i = $(id);
+  return i.dataset.shown === i.value ? Number(i.dataset.rub) || 0 : (Number(i.value) || 0) * (home.rates[home.cur] || 1);
+}
+function refreshMoney(change) {
+  const ids = ["#in-profit", "#in-ship"], was = ids.map((id) => $(id).dataset.rub === undefined ? Number($(id).value) || 0 : getMoney(id));
+  const cur = home.cur, rate = home.rates[cur] || 1;
+  change();
+  const k = rate / (home.rates[home.cur] || 1), turn = (v) => Number((v * k).toPrecision(4));
+  if (cur !== home.cur) { // вписанные суммы переводим вместе с ценами: 5 000 000 сум не должны стать 5 000 000 ₽
+    ["#home-budget", "#home-gain", "#cat-gain"].forEach((id) => { if ($(id).value) $(id).value = turn(Number($(id).value)); });
+    if (home.last) ["budget", "gain"].forEach((f) => { if (home.last[f]) home.last[f] = turn(home.last[f]); });
+  }
+  ids.forEach((id, n) => setMoney(id, was[n]));
+  document.querySelectorAll(".cur-sign").forEach((x) => { x.textContent = CUR_SIGN[home.cur] || home.cur; });
+}
 const uzs = (v, cur) => cur === "UZS" ? Math.round(v).toLocaleString(LOCALE) + " сум"
   : Math.round(v).toLocaleString(LOCALE) + " " + (cur || "");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -169,7 +191,7 @@ async function showComparables(uid, host) {
 async function loadLocalDeals(key, box) {
   const d = await api("/api/flips?" + new URLSearchParams({ source: key, q: $("#in-q")?.value.trim() || "" }));
   if (state.dir !== key + "2" + key) return; // пока считалось, выбрали другую пару
-  const least = (Number($("#in-margin").value) || 0) / 100, gain = Number($("#in-profit").value) || 0;
+  const least = (Number($("#in-margin").value) || 0) / 100, gain = getMoney("#in-profit");
   const pass = d.flips.filter((x) => { const deal = net(x.deal); return deal.margin >= least && deal.profit_rub >= gain; });
   box.innerHTML = "";
   if (pass.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: pass }])]);
@@ -189,7 +211,7 @@ async function loadDeals() {
   box.innerHTML = '<div class="empty">считаю…</div>';
   const p = new URLSearchParams({
     direction: state.dir, min_margin: ($("#in-margin").value || 30) / 100,
-    min_profit: $("#in-profit").value || 0, limit: 60,
+    min_profit: getMoney("#in-profit"), limit: 60,
   });
   if (state.category) p.set("category", state.category);
   const q = $("#in-q")?.value.trim(); if (q) p.set("q", q);
@@ -231,7 +253,7 @@ $("#deal-form").onsubmit = async (e) => {
   loadDeals();
 };
 $("#btn-csv").onclick = () => {
-  const p = new URLSearchParams({ direction: state.dir, min_margin: ($("#in-margin").value || 30) / 100, min_profit: $("#in-profit").value || 0 });
+  const p = new URLSearchParams({ direction: state.dir, min_margin: ($("#in-margin").value || 30) / 100, min_profit: getMoney("#in-profit") });
   if (state.category) p.set("category", state.category);
   const q = $("#in-q")?.value.trim(); if (q) p.set("q", q);
   openOut(location.origin + "/api/export.csv?" + p);
@@ -246,16 +268,17 @@ function fillCatSources() {
   sel.replaceChildren(...olx.map((s) => { const o = el("option", null, s.title); o.value = s.key; return o; }));
   const mine = olx.find((s) => s.key === saved("catSource")) || olx.find((s) => s.country === home.country) || olx[0];
   if (mine) sel.value = mine.key;
+  ownFirst();
 }
 $("#cat-source").onchange = () => {
   saved("catSource", catSource()); $("#cat-city").value = "";
-  catPick = null; $("#cat-panel").innerHTML = '<p class="muted">' + tr("Выбери раздел слева или напиши, что искать.") + "</p>";
+  catPick = home.redrawCat = null; $("#cat-panel").innerHTML = '<p class="muted">' + tr("Выбери раздел слева или напиши, что искать.") + "</p>";
   loadCats();
 };
 $("#cat-city").onfocus = () => cityHints($("#cat-cities"), [catSource()]);
 
 async function loadCats() {
-  if (!$("#cat-gain").value) $("#cat-gain").value = saved("catGain");
+  if (!$("#cat-gain").value && saved("catGainRub")) $("#cat-gain").value = Number((saved("catGainRub") / (home.rates[home.cur] || 1)).toPrecision(4));
   if (!$("#cat-source").options.length) fillCatSources();
   const box = $("#cats"), key = catSource();
   if (!key) return;
@@ -300,20 +323,26 @@ let catRun = 0, catPick = null; // выбранный раздел: повтор
 $("#btn-cat").onclick = () => openCat(catSource());
 /* без нового похода на сайт: что выгодного лежит в уже собранных объявлениях площадки */
 $("#btn-known").onclick = async () => {
+  home.redrawCat = null;
   const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, "Из уже собранного: " + srcTitle(catSource()));
   box.replaceChildren(title, el("p", "muted", "считаю…"));
   try {
     const d = await api("/api/flips?" + new URLSearchParams({ source: catSource(), q: $("#cat-q").value.trim() }));
     if (run !== catRun) return; // пока считалось, нажали другое
-    box.replaceChildren(title);
-    const gain = inRub(Number($("#cat-gain").value) || 0), worth = d.flips.filter((x) => net(x.deal).profit_rub >= gain);
-    if (worth.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
-    else box.append(el("p", null, d.count ? "Дешевле рынка ничего нет. Впиши товар выше, и я соберу свежие объявления." : "Объявлений с этой площадки ещё нет. Впиши товар выше, и я их соберу."));
-    if ((d.repairs || []).length) box.append(repairBlock([d]));
+    const gain = inRub(Number($("#cat-gain").value) || 0);
+    home.redrawCat = () => {
+      box.replaceChildren(title);
+      const worth = d.flips.filter((x) => net(x.deal).profit_rub >= gain);
+      if (worth.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
+      else box.append(el("p", null, d.count ? "Дешевле рынка ничего нет. Впиши товар выше, и я соберу свежие объявления." : "Объявлений с этой площадки ещё нет. Впиши товар выше, и я их соберу."));
+      if ((d.repairs || []).length) box.append(repairBlock([d]));
+    };
+    home.redrawCat();
   } catch (e) { if (run === catRun) box.replaceChildren(title, el("p", "note", "Не получилось: " + e.message)); }
 };
 $("#cat-q").onkeydown = (e) => { if (e.key === "Enter") openCat(catSource()); };
 async function openCat(key) {
+  home.redrawCat = null;
   const q = $("#cat-q").value.trim(), id = catPick?.id || null, name = [catPick?.name, q].filter(Boolean).join(": ");
   if (!name) { $("#cat-panel").replaceChildren(el("p", "note", "Выбери раздел или напиши, что искать.")); return; }
   const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, name), line = el("p", "muted", "собираю объявления…");
@@ -326,16 +355,20 @@ async function openCat(key) {
   } catch (e) { if (run === catRun) line.textContent = "Не получилось: " + e.message; return; }
   if (run !== catRun) return; // уже открыли другой раздел
   if (!d.count) { line.textContent = "Объявлений нет. Попробуй другой город или раздел."; return; }
-  line.textContent = "Собрал " + many(d.count, "объявление", "объявления", "объявлений") + ".";
-  const least = Number($("#cat-gain").value) * (home.rates[home.cur] || 1); saved("catGain", $("#cat-gain").value);
-  const worth = d.flips.filter((x) => net(x.deal).profit_rub >= least);
-  if (worth.length < d.flips.length) line.textContent += " " + tr("Скрыл находок с меньшей прибылью: {}.".replace("{}", d.flips.length - worth.length));
-  if (worth.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
-  else if (!d.flips.length) box.append(el("p", null, d.models > 5 ? "Дешевле рынка сейчас ничего нет. Возьми больше страниц или повтори позже: собранные цены запоминаются, и каждый скан точнее прошлого."
-    : "Прибыль здесь не посчитать: в названиях почти нет моделей. Уточни, что искать, например «клавиатура»."));
-  if ((d.repairs || []).length) box.append(repairBlock([d]));
-  const grid = el("div", "lots"); d.items.forEach((x) => grid.append(lotCard(x)));
-  box.append(el("h2", null, "Свежие объявления"), grid);
+  const least = inRub(Number($("#cat-gain").value) || 0); saved("catGainRub", least || "");
+  home.redrawCat = () => {
+    box.replaceChildren(title, line);
+    line.textContent = "Собрал " + many(d.count, "объявление", "объявления", "объявлений") + ".";
+    const worth = d.flips.filter((x) => net(x.deal).profit_rub >= least);
+    if (worth.length < d.flips.length) line.textContent += " " + tr("Скрыл находок с меньшей прибылью: {}.".replace("{}", d.flips.length - worth.length));
+    if (worth.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
+    else if (!d.flips.length) box.append(el("p", null, d.models > 5 ? "Дешевле рынка сейчас ничего нет. Возьми больше страниц или повтори позже: собранные цены запоминаются, и каждый скан точнее прошлого."
+      : "Прибыль здесь не посчитать: в названиях почти нет моделей. Уточни, что искать, например «клавиатура»."));
+    if ((d.repairs || []).length) box.append(repairBlock([d]));
+    const grid = el("div", "lots"); d.items.forEach((x) => grid.append(lotCard(x)));
+    box.append(el("h2", null, "Свежие объявления"), grid);
+  };
+  home.redrawCat();
 }
 
 /* ---------- поиск ---------- */
@@ -411,7 +444,7 @@ async function openSettings() {
   const s = await api("/api/settings");
   const e = state.econ = s.econ || {}, d = e.duty || {};
   $("#in-proxies").value = (s.proxies || []).join("\n");
-  $("#in-ship").value = e.shipping_rub ?? 0;
+  setMoney("#in-ship", e.shipping_rub ?? 0);
   $("#in-fees").value = (e.fees_pct ?? 0) * 100;
   $("#in-res").value = (e.reserve_pct ?? 0) * 100;
   $("#in-lim-rf").value = d.rf?.free_limit_eur ?? 0;
@@ -428,7 +461,7 @@ function autoCosts() {
   const e = state.econ || {}, d = e.duty || {};
   if (!Array.isArray(e.auto)) return {};
   const now = (id) => Number($(id).value) || 0, same = (a, b) => Math.abs(a - (b || 0)) < 1e-9;
-  const kept = { shipping: same(now("#in-ship"), e.shipping_rub), fees: same(now("#in-fees") / 100, e.fees_pct), reserve: same(now("#in-res") / 100, e.reserve_pct),
+  const kept = { shipping: same(getMoney("#in-ship"), e.shipping_rub), fees: same(now("#in-fees") / 100, e.fees_pct), reserve: same(now("#in-res") / 100, e.reserve_pct),
     duty: same(now("#in-lim-rf"), d.rf?.free_limit_eur) && same(now("#in-rate-rf") / 100, d.rf?.rate) && same(now("#in-lim-uz"), d.uz?.free_limit_usd) && same(now("#in-rate-uz") / 100, d.uz?.rate) };
   return { auto: e.auto.filter((k) => kept[k] !== false) };
 }
@@ -442,7 +475,7 @@ $("#btn-save").onclick = async () => {
     proxies: $("#in-proxies").value.split("\n").map((x) => x.trim()).filter(Boolean),
     econ: {
       ...autoCosts(),
-      shipping_rub: Number($("#in-ship").value) || 0,
+      shipping_rub: getMoney("#in-ship"),
       fees_pct: (Number($("#in-fees").value) || 0) / 100,
       reserve_pct: (Number($("#in-res").value) || 0) / 100,
       duty: {
@@ -565,10 +598,10 @@ function stick() {
 }
 if (window.ResizeObserver) { const seen = new ResizeObserver(stick); seen.observe($(".top")); seen.observe($(".tabs")); }
 
-$(".logo").dataset.look = 9; $("#mammoth").dataset.look = 4;
-/* глазастый ценник и мамонт смотрят за курсором */
+$("#mammoth").dataset.look = 4;
+/* мамонт смотрит за курсором */
 document.addEventListener("pointermove", (e) => {
-  document.querySelectorAll(".logo, .mammoth").forEach((who) => {
+  document.querySelectorAll(".mammoth").forEach((who) => {
     const r = who.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2, far = Math.hypot(dx, dy) || 1;
     if (r.width) $(".pupil", who).style.transform = "translate(" + (dx / far * who.dataset.look).toFixed(1) + "px," + (dy / far * who.dataset.look).toFixed(1) + "px)";
   });

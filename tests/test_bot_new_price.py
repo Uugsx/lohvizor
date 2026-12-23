@@ -59,3 +59,12 @@ def test_price_without_currency_uses_home_country(bot):
 ])
 def test_model_words_and_small_numbers_stay(text):
     assert split_price(text, "UZS") == (text, None)
+
+
+def test_price_follows_chosen_currency(bot):
+    """На странице выбрано «Цены в рублях»: бот пишет и понимает суммы в них же, хотя страна Узбекистан."""
+    bot.cfg.home, bot.cfg.sources = "UZ", ["olx"]
+    assert bot.home_cur() == "UZS"
+    bot.cfg.cur = "RUB"
+    assert bot.home_cur() == bot.default_cur(["olx"]) == "RUB"
+    assert "₽" in bot.cash(5000)

@@ -55,6 +55,10 @@ _NO_AFTER = re.compile(r"^\W{0,3}(?:\w+ +){0,2}?(?:нет\b|йў?қ|йук|не\
 _BATTERY = re.compile(r"(?:акб|аккум\w*|батаре\w*|[её]мкость\w*|состояни\w+\s+(?:акб|аккум\w*|батаре\w*)|batare\w*|battery\w*|bateri\w*|akb|yom\w*)"
                       r"[^\d%\n.]{0,25}(\d{2,3})\s*(?:%|проц|foiz)", re.I)
 WEAK_BATTERY = 80
+# поддельные наушники на досках Средней Азии и Балкан идут словами «премиум», «качество», «люкс»:
+# на оригинале так пишут редко, поэтому смотрим только рядом с названием модели
+_TWINS = re.compile(r"air\s?pods|airpods|айрподс|аирподс|эрподс|наушник\w*\s+air", re.I)
+_TWIN_WORD = re.compile(r"\bпремиум\b|\bpremium\b|\bлюкс\b|\bкачеств\w*|\bqc\b|\bтоп\b|\bэлит\w*", re.I)
 
 _PARTS = re.compile(_PART + r"|аккум", re.I)
 _TAG = re.compile(r"<[^>]+>")
@@ -106,6 +110,8 @@ def find(text: str) -> tuple[tuple[str, str], ...]:
     worn = [int(m[1]) for m in _BATTERY.finditer(clean) if 30 <= int(m[1]) < WEAK_BATTERY]
     if worn:
         out[BATTERY] = f"{min(worn)}%"
+    if FAKE not in out and _TWINS.search(title) and (_TWIN_WORD.search(title) or _TWIN_WORD.search(rest[:200])):
+        out[FAKE] = " ".join(title.split())[:80]
     return tuple(out.items())
 
 

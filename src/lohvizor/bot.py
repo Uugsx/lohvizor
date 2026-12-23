@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import html
 import os
 import re
@@ -17,7 +18,21 @@ from typing import Any
 
 import requests
 
-from . import compare, dup, flags, flip, hunt, match, shops, sites, stock, updates
+from . import (
+    compare,
+    consoles,
+    digest,
+    dup,
+    flags,
+    flip,
+    hunt,
+    life,
+    match,
+    shops,
+    sites,
+    stock,
+    updates,
+)
 from .cities import city_id, filters, fits, latin, split_words
 from .config import Config, load
 from .db import Db
@@ -39,6 +54,7 @@ PAGE = 50            # сколько свежих объявлений смот
 MAX_PER_TICK = 10    # не заваливаем чат: остальное придёт следующим обходом
 DROP = 0.97          # снижение цены от 3% считаем новостью
 COPY_LIMIT = 256     # предел Telegram для кнопки копирования
+DIGEST_TICK = 300.0  # сек: как часто смотреть, не пора ли слать сводку
 SCAN_WORKERS = 4     # сколько площадок обходим одновременно
 STOP_AFTER_SEEN = 5  # столько знакомых подряд: дальше листать нечего
 FRESH_GAP = 8.0      # пауза, пока лента отдаёт новые: секунды, а не минут
@@ -63,11 +79,12 @@ HELP = (
     "/compare iphone 13 128: сравнить цены по площадкам\n"
     "/list: подписки и фильтры\n"
     "/deals: сделки в работе\n"
+    "/digest: сводка сейчас, «/digest off» выключает утреннюю\n"
     "/text: шаблон сообщения продавцу\n"
     "/status: когда площадки отвечали в последний раз"
 )
 COMMANDS = [("new", "новая подписка"), ("hunt", "охота на выгодное"), ("compare", "сравнить цены"),
-            ("list", "мои подписки"), ("deals", "сделки"),
+            ("list", "мои подписки"), ("deals", "сделки"), ("digest", "сводка за сутки"),
             ("text", "шаблон сообщения"), ("status", "состояние площадок")]
 PROMPTS = {
     "query": "Что искать? Например: iphone 13 128",
@@ -516,14 +533,16 @@ class Bot:
 
     def default_cur(self, keys: list[str]) -> str:
         """Валюта цены, написанной без валюты: одной площадки или страны пользователя."""
-        return REGISTRY[keys[0]].currency if len(keys) == 1 else self.home_cur()
+        return REGISTRY[keys[0]].currency if len(keys) == 1 and not self.cfg.cur else self.home_cur()
 
     def home_cur(self) -> str:
+        if self.cfg.cur:  # выбрана на странице: «Цены в»
+            return self.cfg.cur
         keys = of_country(self.cfg.home) if self.cfg.home else []
         return REGISTRY[keys[0]].currency if keys else "RUB"
 
     def cash(self, rub: float | None) -> str:
-        """Рубли расчётов в валюте страны пользователя."""
+        """Рубли расчётов в валюте показа: выбранной или своей страны."""
         cur = self.home_cur()
         unit = self.fx.to_rub(1, cur)
         return money(rub / unit, cur) if rub and unit else money(rub)
@@ -580,6 +599,8 @@ class Bot:
         at = time.time()
         for item in items:
             item.raw = {**(item.raw or {}), "_at": at}
+        with contextlib.suppress(sqlite3.Error):  # статистика не важнее самих находок
+            life.sweep(self.db, source, f"bot|{self.query_key(sub, source)}", items)
         return [i for i in items if not (i.raw or {}).get("reserved")]
 
     def query_key(self, sub: Any, source: str) -> tuple:
@@ -723,6 +744,7 @@ class Bot:
                   if (price := self.fx.to_rub(x.price, x.currency)) and compare.relevant(x.title, sub["query"], stop)]
         exact = ((lambda t: match.variant(t) == match.variant(sub["query"]))
                  if match.generation(sub["query"]) else None)
+        market = consoles.only(market, sub["query"])
         pool = flip.sound(market if match.generation(sub["query"]) else flip.same_model(market, item.title))
         deal = flip.estimate(item, rub, compare.drop_outliers(pool, exact), self.cfg.econ or {})
         if not deal or deal["profit_rub"] <= 0 or deal["margin"] < flip.MIN_MARGIN:
@@ -851,6 +873,12 @@ class Bot:
                 self.say(chat, "Подписок нет. Создай: /new iphone 13 128")
         elif cmd == "deals":
             self.show_deals(chat)
+        elif cmd == "digest":
+            if arg.strip().lower() in ("off", "on"):
+                digest.turn(self.db, arg.strip().lower() == "on")
+                self.say(chat, "Сводка будет приходить каждое утро." if digest.enabled(self.db) else "Утреннюю сводку выключил. Вернуть: /digest on")
+            else:
+                self.say(chat, digest.build(self.db, self.cfg, self.cash) or "За сутки ничего нового.")
         elif cmd == "text":
             now = self.db.get_meta(f"bot_text:{chat}") or (DEFAULT_TEXT_EN if self.cfg.lang == "en" else DEFAULT_TEXT)
             self.ask(chat, "text", "", f"Сейчас: {html.escape(now)}\n\nПришли новый текст, до 180 знаков. "
@@ -919,6 +947,23 @@ class Bot:
             self.ask(chat, "gain", str(cur.lastrowid), PROMPTS["gain"])
             return
         self.say(chat, sub_text(sub) + "\n\nНастрой фильтры и нажми «Запустить».", sub_keyboard(sub))
+
+    def digest_tick(self, now: float | None = None) -> bool:
+        """Утренняя сводка, раз в день. Нечего сказать: молчим."""
+        if not self.chats or not digest.due(self.db, now):
+            return False
+        text = digest.build(self.db, self.cfg, self.cash)
+        digest.done(self.db, now)
+        for chat in sorted(self.chats) if text else ():
+            self.say(chat, text)
+        return bool(text)
+
+    def digest_loop(self, stop: threading.Event) -> None:
+        while not stop.wait(DIGEST_TICK):
+            try:
+                self.digest_tick()
+            except Exception as exc:  # сводка не должна мешать слежению
+                print(f"сводка не собралась: {type(exc).__name__}: {exc}")
 
     def show_deals(self, chat: str) -> None:
         rows = [r for r in stock.rows(self.db, self.cfg.match.get("max_age_days")) if r["status"] != "dropped"]
@@ -1236,6 +1281,7 @@ def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
           + ("" if chats else ". Привязать чат: lohvizor setup"))
     stop = threading.Event()
     threading.Thread(target=bot.scan_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=bot.digest_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=shops.watch, args=(db, fetcher, announcer(cfg), stop), daemon=True).start()
     threading.Thread(target=updates.watch, args=(db, announcer(cfg), stop), daemon=True).start()
     try:

@@ -67,6 +67,12 @@ match:
   max_pairs_per_listing: 3
   max_age_days: 14             # не видели дольше: считаем снятым, 0 отключает
 
+access:                       # как достаём площадки, которые закрыты программам (docs/BYPASS.md)
+  direct: true                # обычный запрос
+  mirror: true                # тот же адрес через переводчик
+  reader: true                # страница через читалку r.jina.ai
+  reader_host: https://r.jina.ai/
+
 searches:
   - name: iphone-13
     direction: both            # olx2avito | avito2olx | both

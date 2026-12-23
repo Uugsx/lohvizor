@@ -1,19 +1,23 @@
-"""eBay: официальный Browse API. Нужен OAuth-токен приложения.
+"""eBay: официальный Browse API, а без ключа — открытая выдача поиска.
 
-Ключ живёт в окружении (`EBAY_OAUTH_TOKEN`), marketplace — в
-`EBAY_MARKETPLACE_ID` (по умолчанию EBAY_US). Без токена площадка выключена:
-`available()` возвращает False, в интерфейсе она помечена «нужен ключ».
+Ключ (`EBAY_OAUTH_TOKEN`) не обязателен: с ним берём API, без него — обычную
+страницу поиска через переводчик (сайт режет адреса вне США, а гугловый
+краулер забирает её со своего). Marketplace — в `EBAY_MARKETPLACE_ID`.
 """
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from typing import Any
 from urllib.parse import quote
 
+from bs4 import BeautifulSoup
+
 from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
+from .bypass import get_text
 
 SOURCE = "ebay"
 CURRENCY = "USD"
@@ -30,7 +34,7 @@ def token() -> str:
 
 
 def available() -> bool:
-    return bool(token())
+    return True  # без ключа работает открытая выдача
 
 
 def _num(node: Any) -> float | None:
@@ -72,9 +76,44 @@ def parse(data: dict[str, Any]) -> list[Listing]:
     return out
 
 
+SEARCH = "https://www.ebay.com/sch/i.html?_nkw={q}&_sacat=0&_sop=10"
+_SHOP = "Shop on eBay"  # заглушка вместо товара в рекламных карточках
+_ID = re.compile(r"/itm/(\d{6,})")
+_MONEY = re.compile(r"\d[\d\s.,]*")
+
+
+def parse_html(html: str) -> list[Listing]:
+    """Открытая выдача: карточка, цена, ссылка. Рекламные заглушки пропускаем."""
+    out: list[Listing] = []
+    for card in BeautifulSoup(html, "lxml").select("li.s-card"):
+        title = card.select_one(".s-card__title")
+        price = card.select_one(".s-card__price")
+        link = card.select_one("a[href*='/itm/']")
+        if not title or not price or not link:
+            continue
+        name = re.sub(r"\s*Opens in a new window.*$", "", title.get_text(" ", strip=True)).strip()
+        if not name or name == _SHOP:
+            continue
+        found = _ID.search(str(link.get("href") or ""))
+        if not found:
+            continue
+        rows = [x.get_text(" ", strip=True) for x in card.select(".s-card__attribute-row")]
+        money = _MONEY.search(price.get_text(" ", strip=True).replace(",", ""))
+        image = card.select_one("img[src]") or card.select_one("img[data-defer-load]")
+        out.append(Listing(
+            source=SOURCE, ext_id=found[1], title=name,
+            url=f"{SITE}/itm/{found[1]}", price=float(money.group(0).replace(" ", "")) if money else None,
+            currency=CURRENCY, condition=next((r for r in rows if "condition" in r.lower()), ""),
+            description=" · ".join(r for r in rows if r and not _MONEY.fullmatch(r))[:300],
+            images=[str(image.get("src") or image.get("data-defer-load") or "")] if image else [],
+            raw={"id": found[1]}))
+    return out
+
+
 def fetch(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
     key = token()
     if not key:
+        yield from fetch_html(fetcher, search)
         return
     headers = {"Authorization": f"Bearer {key}",
                "X-EBAY-C-MARKETPLACE-ID": os.environ.get(MARKET_ENV, "EBAY_US").strip() or "EBAY_US"}
@@ -102,3 +141,9 @@ def fetch(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
         offset += len(items)
         if len(items) < size:
             return
+
+
+def fetch_html(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
+    """Без ключа: открытая выдача через переводчик, одна страница."""
+    html = get_text(fetcher, SEARCH.format(q=quote(search.query)))
+    yield from parse_html(html)[:max(1, search.limit)]

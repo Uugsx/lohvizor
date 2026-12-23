@@ -79,7 +79,8 @@ async function loadShops() {
     });
     out.push(go, note);
   }
-  out.push(el("h2", null, "Скидки по словам"),
+  // Pepper.ru про российские магазины: в другой стране он ни к чему, если слова уже не заведены
+  if (!home.country || home.country === "RU" || d.words.length) out.push(el("h2", null, "Скидки по словам"),
     el("p", null, "Ловлю новые скидки на Pepper.ru: туда люди выкладывают находки из Ozon, Wildberries, Яндекс Маркета и других магазинов."),
     shopForm([{ title: "Товар", input: words, type: "text", id: "shop-words", hint: "наушники akg", need: true },
       { title: "Не дороже, ₽", input: max, type: "number", id: "shop-max", hint: "любая цена" }], "Ловить",
@@ -99,8 +100,12 @@ async function loadMarkets() {
   try { if (!state.sources.length) await loadSources(); }
   catch (e) { marketBusy = false; box.replaceChildren(el("p", "note", "Не получилось: " + e.message)); return; } // вкладку могли открыть ссылкой до загрузки списка площадок
   const all = state.sources.filter((s) => s.shop), own = all.filter((s) => s.country === home.country);
-  // магазины своей страны ищут в своей валюте: чужие мешали бы, но если своих нет — показываем все
-  const shops = own.length ? own : all, form = el("form", "own-form"), q = el("input", null), go = el("button", "btn primary", "Найти");
+  if (home.country && !own.length) {
+    marketBusy = false;
+    box.replaceChildren(el("p", null, "В этой стране магазинов пока нет. Чужие можно отметить в «Поиске», в списке «Другие страны»."));
+    return;
+  }
+  const shops = home.country ? own : all, form = el("form", "own-form"), q = el("input", null), go = el("button", "btn primary", "Найти");
   const note = el("p", "note"), out = el("div");
   note.setAttribute("role", "status");
   q.id = "market-q"; q.maxLength = 100; q.required = true; q.placeholder = "playstation 5";
@@ -127,7 +132,7 @@ async function loadMarkets() {
     } catch (e) { out.replaceChildren(el("p", "note", "Не получилось: " + e.message)); }
   };
   const where = el("p", own.length ? null : "note",
-    own.length ? "Показаны магазины выбранной страны." : "В выбранной стране своих магазинов нет, поэтому показаны все.");
+    own.length ? "Показаны магазины выбранной страны." : "Страна не выбрана, поэтому показаны все.");
   const head = el("p", null, "Магазины сети ищутся иначе, чем доски объявлений: у них нет города, а часть закрыта для чужих стран. Включённые магазины участвуют и в обычном поиске.");
   const chips = el("div", "chips");
   shops.forEach((s) => {

@@ -22,7 +22,7 @@ jobs:
         # Linux и Windows, macOS проверяется после слияния в main и при ручном запуске
         include: ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"windows-latest","python-version":"3.12"}]'
-          || '[{"os":"windows-latest","python-version":"3.12"},{"os":"macos-15","python-version":"3.12"}]') }}
+          || '[{"os":"windows-latest","python-version":"3.12"},{"os":"macos-26","python-version":"3.12"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

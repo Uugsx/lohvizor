@@ -93,11 +93,22 @@ class Config:
     econ: dict[str, Any]
     match: dict[str, Any]
     searches: list[Search]
+    access: dict[str, Any] = field(default_factory=dict)
     bot: dict[str, Any] = field(default_factory=dict)
     lang: str = ""  # ru или en, пусто: как в браузере
     home: str = ""  # страна пользователя, пусто: определит браузер
+    cur: str = ""  # в какой валюте показывать цены, пусто: валюта страны
     routes: list[dict[str, Any]] = field(default_factory=list)
     sources: list[str] = field(default_factory=lambda: ["olx", "avito"])
+
+    def access_on(self, way: str) -> bool:
+        """Включён ли способ доступа: прямой, зеркало перевода, читалка. По умолчанию все три."""
+        value = (self.access or {}).get(way)
+        return True if value is None else bool(value)
+
+    @property
+    def reader_host(self) -> str:
+        return str((self.access or {}).get("reader_host") or "https://r.jina.ai/").rstrip("/") + "/"
 
     def host_rate(self, host: str) -> float:
         """Интервал для хоста; ключ `olx.uz` действует и на поддомены (`www.olx.uz`)."""
@@ -170,11 +181,13 @@ def load(path: str | Path) -> Config:
         fx=raw.get("fx") or {},
         econ=raw.get("econ") or {},
         match=raw.get("match") or {},
+        access=raw.get("access") or {},
         searches=searches,
         bot=raw.get("bot") or {},
         routes=raw.get("routes") or [],
         lang=str(raw.get("lang") or ""),
         home=str(raw.get("home") or ""),
+        cur=str(raw.get("cur") or ""),
         sources=raw.get("sources") or ["olx", "avito"],
     )
     cfg.db.parent.mkdir(parents=True, exist_ok=True)

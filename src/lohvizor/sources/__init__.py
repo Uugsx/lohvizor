@@ -37,7 +37,8 @@ class Source:
     fetcher: Callable[..., Iterator[Listing]] | None = None  # None: olx и avito, см. fetch()
     details: bool = False  # площадка сообщает состояние и тип продавца
     city: bool = True      # в выдаче есть город
-    needs_key: str = ""    # без ключа площадка молчит: показываем это, а не «не отвечает»
+    needs_key: str = ""    # ключ площадки в окружении: без него часть выдачи недоступна
+    key_optional: bool = False  # без ключа работает открытая выдача, ключ только расширяет
     shop: bool = False     # магазин, а не доска объявлений: на странице идёт отдельной группой
     retail: bool = False   # торгует только сама сеть: купить там можно, продать своё нельзя
 
@@ -59,7 +60,7 @@ REGISTRY: dict[str, Source] = {s.key: s for s in (
     Source("dns", "ДНС", "RU", "RUB", dns.fetch, city=False, shop=True, retail=True),
     Source("mvideo", "М.Видео", "RU", "RUB", mvideo.fetch, city=False, shop=True, retail=True),
     Source("vinted", "Vinted", "LT", "EUR", vinted.fetch, shop=True),
-    Source("ebay", "eBay", "US", "USD", ebay.fetch, needs_key=ebay.TOKEN_ENV, shop=True),
+    Source("ebay", "eBay", "US", "USD", ebay.fetch, needs_key=ebay.TOKEN_ENV, key_optional=True, shop=True),
 )}
 
 

@@ -249,6 +249,11 @@ def test_home_watch_and_shutdown(web, monkeypatch):
     assert client.delete(f"/api/watch/{first['id']}").status_code == 200
     assert client.post("/api/settings", json={"home": "UZ"}).status_code == 200
     assert client.post("/api/settings", json={"home": "XX"}).status_code == 422
+    assert client.post("/api/settings", json={"cur": "RUB"}).status_code == 200
+    assert client.get("/api/state").json()["cur"] == "RUB"
+    assert client.post("/api/settings", json={"cur": "XXX"}).status_code == 422
+    assert client.post("/api/settings", json={"cur": ""}).status_code == 200
+    assert client.get("/api/state").json()["cur"] == ""
     app.fx = StubFx()
     state = client.get("/api/state").json()
     assert (state["home"], state["bot"]["ready"]) == ("UZ", True)
@@ -342,11 +347,14 @@ WORLD = {
     "marktplaats": (json.dumps({"topBlock": [{"itemId": "ad"}], "listings": [{
         "itemId": "m1", "title": "iPhone 13", "vipUrl": "/v/m1", "priceInfo": {"priceType": "FIXED", "priceCents": 10000}}]}),
         "m1", 100, "EUR"),
-    "vinted_uk": ('<div data-testid="product-item-id-9"><div><img data-testid="product-item-id-9--image--img" src="https://x/2.webp" '
-                  'alt="iPhone 13, 128GB, brand: Apple, condition: Good, 1,250.00 £, 1,300.00 £"></div>'
-                  '<a href="/items/9-iphone-13?referrer=catalog"></a></div>', "9", 1250, "GBP"),
-    "njuskalo": ('<article><h3><a href="/x/iphone-oglas-8" name="8"><span>iPhone 13</span></a></h3><p>1.300 €</p>'
-                 '<time datetime="2026-12-14T23:16:13.000Z">15.12.</time><span>Zagreb</span></article>', "8", 1300, "EUR"),
+    # vinted_uk и njuskalo приходят от читалки markdown: подпись карточки и строка «ссылка, цена»
+    "vinted_uk": ("![Image 1: iPhone 13, brand: Apple, condition: Good, 1,250.00 £, 1,300.00 £]"
+                  "(https://images1.vinted.net/t/1.webp)\n\n"
+                  "[](https://www.vinted.co.uk/items/9-iphone-13?referrer=catalog)\n" + " " * 4000,
+                  "9", 1250, "GBP"),
+    "njuskalo": ("*   ### [iPhone 13](https://www.njuskalo.hr/x/iphone-oglas-8)\n\n"
+                 "[![Image 2](https://www.njuskalo.hr/i.jpg)](https://www.njuskalo.hr/x/iphone-oglas-8)1.300 €\n\n"
+                 "15.12.2026.Zagreb\n\nStanje rabljeno\n" + " " * 4000, "8", 1300, "EUR"),
     "chotot": (json.dumps({"ads": [{"list_id": 3, "subject": "iPhone 13", "price": 4500000, "list_time": 1797957668000}]}),
                "3", 4500000, "VND"),
 }
@@ -493,11 +501,11 @@ def test_watch_takes_page_filters(web, monkeypatch):
 
 
 def test_shop_without_key_is_marked(web, monkeypatch):
-    """Без ключа магазин отвечает пусто, а не ошибкой: страница должна сказать про ключ, а не «не пустил»."""
+    """eBay работает и без ключа (открытая выдача), поэтому «нужен ключ» ему не пишется."""
     _app, client = web
     monkeypatch.delenv(sources.REGISTRY["ebay"].needs_key, raising=False)
     shops = {s["key"]: s for s in client.get("/api/sources").json() if s["shop"]}
-    assert shops["ebay"]["keyless"] is True
+    assert shops["ebay"]["keyless"] is False
     assert shops["wildberries"]["keyless"] is False
     monkeypatch.setenv(sources.REGISTRY["ebay"].needs_key, "tok")
     shops = {s["key"]: s for s in client.get("/api/sources").json() if s["shop"]}

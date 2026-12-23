@@ -10,7 +10,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from typing import Any
 
-from . import auto, cities, dup, flip, goods, match, routes, sites, sources
+from . import auto, cities, consoles, dup, flags, flip, goods, match, routes, sites, sources
 from .analysis import listing_dict, median
 from .config import Config
 from .db import Db, fresh_since
@@ -31,6 +31,8 @@ MIN_SAMPLE = 3     # меньше объявлений: связку не счи
 OUTLIER = 0.4      # дешевле 40% опорной цены: аксессуар, запчасть или приманка
 MARKET_GAP = 0.25  # вчетверо дешевле других стран: это уже другой товар, а не выгода
 CEILING = 3        # втрое дороже обычного: комплект, опечатка или другой товар
+COPY_SPREAD = 3.0  # во сколько раз копия дешевле обычной цены: ниже этой границы — уже другой товар
+COPY_MIN = 2       # сколько копий должно быть, чтобы верить, что это правда копии
 TOO_GOOD = 1.0     # маржа от 100% почти всегда значит, что сравнили разные товары
 ACCESSORIES = ("амбушюр", "чехол", "чехл", "стекло", "запчаст", "дисплей", "шлейф", "копия", "ремонт", "коробка от",
                "etui", "szkło", "hülle", "schutz", "case", "cover", "husa", "folie",
@@ -43,11 +45,13 @@ ACCESSORIES = ("амбушюр", "чехол", "чехл", "стекло", "за
                # сломанный «на запчасти»: цена не про рабочий товар и тянет обычную цену вниз
                "донор", "не включается", "bastler", "kaputt", "na części", "na czesci", "pièces", "pieces",
                "ricambi", "onderdelen", "kapot", "broken", "rotto", "cassé", "za části", "за части",
-               "na díly", "pentru piese", "alkatrész")
+               "na díly", "pentru piese", "alkatrész", "para peças", "para piezas", "para repuesto", "varaosiksi", "til reservedel", "reservdelar",
+               "ecran original", "left side", "right side", "left earbud", "right earbud", "left ear", "right ear", "replacement earbud", "lewa ", "prawa ", "seul fonctionne",
+               "boîtier airpods", "høyre ørep", "venstre ørep", "oikea kuuloke", "vasen kuuloke", "1:1", "1 в 1", "люкс копия", "model compatibil", "display ecran", "original lcd", "logic board", "headless", "液晶パネル", "ジャンク", "էկրան", "ανταλλακτικ")
 # латинского «display» в списке нет: на европейских площадках так пишут про сам товар («Retina Display»),
 # а экран на замену там почти всегда «Display für iPhone 13», это ловит made_for
 # не продажа: «куплю» и «ищу» (цена тут желание покупателя), муляж и подделка
-NOT_FOR_SALE = ("wanted", "куплю", "скупка", "скупаю", "выкуп", "ищу ", "sotib olaman", "sotib olamiz", "kupię",
+NOT_FOR_SALE = ("wanted", "busco ", "recherche ", "odkup", "prednaročil", "sell your", "we buy ", "ankauf", "skup ", "შევიძენ", "ჩავიბარებ", "куплю", "скупка", "скупаю", "выкуп", "ищу ", "sotib olaman", "sotib olamiz", "kupię",
                 "szukam", "suche ", "compro ", "achète", "hledám", "zoek ", "söker", "kjøper", "køber",
                 "муляж", "реплика", "дубликат", "dummy", "fake", "replica",
                 # Craigslist и Kijiji: «WTB»; узбекская кириллица и казахский: «куплю». «looking for» не берём: «looking for quick sale»
@@ -108,6 +112,8 @@ def accessory(title: str, query: str) -> bool:
     for m in rx.finditer(low) if rx else ():
         if _BUNDLED.search(low[max(0, m.start() - 16):m.start()]) or _AFTER.match(low[m.end():m.end() + 30]):
             continue  # чехол в придачу или «без ремонта»: объявление про сам товар
+        if low[:m.start()].endswith(", ") and low.count(",", 0, m.start()) > 2:
+            continue  # Lalafo: «iPhone 13, Б/у, 128 ГБ, Белый, Чехол»: комплект перечислен через запятую
         return True
     return made_for(title, query)
 
@@ -135,6 +141,22 @@ def swapped_for(title: str, query: str) -> bool:
     return not any(word in before for word in norm_text(query).split() if word.isalpha())
 
 
+# «iPhone 15 Pro + AirPods»: продают телефон, наушники тут в подарок
+_MAIN = re.compile(r"(?<!\w)(?:iphone|айфон|ipad|macbook|макбук|galaxy\s+[saz]\d+|playstation|ps5|xbox)(?!\w)", re.I)
+
+
+def _gift(title: str, query: str) -> bool:
+    main = _MAIN.search(title)
+    if not main or _MAIN.search(query):
+        return False
+    first = re.search(re.escape(query.split()[0]), title, re.I) if query.split() else None
+    before = re.findall(r"\w+", title[:main.start()].lower())
+    return bool(first and first.start() > main.start() and not (before and before[-1] in _FOR))
+
+
+_SERIES = re.compile(r"xbox\s+series\s+([xs])(?!\w)", re.I)
+
+
 def relevant(title: str, query: str, stop: list[str], accessories: bool = False) -> bool:
     if not title_has(title, query):
         return False
@@ -143,12 +165,24 @@ def relevant(title: str, query: str, stop: list[str], accessories: bool = False)
         return False
     if match.generation(query) and match.generation(title) not in ("", match.generation(query)):
         return False  # «iPhone 6 16gb» это не iPhone 16
-    if swapped_for(title, query):
+    if swapped_for(title, query) or _gift(title, query):
         return False
+    if consoles.asked(query) and consoles.other_switch(title, query):
+        return False
+    if (xbox := _SERIES.search(query)) and not re.search(rf"s[eé]ries?\W*(?:[xs]\W+(?:xbox\W+s[eé]ries?\W*)?)?{xbox[1]}(?!\w)", title, re.I):
+        return False  # «Xbox Series S, Hyper X Headset»: буква X тут от наушников
     low = title.lower()
     if any(w.lower() in low for w in stop if w) or not for_sale(low):
         return False
-    return accessories or not accessory(low, query)
+    if accessories:
+        return True
+    if consoles.asked(query) and consoles.grade(title) == consoles.OTHER:
+        return False  # «Gra PS5», «PS5 pultelis»: к приставке, а не она сама
+    return not accessory(low, query)
+
+
+def _broken(title: str) -> bool:
+    return any(kind == flags.BROKEN for kind, _ in flags.find(title))
 
 
 def quartile(prices: list[float]) -> float:
@@ -186,12 +220,31 @@ def align(markets: dict[str, Items], exact: Callable[[str], bool] | None = None)
             for key, items in markets.items()}
 
 
+def copy_cut(prices: list[float]) -> float:
+    """Верхняя граница копий или 0: в Средней Азии и на Балканах рядом с оригиналом продают подделки.
+
+    Копии отличаются не словом в названии, а ценой в разы, и тянут обычную цену вниз.
+    Признак смеси — разброс цен от трёх раз: тогда дешёвая половина в расчёт обычной цены
+    не идёт, а в выдаче остаётся с пометкой «похоже на копию».
+    """
+    if len(prices) < COPY_MIN * 2 or prices[0] <= 0 or prices[-1] < prices[0] * COPY_SPREAD:
+        return 0.0  # мало цен или ровный рынок: копий не видно, ничего не режем
+    cut = prices[len(prices) // 2 - 1]  # дешёвая половина разбросанного рынка: это и есть копии
+    return cut if prices[-1] > cut else 0.0
+
+
 def summary(items: Items) -> dict[str, Any]:
     prices = sorted(p for _, p in items)
     if not prices:
         return {"count": 0}
-    return {"count": len(prices), "min_rub": round(prices[0]), "low_rub": round(quartile(prices)),
-            "median_rub": round(median(prices) or 0), "max_rub": round(prices[-1])}
+    out: dict[str, Any] = {"count": len(prices), "min_rub": round(prices[0])}
+    cut = copy_cut(prices)
+    if cut:
+        out["copy_rub"] = round(cut)  # дешевле этого — похоже на копию
+    solid = [p for p in prices if p > cut]
+    out.update({"low_rub": round(quartile(solid)), "median_rub": round(median(solid) or 0),
+                "max_rub": round(prices[-1])})
+    return out
 
 
 def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str, keys: list[str],
@@ -275,15 +328,19 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     # у запроса с моделью точный вариант не должен утонуть в чужом дешёвом
     same = ((lambda t: match.variant(t) == match.variant(query))
             if match.generation(query) else None)
+    to_console = not accessories and consoles.asked(query)
     for key in keys:
         src, place = sources.REGISTRY[key], town(key)
         rows[key] = {"source": key, "title": src.title, "country": src.country,
                      "currency": src.currency, "count": 0, "error": "", "closed": False, "partial": False, "items": [], "flips": [],
-                     "repairs": [], "reasons": {}, "old_at": None, "city": not place or cities.filters(place, key), "town": place}
+                     "repairs": [], "reasons": {}, "old_at": None, "others": 0, "city": not place or cities.filters(place, key), "town": place}
         markets.append(rows[key])
 
     def take(key: str, found: list[Listing]) -> None:
+        if not budget and key not in cut:
+            life.sweep(db, key, f"{norm_text(query)}|{norm_text(town(key))}", found)
         good = []
+        others = 0
         once: set[Any] = set()
         for item in hidden.clean(db, found):
             # то же объявление дважды (поднятое платно или выложенное заново) не должно считаться за два
@@ -296,12 +353,19 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 continue
             once |= again
             rub = fx.to_rub(item.price, item.currency)
-            if not rub or not relevant(item.title, query, stop or [], accessories):
+            if not rub:
+                continue
+            if not relevant(item.title, query, stop or [], accessories):
+                others += to_console and title_has(item.title, query) and consoles.grade(item.title) == consoles.OTHER
                 continue
             if item.city:
                 seen[item.city] += 1  # куда ещё посмотреть, если в городе пусто
             if cities.fits(town(key), item):
                 good.append((item, rub))
+        if to_console:
+            fit = consoles.only(good, query, _broken)
+            rows[key]["others"] = others + len(good) - len(fit)  # страница скажет, что нашлось вместо приставок
+            good = fit
         raw[key] = good
         # в «наушниках akg» есть и модели за 900, и за 9000: дешёвая тут не приманка, а другая модель
         pools[key] = good if deep and not goods.key(query) else drop_outliers(good, same)
@@ -313,6 +377,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             since = max(since, int(time.time()) - SHOP_FRESH)
         good = [(x, rub) for x, rub in sections.known(db, key, since)
                 if relevant(x.title, query, stop or [], accessories) and cities.fits(town(key), x)]
+        if to_console:
+            good = consoles.only(good, query, _broken)
         if good:
             raw[key], pools[key] = good, drop_outliers(good, same)
             rows[key]["old_at"] = max(row["last_seen"] for x, _ in pools[key] if (row := db.get_listing(x.uid)))
@@ -400,11 +466,12 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         for item, rub in {x.uid: (x, rub) for x, rub in [*clean, *found]}.values():
             if not row["old_at"]:  # собранное раньше уже в базе
                 db.upsert_listing(item.to_row(), norm_text(item.title), rub)
-        speed = life.Pace(db, row["source"], query)
+        speed, bias = life.Pace(db, row["source"], query), life.bias(db)
+        good = [(x, fair) for x, d in good if life.worth(fair := life.honest(d, speed.of(x.title), bias))]
         row["items"] = [listing_dict(db.get_listing(item.uid)) for item, _ in shown]
         row["repairs"] = [{"lot": listing_dict(db.get_listing(item.uid)), "deal": {**deal, "pace": speed.of(item.title)}}
                           for item, deal in broken]
-        row["flips"] = [{"lot": listing_dict(db.get_listing(item.uid)), "deal": {**deal, "pace": speed.of(item.title)}}
+        row["flips"] = [{"lot": listing_dict(db.get_listing(item.uid)), "deal": deal}
                         for item, deal in good]  # чистая разница, расходы вычтет страница
 
     ready = [m for m in markets if m["count"] >= MIN_SAMPLE]

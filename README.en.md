@@ -1,4 +1,4 @@
-<h1 align="center">Lot(h)vizor</h1>
+<h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg"><img alt="Lot(h)vizor" src="docs/logo.svg" width="440"></picture></h1>
 
 <p align="center">
   <b>Classifieds prices from around the world in one window.</b><br>
@@ -6,15 +6,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Uugsx/lohvizor/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Uugsx/lohvizor?label=download&color=ff9f4a"></a>
+  <a href="https://github.com/Uugsx/lohvizor/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Uugsx/lohvizor?label=download&color=ffd00a"></a>
   <a href="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml"><img alt="Checks" src="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555">
-  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-3ecf8e"></a>
+  <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-0d0d0d"></a>
 </p>
 
 <p align="center"><a href="README.md">Русский</a></p>
 
----
+<p align="center"><img alt="Main screen" src="docs/img/hero-en.webp" width="840"></p>
 
 **52 sites in 41 countries:** OLX, Avito, Kleinanzeigen, Craigslist, Kijiji, Leboncoin, Marktplaats,
 Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj and more. Full list:
@@ -23,18 +23,48 @@ Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj and more. Ful
 Everyone runs their own copy: your own bot, your own filters, your data on your own computer.
 There is no shared server and no sign-up.
 
+## What it looks like
+
+<p align="center"><img alt="Usual price and prices by site" src="docs/img/price-en.webp" width="840"></p>
+<p align="center"><img alt="Listings found" src="docs/img/lots-en.webp" width="840"></p>
+<p align="center"><img alt="Resale between countries" src="docs/img/resell-en.webp" width="840"></p>
+<p align="center"><sub>The pictures show examples, not real listings.</sub></p>
+
 ## Features
 
-- **Usual price.** One query shows what the item usually sells for on every site and in every country.
-- **Price spread.** Bars show where most listings sit and what stands out on the cheap side.
-- **Filters on results.** Price range, new or used, private seller or shop, site, photos only, sort order.
-- **Hints.** A “15% below the usual price” mark and a warning when a price looks too good.
-- **Telegram alerts.** The bot reports new listings and price drops, using the filters from the page.
-- **Resale.** Compares countries with your own shipping routes, duty and costs ([docs/ROUTES.md](docs/ROUTES.md)).
-- **Saved.** Listings you put aside, with photo and price change, plus “bought” and “sold” tracking.
-- **Export.** Download the filtered listings as a table for Excel or Numbers.
-- **Filters in the query.** “iphone 13 used under 500 usd tashkent” on the page and the same after `/new` in the bot set the price, condition and city right away.
-- **Small things.** Recent searches, a link to a search, rates for every currency, Russian and English.
+**Buy for less**
+
+- **Usual price.** One query shows what the item sells for on every site and in every country.
+- **Hints.** “15% below the usual price”, a scam warning, “looks like a copy”, the same photo used by another seller.
+- **No clutter.** “PlayStation 5” finds consoles, not games, cases and stands for them.
+- **Filters.** Price, condition, private seller or shop, site, photos. They work in the query too: “iphone 13 used under 500 usd tashkent”.
+- **Any currency.** Live in one country and see prices in dollars, euros or anything else.
+- **Shops.** Ozon, Wildberries, DNS, M.Video and eBay next to the classifieds.
+
+**Resell**
+
+- **At home.** What sells well below the market and how much is left after costs.
+- **Abroad.** Countries compared with shipping, duty and your own routes ([docs/ROUTES.md](docs/ROUTES.md)).
+- **A whole category.** Scan a section of a site: the app finds the models and works out the profit.
+- **Demand.** Which models sell fast, in how many days, for how much, and where there is profit right now.
+- **My stock.** What you bought, spent and earned, with a forecast of the price and the time to sell.
+- **Listing text.** A title, a price and a description for the item you are selling.
+
+**Let the bot watch**
+
+- **Telegram bot.** New listings and price drops that match your filters.
+- **Hunt.** The bot reports only what can be resold with the profit you want.
+- **Morning digest.** Good deals of the day, price drops and stock that has been sitting too long.
+- **Price by link.** A shop item is checked every 6 hours.
+
+**And also**
+
+- One-click updates, a backup of all your data in one file, export to Excel.
+- English and Russian, light and dark theme.
+- A mammoth that lives on the search bar: it eats, sleeps, dances and needs cleaning up after.
+
+Some sites do not let programs in. The search then tries fallback routes and, if none works, says so.
+The app does not solve captchas. Details: [docs/BYPASS.md](docs/BYPASS.md).
 
 ## Install
 
@@ -93,7 +123,7 @@ Update: `git pull && ./server.sh`. Log: `journalctl -u lohvizor -f`.
 
 ## Update and remove
 
-Update: install the new version over the old one. Settings, token and database live separately and are
+The app tells you about a new version in its window and in Telegram. The “Update” button downloads and installs it; if that fails, use the link to the file and install over the old version. Once a day the app asks GitHub for the latest release number only. Settings, token and database live separately and are
 kept in `%LOCALAPPDATA%\Lohvizor` (Windows), `~/Library/Application Support/Lohvizor` (macOS) or
 `~/.local/share/lohvizor` (Linux). Remove: untick autostart, press “Turn off”, uninstall the app and
 delete that folder if you no longer need the data.

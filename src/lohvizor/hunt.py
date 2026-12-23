@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from . import compare, flip, goods, hidden, life, match, sections
+from . import compare, consoles, flip, goods, hidden, life, match, sections
 from .config import Config
 from .db import Db, fresh_since
 from .fx import Fx
@@ -28,7 +28,7 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
             pool[item.uid] = (item, rub)
     if REGISTRY[source].retail:
         return {}  # в сетевой магазин свою вещь не продать
-    market = flip.sound(pool.values())
+    market = flip.sound(consoles.only(list(pool.values()), query))
     # «iphone»: рынок из разных моделей. Объявлению без распознанной модели (XR, SE) сравниваться не с кем
     mixed = not match.generation(query)
     # «playstation 5»: Portal — другое устройство, его цена пула консолей не касается
@@ -50,7 +50,7 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
             groups[key] = compare.drop_outliers([p for p in keep if mixed or same_family(p[0].title)])
         return groups[key]
 
-    speed = life.Pace(db, source, query)
+    speed, bias = life.Pace(db, source, query), life.bias(db)
     # цена продажи общая на товар: без этого одна модель советовала 75, 96 и 103 тысячи
     sells = flip.sell_map(((i, 0.0) for i in items), market)
     out = {}
@@ -61,8 +61,8 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
         if all(x.uid != item.uid for x, _ in near):
             continue  # сломан или цена совсем чужая: это другой товар или приманка
         deal = flip.estimate(item, pool[item.uid][1], near, cfg.econ or {}, sell=sells.get(flip.item_key(item)))
+        deal = deal and life.honest(deal, speed.of(item.title), bias)
         # слабую оценку шлём, только если товар подозрительно дёшев: такое проверяют глазами
         if deal and deal["profit_rub"] >= gain_rub and (deal["trust"] != "low" or deal["doubtful"]):
-            out[item.uid] = {**deal, **flip.offer(deal["buy_rub"], deal["sell_rub"], deal["fees_rub"] + deal["reserve_rub"] + deal["shipping_rub"]),
-                             "pace": speed.of(item.title)}
+            out[item.uid] = {**deal, **flip.offer(deal["buy_rub"], deal["sell_rub"], deal["fees_rub"] + deal["reserve_rub"] + deal["shipping_rub"])}
     return dict(sorted(out.items(), key=lambda x: (x[1]["doubtful"], -x[1]["profit_rub"])))

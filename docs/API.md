@@ -128,3 +128,11 @@ loopback. Формат — JSON, коды ошибок штатные для Fas
 curl -s -X POST http://127.0.0.1:8765/api/probe/avito | jq '.ok, .items[0].title'
 curl -s 'http://127.0.0.1:8765/api/analysis?min_margin=0&min_profit=0&limit=20' | jq '.items[0]'
 ```
+
+`POST /api/photos` `{"uids": []}`: у каких объявлений такое же фото есть у чужих. `POST /api/backup`: сохранить базу и
+настройки в «Загрузки», ответ `{"path"}`. `POST /api/restore`: тело запроса файл копии, нужен заголовок `X-Lohvizor`.
+
+`POST /api/update/install`: скачать и поставить новую версию, ответ `{"job"}`. `GET /api/stock/{uid}/advert`: черновик
+объявления о продаже. `GET /api/demand?source=olx`: спрос, модели со скоростью продажи, ценой и лучшей находкой.
+`POST /api/demand` `{"source": "olx"}` собирает ходовые товары (ответ `{"job": …}`), `POST /api/demand/auto`
+`{"source": "olx", "on": true}` включает сбор раз в день. `GET /api/digest`, `POST /api/digest` `{"on": true}`: утренняя сводка бота.

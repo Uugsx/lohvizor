@@ -100,6 +100,14 @@ CREATE TABLE IF NOT EXISTS life (  -- срок жизни объявления; 
 );
 CREATE INDEX IF NOT EXISTS idx_life_source ON life(source, checked);
 
+CREATE TABLE IF NOT EXISTS sweep (  -- что было в прошлой выдаче того же запроса: из неё видно, что пропало
+  scope TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  miss INTEGER NOT NULL DEFAULT 0,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (scope, uid)
+);
+
 CREATE TABLE IF NOT EXISTS subs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id TEXT NOT NULL,
@@ -171,7 +179,7 @@ CREATE TABLE IF NOT EXISTS hidden (
 """
 
 # столбцы, которых нет в базах до 1.2.5
-ADDED = (("listings", "seller_id", "TEXT"), ("listings", "mark", "TEXT"), ("listings", "photo", "TEXT"),
+ADDED = (("listings", "look", "TEXT"), ("deals", "plan_rub", "REAL"), ("listings", "seller_id", "TEXT"), ("listings", "mark", "TEXT"), ("listings", "photo", "TEXT"),
          ("subs", "gain", "REAL"), ("deals", "extra_rub", "REAL"), ("deals", "name", "TEXT"),
          ("deals", "bought_at", "INTEGER"), ("deals", "sold_at", "INTEGER"))
 DEAL_STATUSES = ("work", "bought", "sold", "dropped")

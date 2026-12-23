@@ -1,6 +1,6 @@
 /* Мамонт живёт сам: ест, спит, какает, танцует. Действие описано данными: что сказать, что нарисовать, чем двигать.
    by: предметы рядом (стоят на месте), worn: предметы на нём (двигаются вместе с ним), pose: замереть так, move: повторять. */
-const SLOGAN = "Bez loha i zhizn' ploha", MAX_PILES = 4;
+const MAX_PILES = 4;
 const INK = "#15140c", FUR = "#6b3a1e", DARK = "#4a2612", RED = "#dd2c1a", WATER = "#2f7fd1", GRASS = "#3d8b37", COIN = "#f0a000", BONE = "#fff3d6";
 const dot = (x, y, r, fill, line = "") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"${line && ` stroke="${line}" stroke-width="2"`}/>`;
 const shape = (d, fill) => `<path d="${d}" fill="${fill}"/>`;
@@ -150,7 +150,7 @@ function play(name, loud) {
 }
 function finish(a) {
   for (const k in a.give) life[k] = k === "belly" ? Math.max(0, life.belly + a.give[k]) : level(life[k] + a.give[k]);
-  halt(); const said = a.done?.(); if (!said) say(SLOGAN);
+  halt(); const said = a.done?.(); if (!said) say("");
   save(); meters(); plan(said ? 7000 : 0);
 }
 function choose() { // сначала нужда, потом настроение: каждое дело из мешка по разу, чтобы не повторяться
@@ -192,6 +192,9 @@ CARE.forEach(([label, kind, need]) => {
   b.onclick = () => { openMenu(); clearTimeout(nextTimer); play(kind === "rest" ? "sleep" : any(Object.keys(ACTS).filter((n) => ACTS[n].kind === kind && n !== act)), true); };
   menu.append(b);
 });
+const TIPS = ""; // страница автора для чаевых, вида https://…: пока пусто, кнопок нет
+function tipLink() { const a = outLink("", "Дать на чай", TIPS); a.title = "Откроется страница автора в браузере"; return a; }
+if (TIPS) { menu.append(tipLink()); $("#tips").hidden = false; $("#tips").append(tipLink()); }
 const facts = el("span"); menu.append(facts);
 function meters() {
   menu.querySelectorAll(".need").forEach((b) => { const v = Math.round(life[b.dataset.need]); b.style.setProperty("--v", v + "%"); b.title = v + " %"; });
@@ -201,7 +204,6 @@ function openMenu() { meters(); menu.hidden = false; clearTimeout(menuTimer); me
 
 /* щелчок даёт шутку, семь щелчков подряд выпускают стадо */
 const JOKES = [
-  SLOGAN,
   "Сегодня лох не ты",
   "Кто сравнил цены, тот не мамонт",
   "Предоплата незнакомцу. Так и вымерли мамонты",
@@ -249,7 +251,7 @@ new MutationObserver(() => {
     say(found ? "Нашёл. Проверь, не разводят ли" : "Пусто. Даже мамонта не продают");
   }, 400);
 }).observe($("#home-status"), { attributes: true, attributeFilter: ["class"] });
-document.addEventListener("visibilitychange", () => { if (document.hidden) { if (act) { halt(); say(SLOGAN); } save(); } else { age(); plan(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { if (act) { halt(); say(""); } save(); } else { age(); plan(); } });
 
 window.pet = { acts: ACTS, life, play, halt };
 age(); piles(); meters(); save(); plan(-2500);

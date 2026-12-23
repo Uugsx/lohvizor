@@ -1,4 +1,4 @@
-"""Вышла ли новая версия. Сама программа ничего не ставит: сообщает и даёт ссылку на файл.
+"""Вышла ли новая версия. Сообщаем и даём ссылку, а ставит её upgrade.py, только по кнопке.
 
 У GitHub спрашиваем только номер последнего выпуска. О пользователе ничего не отправляем.
 """
@@ -15,7 +15,7 @@ from typing import Any
 
 import requests
 
-from . import __version__
+from . import __version__, upgrade
 from .db import Db
 
 LATEST = "https://api.github.com/repos/Uugsx/lohvizor/releases/latest"
@@ -50,9 +50,13 @@ def latest() -> dict[str, str]:
     if not number(tag):
         raise ValueError(f"непонятный номер версии: {tag[:40]!r}")
     want = file_name()
-    link = next((str(a.get("browser_download_url") or "") for a in data.get("assets") or [] if a.get("name") == want), "")
+    asset: dict[str, Any] = next((a for a in data.get("assets") or [] if a.get("name") == want), {})
+    link = str(asset.get("browser_download_url") or "")
     page = f"{PAGE}/tag/{tag}"
-    return {"version": tag.lstrip("v"), "file": link if link.startswith(PAGE + "/download/") else page, "page": page}
+    ours = link.startswith(PAGE + "/download/")
+    out = {"version": tag.lstrip("v"), "file": link if ours else page, "page": page}
+    sha = re.fullmatch(r"sha256:([0-9a-f]{64})", str(asset.get("digest") or ""))
+    return {**out, "sha": sha[1]} if ours and sha else out
 
 
 def enabled(db: Db) -> bool:
@@ -72,7 +76,7 @@ def state(db: Db, ask: bool = True) -> dict[str, Any]:
             known = {**known, "asked": now, "wait": AFTER_FAIL}
         db.set_meta("update", json.dumps(known))
     fresh = on and number(known.get("version", "")) > number(__version__)
-    return {"on": on, "current": __version__, "version": known.get("version", "") if fresh else "",
+    return {"can": bool(fresh and known.get("sha") and upgrade.target()), "on": on, "current": __version__, "version": known.get("version", "") if fresh else "",
             "file": known.get("file", "") if fresh else "", "page": known.get("page", "") if fresh else "",
             "hidden": fresh and db.get_meta("update_skip") == known["version"]}
 

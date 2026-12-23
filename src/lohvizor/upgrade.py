@@ -1,0 +1,158 @@
+"""Обновление по кнопке: скачать выпуск, сверить отпечаток с GitHub, подменить программу и открыть её снова.
+
+Работает только в готовой программе. Прежняя копия остаётся в data/update: не открылась новая, вернёшь руками.
+"""
+from __future__ import annotations
+
+import hashlib
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+import requests
+
+MAX_BYTES = 600_000_000
+CHUNK = 1 << 18
+
+# Программа держит свои файлы, поэтому подменяет её отдельный процесс, когда она закроется.
+# Не закрылась за две минуты: ничего не трогаем, открываем прежнюю.
+MAC = """
+app=$1; new=$2; old=$3; n=0
+while ps -axwwo command= | grep -F "$app/Contents/MacOS/" | grep -v grep >/dev/null; do
+  n=$((n+1)); [ $n -gt 120 ] && { rm -rf "$new"; open "$app"; exit 1; }
+  sleep 1
+done
+rm -rf "$old"
+mv "$app" "$old" && { mv "$new" "$app" || mv "$old" "$app"; }
+open "$app"
+"""
+LINUX = """
+app=$1; new=$2; old=$3; pid=$4; n=0
+while kill -0 "$pid" 2>/dev/null && [ $n -lt 120 ]; do n=$((n+1)); sleep 1; done
+cp -p "$app" "$old"; mv -f "$new" "$app"
+exec "$app"
+"""
+WINDOWS = """
+$exe = $env:LV_EXE
+for ($n = 0; $n -lt 120; $n++) {
+  if (-not (Get-Process | Where-Object { $_.Path -eq $exe })) { break }
+  Start-Sleep -Seconds 1
+}
+Start-Process -Wait -FilePath $env:LV_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+Start-Process -FilePath $exe
+"""
+
+
+class UpgradeError(RuntimeError):
+    """Обновить не вышло: программа осталась прежней, текст показываем человеку."""
+
+
+def target() -> Path | None:
+    """Что подменять. None: программу запустили из исходников, с образа диска или нет прав на папку."""
+    if not getattr(sys, "frozen", False):
+        return None
+    if sys.platform == "darwin":
+        app = Path(sys.executable).parents[2]
+        ok = app.suffix == ".app" and not str(app).startswith(("/Volumes/", "/private/var/folders/"))
+    elif sys.platform == "win32":
+        app = Path(sys.executable)
+        ok = (app.parent / "unins000.exe").is_file()
+    else:
+        app = Path(os.environ.get("APPIMAGE") or "")
+        ok = app.is_file()
+    return app if ok and os.access(app.parent, os.W_OK) else None
+
+
+def download(url: str, sha: str, folder: Path, step: Callable[[str], None]) -> Path:
+    """Файл выпуска. Отпечаток обязан совпасть с тем, что назвал GitHub."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / url.rsplit("/", 1)[-1]
+    part, digest, got, told = path.with_name(path.name + ".part"), hashlib.sha256(), 0, -1
+    try:
+        with requests.get(url, stream=True, timeout=30, headers={"User-Agent": "Lohvizor"}) as r:
+            r.raise_for_status()
+            total = int(r.headers.get("Content-Length") or 0)
+            with part.open("wb") as f:
+                for piece in r.iter_content(CHUNK):
+                    got += len(piece)
+                    if got > MAX_BYTES:
+                        raise UpgradeError("Файл обновления слишком большой")
+                    digest.update(piece)
+                    f.write(piece)
+                    share = got * 100 // total if total else 0
+                    if share >= told + 5:
+                        told = share
+                        step(f"Качаю: {share} %")
+        if digest.hexdigest() != sha.lower():
+            raise UpgradeError("Файл обновления повреждён или подменён, ставить не буду")
+        part.replace(path)
+    except requests.RequestException:
+        raise UpgradeError("Файл обновления не скачался, попробуй позже") from None
+    finally:
+        part.unlink(missing_ok=True)
+    return path
+
+
+def spawn(command: list[str]) -> None:
+    from .setup import (
+        spawn as run,  # setup сам зовёт бота, а бот нас: сверху файла получился бы круг
+    )
+
+    run(command)
+
+
+def _ok(*command: str) -> bool:
+    return subprocess.run(command, capture_output=True, check=False).returncode == 0
+
+
+def unpack_mac(dmg: Path, app: Path, version: str) -> Path:
+    """Достать программу из образа и проверить подпись и номер версии."""
+    new = app.with_name(".Lohvizor-new.app")
+    shutil.rmtree(new, ignore_errors=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        if not _ok("hdiutil", "attach", str(dmg), "-nobrowse", "-readonly", "-mountpoint", tmp):
+            raise UpgradeError("Образ с обновлением не открылся")
+        try:
+            inside = next((p for p in Path(tmp).glob("*.app") if not p.is_symlink()), None)
+            if not inside or not _ok("ditto", str(inside), str(new)):
+                raise UpgradeError("Образ с обновлением не открылся")
+        finally:
+            if not _ok("hdiutil", "detach", tmp):
+                _ok("hdiutil", "detach", "-force", tmp)
+    try:
+        info = plistlib.loads((new / "Contents/Info.plist").read_bytes())
+    except (OSError, plistlib.InvalidFileException):
+        info = {}
+    if info.get("CFBundleShortVersionString") != version or not _ok("codesign", "--verify", "--deep", "--strict", str(new)):
+        shutil.rmtree(new, ignore_errors=True)
+        raise UpgradeError("Файл обновления повреждён или подменён, ставить не буду")
+    return new
+
+
+def prepare(url: str, sha: str, version: str, data: Path, step: Callable[[str], None]) -> Callable[[], None]:
+    """Всё, что можно сделать, пока программа работает. Возвращает последний шаг: он ждёт её закрытия."""
+    app = target()
+    if not app or not sha:
+        raise UpgradeError("Эту копию обнови вручную: скачай файл и поставь поверх")
+    folder = data / "update"
+    file = download(url, sha, folder, step)
+    step("Проверяю и ставлю")
+    if sys.platform == "darwin":
+        new = unpack_mac(file, app, version)
+        file.unlink(missing_ok=True)
+        return lambda: spawn(["/bin/sh", "-c", MAC, "lohvizor-update", str(app), str(new), str(folder / "previous.app")])
+    if sys.platform == "win32":
+        def install() -> None:
+            os.environ.update(LV_EXE=str(app), LV_SETUP=str(file))
+            spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS])
+        return install
+    new = app.with_name(f".{app.name}.new")
+    shutil.copyfile(file, new)
+    new.chmod(0o755)
+    file.unlink(missing_ok=True)
+    return lambda: spawn(["/bin/sh", "-c", LINUX, "lohvizor-update", str(app), str(new), str(folder / "previous.AppImage"), str(os.getpid())])

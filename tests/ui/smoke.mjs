@@ -173,6 +173,9 @@ async function russian() {
   await sleep(700);
   check(first.isConnected && !$("#home-result .hidden-lot"), "скрытое объявление не вернулось");
   // магазины: закрытый магазин объясняет отказ, слова сохраняются и убираются
+  $('.tab[data-view="demand"]').click(); await sleep(600);
+  $("#demand-go").click(); for (let i = 0; i < 60 && ($("#demand-go").disabled || !$("#demand-body table")); i++) await sleep(250);
+  check($("#demand-body table") && /iPhone 13/.test($("#demand-body").textContent), "спрос не собрался: " + $("#demand-status").textContent);
   $('.tab[data-view="shops"]').click();
   await sleep(700);
   $("#shop-url").value = "https://www.ozon.ru/product/1";
@@ -289,8 +292,36 @@ async function english() {
 async function tabs() {
   const page = await open("ru");
   const { w, d } = page, $ = (s) => d.querySelector(s);
+  // смена страны забывает всё от прежней: находки, город, суммы, валюту, пары и галочки
+  const pick = (code) => { $("#home-country").value = code; $("#home-country").dispatchEvent(new w.Event("change")); };
+  const marked = () => [...d.querySelectorAll("#boards input:checked")].map((i) => i.value).join();
+  pick("UZ"); await sleep(300);
+  await search(page, "iphone 13 128");
+  check($("#home-result .lot"), "поиск перед сменой страны пуст");
+  $("#home-city").value = "Ташкент"; $("#home-budget").value = "5000000"; $("#home-margin").value = "20"; $("#home-cur").value = "USD"; $("#home-cur").dispatchEvent(new w.Event("change"));
+  d.querySelectorAll('.board input[value="listam"]').forEach((i) => { i.checked = true; i.onchange?.(); });
+  $("#pair-buy").value = "olx";
+  pick("RU"); await sleep(300);
+  check(!$("#home-result").textContent && !d.querySelector("#home-result .lot"), "находки прежней страны остались");
+  check(["#home-city", "#home-budget", "#home-margin", "#pair-buy"].every((s) => !$(s).value), "поля прежней страны не очистились");
+  check(marked() === "avito", "площадки прежней страны остались: " + marked());
+  check($("#home-cur").value === "USD" && $("#cat-source").value === "avito", "выбранная валюта слетела или площадка скана осталась: " + $("#home-cur").value + " " + $("#cat-source").value);
+  // «Цены в»: вписанная сумма переводится, пусто возвращает валюту страны
+  const inCurrency = async (c) => { $("#home-cur").value = c; $("#home-cur").dispatchEvent(new w.Event("change")); await sleep(150); };
+  await inCurrency("RUB"); $("#home-budget").value = "10000"; await inCurrency("UZS");
+  check(Number($("#home-budget").value) > 100000, "бюджет не перевёлся в сумы: " + $("#home-budget").value);
+  await inCurrency(""); check(Math.abs(Number($("#home-budget").value) - 10000) < 50, "валюта страны не вернулась: " + $("#home-budget").value);
+  $("#home-budget").value = "";
+  check($("#home-q").value === "iphone 13 128", "запрос потерялся");
+  check($("#btn-backup") && $("#btn-restore"), "нет копии данных");
   $("#home-country").value = "RU"; $("#home-country").dispatchEvent(new w.Event("change"));
   check($("#dir-buy").value === "avito" && $("#dir-sell").value === "avito" && !w.localStorage.getItem("route"), "«Между площадками» не взяла площадку своей страны");
+  for (const code of ["GE", "RU", "PL"]) { // чужой магазин не лежит среди своих
+    $("#home-country").value = code; $("#home-country").dispatchEvent(new w.Event("change", { bubbles: true }));
+    const shops = [...$("#boards-shops").querySelectorAll("input")].map((i) => i.value);
+    check(code === "RU" ? shops.includes("ozon") && !shops.includes("ebay") : !shops.length && $("#boards-shop").hidden, "чужие магазины в стране " + code + ": " + shops);
+    check(!!d.querySelector("#boards-more input[value=ebay]"), "чужой магазин негде отметить: " + code);
+  }
   check(![...$("#dir-sell").options, ...$("#cat-source").options].some((o) => o.value === "ozon"), "продать предлагают в сетевой магазин");
   $("#tab-resale").click();
   check($("#subtabs").hidden && $("#view-market").classList.contains("active"), "«Что перепродать» не открыла скан раздела");

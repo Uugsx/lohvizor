@@ -28,6 +28,8 @@
 ## Весь мир
 
 Описаны одной строкой каждая в `sources/world.py`, свежие первыми, если площадка умеет.
+Сайт, закрытый для программ, помечается `reader=True`: страницу забирает читалка `r.jina.ai`, а разбор остаётся
+свой, по markdown. Так работают Vinted по странам и пара Njuškalo/Bolha — ключей и прокси для этого не нужно.
 
 | Ключ | Площадка | Страна | Валюта |
 | --- | --- | --- | --- |
@@ -90,7 +92,7 @@
 | нужен вход | Facebook Marketplace |
 | отказ программам (403, проверка браузера) | OfferUp, OLX Индия, Пакистан, Бразилия и Босния, Mercado Libre, Wallapop, Milanuncios, Subito, Carousell, Jiji, Gumtree Австралия и ЮАР, Ikman, Bikroy, Yad2, Skelbiu, Adverts.ie, DoneDeal, Tutti, Ruten, Shpock, Yapo, Kufar |
 | запрещено в robots.txt | Gumtree UK, Bazoš, Expatriates.com |
-| без своего ключа | eBay (работает с `EBAY_OAUTH_TOKEN`) |
+| работает и без ключа | eBay (открытая выдача; с `EBAY_OAUTH_TOKEN` — API) |
 | аукцион: цена не равна стоимости | Ricardo, Yahoo! Auctions |
 | курс и цены не сопоставимы | Divar, Sheypoor |
 

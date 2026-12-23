@@ -17,10 +17,14 @@ from bs4 import BeautifulSoup
 from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
+from . import access
 from .common import HTML_HEADERS, price_text
 
 Rows = Iterator[dict[str, Any]]
 _NEXT = re.compile(r'id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
+_STYRIA_CARD = re.compile(r"### \[(?P<title>[^\]]+)\]\((?P<url>https://www\.\w+\.\w+/[^)\s]+-oglas-(?P<id>\d+))\)")
+_STYRIA_PRICE = re.compile(r"\)\s*(?P<price>\d[\d.]*)\s*€")  # цена сразу за ссылкой на лот
+_STYRIA_WHEN = re.compile(r"(?P<date>\d{2}\.\d{2}\.\d{4})\.(?P<city>[^\n]*)")
 _VINTED = re.compile(r"^(?P<title>.+?), [^,:]{2,25}: .*?, (?P<price>\d[\d\s\u00a0.,]*[^\d\s,]{1,4}|[^\d\s,]{1,4}\s?\d[\d.,]*), [^:]*$", re.S)
 
 
@@ -35,6 +39,7 @@ class Site:
     city: bool = True     # площадка пишет город в выдаче
     city_url: str = ""    # добавка к url: сайт сам ищет по городу {city}
     region: str = ""      # выдача уже ограничена этим местом
+    reader: bool = False  # сайт закрыт для программ: берём через читалку markdown
 
 
 # ---------- помощники ----------
@@ -52,6 +57,14 @@ def _next(html: str) -> Any:
     if not m:
         raise RuntimeError("страница без данных: площадка изменила вёрстку или просит проверку")
     return json.loads(m[1])
+
+
+def _iso(day: str) -> str:
+    """21.12.2026 -> 2026-12-21: так же, как остальные площадки отдают дату."""
+    try:
+        return datetime.strptime(day, "%d.%m.%Y").date().isoformat()
+    except ValueError:
+        return ""
 
 
 def _stamp(value: Any) -> str:
@@ -178,6 +191,39 @@ def styria(html: str) -> Rows:
                "city": _text(when.find_next_sibling("span")) if when else ""}
 
 
+_STYRIA_TAIL = re.compile(r"\s+[^\s]{1,3}\s+|\s+!\[")  # после города идёт продавец: « b btri», « J Jakov2**5,0**»
+
+
+def _styr_city(raw: str) -> str:
+    """«Krnjevo - Rijeka b btri» -> «Krnjevo - Rijeka»: город и район, без продавца и рейтинга."""
+    parts = raw.split(" ![")[0].split(" - ")
+    parts[-1] = _STYRIA_TAIL.split(parts[-1])[0].strip()
+    return " - ".join(p.strip() for p in parts if p.strip())
+
+
+def styria_md(text: str) -> Rows:
+    """Njuškalo и Bolha через читалку: заголовок ссылкой, ценой и датой отдельными строками."""
+    for m in _STYRIA_CARD.finditer(text):
+        tail = text[m.end():m.end() + 400]
+        price = _STYRIA_PRICE.search(tail)
+        when = _STYRIA_WHEN.search(tail)
+        if not price:
+            continue
+        yield {"id": m["id"], "title": m["title"], "url": m["url"], "price": price["price"],
+               "published": when and _iso(when["date"]), "city": _styr_city(when["city"]) if when else ""}
+
+
+def vinted_md(key: str) -> Callable[[str], Rows]:
+    """Vinted странового домена: читалка отдаёт те же подписи, что и общий Vinted."""
+    def rows(text: str) -> Rows:
+        from .vinted import parse as vinted_parse  # vinted и world импортируют друг друга
+
+        for lot in vinted_parse(text, source=key):
+            yield {"id": lot.ext_id, "title": lot.title, "url": lot.url, "price": lot.price,
+                   "condition": lot.condition, "description": lot.description, "images": lot.images}
+    return rows
+
+
 def vinted(html: str) -> Rows:
     """Подпись фото: «название, brand: …, condition: …, цена, цена с защитой»."""
     for image in _soup(html).select('img[data-testid$="--image--img"]'):
@@ -285,16 +331,19 @@ SITES: dict[str, Site] = {s.key: s for s in (
     Site("dba", "DBA", "DK", "DKK", "https://www.dba.dk" + _NORDIC, schema, city=False),
     Site("tori", "Tori", "FI", "EUR", "https://www.tori.fi" + _NORDIC, schema, city=False),
     Site("jofogas", "Jófogás", "HU", "HUF", "https://www.jofogas.hu/magyarorszag?q={q}", jofogas),
-    Site("njuskalo", "Njuškalo", "HR", "EUR", "https://www.njuskalo.hr/?ctl=search_ads&keywords={q}&sort=new", styria),
-    Site("bolha", "Bolha", "SI", "EUR", "https://www.bolha.com/?ctl=search_ads&keywords={q}&sort=new", styria),
+    Site("njuskalo", "Njuškalo", "HR", "EUR", "https://www.njuskalo.hr/?ctl=search_ads&keywords={q}&sort=new", styria_md,
+         reader=True),
+    Site("bolha", "Bolha", "SI", "EUR", "https://www.bolha.com/?ctl=search_ads&keywords={q}&sort=new", styria_md,
+         reader=True),
     Site("vendora", "Vendora", "GR", "EUR", "https://vendora.gr/items?q={q}", schema, city=False),
     *(Site(f"vinted_{key}", f"Vinted {key.upper()}", country, currency,
-           f"https://www.vinted.{zone}/catalog?search_text={{q}}&order=newest_first", vinted, city=False)
+           f"https://www.vinted.{zone}/catalog?search_text={{q}}&order=newest_first", vinted_md(f"vinted_{key}"),
+           city=False, reader=True)
       for key, (country, currency, zone) in VINTED.items()),
     Site("avito_ma", "Avito.ma", "MA", "MAD", "https://www.avito.ma/fr/maroc/{under}--%C3%A0_vendre", avito_ma),
     Site("tayara", "Tayara", "TN", "TND", "https://www.tayara.tn/ads/k/{q}/", tayara),
     Site("haraj", "Haraj", "SA", "SAR", "https://haraj.com.sa/search/{q}", schema),
-    Site("mymarket", "MyMarket", "GE", "GEL", "https://www.mymarket.ge/en/search?Keyword={q}", mymarket, city=False),
+    Site("mymarket", "MyMarket", "GE", "GEL", "https://www.mymarket.ge/ka/search?Keyword={q}", mymarket, city=False),
     Site("chotot", "Chợ Tốt", "VN", "VND",
          "https://gateway.chotot.com/v1/public/ad-listing?q={q}&limit=50&st=s,k", chotot),
     Site("mudah", "Mudah", "MY", "MYR", "https://www.mudah.my/malaysia/all?q={q}", schema, city=False),
@@ -342,9 +391,6 @@ def parse(text: str, site: Site) -> list[Listing]:
     return list(out.values())
 
 
-_GUARD = re.compile(r"<title>[^<]*captcha[^<]*</title>", re.I)
-
-
 def fetch(fetcher: Fetcher, search: Search, site: Site) -> Iterator[Listing]:
     words = " ".join(search.query.split())
     url = site.url.format(q=quote(words, safe=""), path=quote(words.replace(" ", "-"), safe="-"),
@@ -353,9 +399,8 @@ def fetch(fetcher: Fetcher, search: Search, site: Site) -> Iterator[Listing]:
         url += site.city_url.format(city=quote(search.city.title()))
     limits = search.sources.get(site.key)
     low, high = (limits.price_min, limits.price_max) if limits else (None, None)
-    page = fetcher.get(url, headers=HTML_HEADERS).text
-    if _GUARD.search(page):  # иначе страница проверки выглядела бы как «ничего не нашлось»
-        raise RuntimeError(f"{site.title}: captcha, площадка просит подтвердить, что ты человек")
+    # прямой запрос, а если площадка закрыта программам — сразу читалка (sources/access.py)
+    page, _ = access.ask(fetcher, url, HTML_HEADERS, first="reader" if site.reader else "direct")
     found = [x for x in parse(page, site)
              if (not low or (x.price or 0) >= low) and (not high or (x.price or high + 1) <= high)]
     yield from found[:search.limit]

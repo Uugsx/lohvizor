@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import json
 import math
 import os
 import re
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -27,20 +29,26 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from . import (
     __version__,
+    advert,
     analysis,
+    backup,
     catalog,
     compare,
+    demand,
+    digest,
     engine,
     hidden,
     hunt,
     life,
     match,
+    photos,
     sections,
     shops,
     sites,
     sources,
     stock,
     updates,
+    upgrade,
 )
 from . import setup as setup_mod
 from .bot import Telegram, announcer, split_filters, sub_sources
@@ -93,6 +101,16 @@ def _home(value: str) -> str:
 
 
 Home = Annotated[str, AfterValidator(_home)]
+CURRENCIES = {s.currency for s in REGISTRY.values()} | {"USD", "TRY"}
+
+
+def _cur(value: str) -> str:
+    if value and value not in CURRENCIES:
+        raise ValueError("такой валюты нет")
+    return value
+
+
+Cur = Annotated[str, AfterValidator(_cur)]
 
 
 class RouteIn(BaseModel):
@@ -238,6 +256,11 @@ class SitesIn(BaseModel):
     sources: Keys
 
 
+class DemandIn(BaseModel):
+    source: str = Field(max_length=40)
+    on: bool = False
+
+
 class AutostartIn(BaseModel):
     on: bool
 
@@ -264,6 +287,14 @@ class WatchIn(BaseModel):
     gain: Amount | None = None  # охота: только выгодное, прибыль не меньше этой
 
 
+MAX_UPLOAD = 1_000_000_000
+BYE = 3.0  # сек до закрытия перед обновлением
+
+
+class PhotosIn(BaseModel):
+    uids: list[Annotated[str, Field(max_length=200)]] = Field(max_length=60)
+
+
 class SettingsIn(BaseModel):
     econ: dict[str, Any] | None = None
     proxies: list[str] | None = None
@@ -271,6 +302,7 @@ class SettingsIn(BaseModel):
     routes: list[RouteIn] | None = None
     sources: Keys | None = None
     home: Home | None = None
+    cur: Cur | None = None
     lang: Literal["ru", "en"] | None = None
 
 
@@ -524,11 +556,11 @@ def create_app(cfg_path: str) -> FastAPI:
         rates = app.fx.rates()
         heard = next(s for s in sites.state(db()) if s["source"] == "avito")["state"]  # итог последнего обращения, даже до перезапуска
         meta = {r["key"]: r["value"] for r in db().conn.execute("SELECT * FROM meta")}
-        codes = {s.currency for s in REGISTRY.values()} | {"USD", "TRY"}
         return {
             "home": app.cfg.home,
+            "cur": app.cfg.cur,
             "lang": app.cfg.lang,
-            "rub_per": {c: app.fx.to_rub(1, c) for c in sorted(codes)},
+            "rub_per": {c: app.fx.to_rub(1, c) for c in sorted(CURRENCIES)},
             "bot": {"ready": bool(app.cfg.tg()),
                     "running": time.time() - float(meta.get("bot_alive") or 0) < 120},
             "db": str(app.cfg.db),
@@ -606,9 +638,9 @@ def create_app(cfg_path: str) -> FastAPI:
 
     # ---------- площадки и сравнение ----------
     def key_ready(src: Any) -> bool:
-        """Площадке не нужен ключ либо он есть в окружении: без него поиск молча пустой."""
+        """Ключ не нужен, или он есть, или площадка работает и без него открытой выдачей."""
         need = getattr(src, "needs_key", "")
-        return not need or bool(os.environ.get(need, "").strip())
+        return not need or getattr(src, "key_optional", False) or bool(os.environ.get(need, "").strip())
 
     @api.get("/api/sources")
     def source_list() -> list[dict[str, Any]]:
@@ -639,7 +671,8 @@ def create_app(cfg_path: str) -> FastAPI:
 
         # «iphone 13 до 5 млн сум»: цену в названиях не пишут, ищем без неё, а её отдаём странице
         home = of_country(app.cfg.home) if app.cfg.home else []
-        default = (REGISTRY[payload.sources[0]].currency if len(payload.sources) == 1
+        # валюту показа выбрали сами: «до 30000» пишут в ней же
+        default = (app.cfg.cur or REGISTRY[payload.sources[0]].currency if app.cfg.cur or len(payload.sources) == 1
                    else REGISTRY[home[0]].currency if home else "RUB")
         own_city = payload.city.strip()  # заполненное поле важнее города из запроса
         query, price, condition, city = split_filters(payload.query, default, city=not own_city)
@@ -699,6 +732,26 @@ def create_app(cfg_path: str) -> FastAPI:
         if source not in REGISTRY:
             raise HTTPException(422, "неизвестная площадка")
         return sections.local(app.cfg, db(), source, q.strip())
+
+    def open_market(source: str) -> str:
+        if source not in REGISTRY or REGISTRY[source].retail:
+            raise HTTPException(422, "неизвестная площадка")
+        return source
+
+    @api.get("/api/demand")
+    def demand_board(source: str) -> dict[str, Any]:
+        """Что быстро уходит и на чём можно заработать, по собранным объявлениям."""
+        return demand.board(app.cfg, db(), open_market(source))
+
+    @api.post("/api/demand")
+    def demand_gather(payload: DemandIn) -> dict[str, Any]:
+        key = open_market(payload.source)
+        return {"job": app.run_async("demand", lambda job: demand.gather(app.cfg, db(), app.fx, app.fetcher, key, job.add, app.relay))}
+
+    @api.post("/api/demand/auto")
+    def demand_auto(payload: DemandIn) -> dict[str, bool]:
+        demand.turn(db(), open_market(payload.source), payload.on)
+        return {"on": payload.on}
 
     @api.get("/api/cheap")
     def cheap(category: int | None = None, q: str = "", limit: int = 40) -> dict[str, Any]:
@@ -775,7 +828,40 @@ def create_app(cfg_path: str) -> FastAPI:
         db().set_deal(uid, payload.status, extra_rub=payload.extra_rub,
                       buy_rub=payload.price_rub if payload.status == "bought" else None,
                       sell_rub=payload.price_rub if payload.status == "sold" else None)
+        if payload.status == "bought":
+            stock.plan(db(), uid, app.cfg.match.get("max_age_days"))
         return {"ok": True, "status": payload.status}
+
+    @api.post("/api/photos")
+    def same_photos(payload: PhotosIn) -> dict[str, Any]:
+        """Нет ли тех же снимков у чужих объявлений."""
+        photos.scan(db(), payload.uids)
+        return photos.twins(db(), payload.uids)
+
+    # ---------- копия данных ----------
+    @api.post("/api/backup")
+    def make_backup() -> dict[str, str]:
+        return {"path": str(backup.save(db(), app.cfg))}
+
+    @api.post("/api/restore")
+    async def restore_backup(request: Request) -> dict[str, Any]:
+        parts, size = [], 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > MAX_UPLOAD:
+                raise HTTPException(413, "Копия слишком большая")
+            parts.append(chunk)
+
+        def apply() -> dict[str, Any]:
+            old = backup.restore(db(), b"".join(parts))
+            for name, value in old.items():
+                with contextlib.suppress(ValueError, HTTPException):  # настройка из другой версии не подошла: остальные нужны
+                    set_settings(SettingsIn(**{name: value}))
+            return {"count": db().counts()["listings"]}
+        try:
+            return await run_in_threadpool(apply)
+        except backup.BackupError as exc:
+            raise HTTPException(422, str(exc)) from None
 
     # ---------- цены в магазинах ----------
     @api.get("/api/shops")
@@ -852,6 +938,13 @@ def create_app(cfg_path: str) -> FastAPI:
         uid = f"own:{uuid.uuid4().hex[:12]}"
         db().set_deal(uid, "bought", buy_rub=payload.buy_rub, extra_rub=payload.extra_rub, name=payload.name.strip())
         return {"uid": uid}
+
+    @api.get("/api/stock/{uid:path}/advert")
+    def stock_advert(uid: str) -> dict[str, Any]:
+        data = advert.draft(db(), uid, app.cfg.home, app.cfg.match.get("max_age_days"))
+        if not data:
+            raise HTTPException(404, "не найдено")
+        return data
 
     # ---------- площадки ----------
     @api.get("/api/sites")
@@ -982,6 +1075,34 @@ def create_app(cfg_path: str) -> FastAPI:
             db().set_meta("update_skip", payload.skip)
         return updates.state(db(), ask=bool(payload.on))
 
+    @api.post("/api/update/install")
+    def install_update() -> dict[str, Any]:
+        """Скачать новую версию, закрыться и открыться уже ею."""
+        now = updates.state(db())
+        if not now["can"] or app.stop is None:
+            raise HTTPException(409, "Эту копию обнови вручную: скачай файл и поставь поверх")
+        sha = json.loads(db().get_meta("update") or "{}").get("sha", "")
+
+        def work(job: Job) -> dict[str, Any]:
+            finish = upgrade.prepare(now["file"], sha, now["version"], app.db.path.parent, job.add)
+            finish()
+            if app.stop:
+                threading.Timer(BYE, app.stop).start()  # страница успеет прочитать, что происходит
+            return {"version": now["version"]}
+        with app.lock:
+            if any(j.kind == "update" and j.state == "running" for j in app.jobs.values()):
+                raise HTTPException(409, "Уже обновляю")
+        return {"job": app.run_async("update", work)}
+
+    @api.get("/api/digest")
+    def digest_state() -> dict[str, bool]:
+        return {"on": digest.enabled(db())}
+
+    @api.post("/api/digest")
+    def set_digest(payload: AutostartIn) -> dict[str, bool]:
+        digest.turn(db(), payload.on)
+        return {"on": payload.on}
+
     @api.post("/api/shutdown")
     def shutdown(x_lohvizor: Annotated[str | None, Header()] = None) -> dict[str, Any]:
         if not x_lohvizor:  # свой заголовок чужой сайт прислать не может: CORS закрыт
@@ -1017,6 +1138,8 @@ def create_app(cfg_path: str) -> FastAPI:
             # выбранные руками площадки не трогаем, меняем только набор по умолчанию
             if payload.sources is None and app.cfg.sources in (*DEFAULT_SOURCES, of_country(app.cfg.home)):
                 data["sources"] = of_country(payload.home)
+        if payload.cur is not None:
+            data["cur"] = payload.cur
         if payload.lang is not None:
             data["lang"] = payload.lang
         if payload.proxies is not None:
@@ -1087,8 +1210,10 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
     api.lohvizor.stop = stop  # type: ignore[attr-defined]
     done = threading.Event()
     threading.Thread(target=life.watch, args=(api.lohvizor.db, api.lohvizor.fetcher, done), daemon=True).start()  # type: ignore[attr-defined]
+    threading.Thread(target=photos.watch, args=(api.lohvizor.db, done), daemon=True).start()  # type: ignore[attr-defined]
     lot = api.lohvizor  # type: ignore[attr-defined]
     threading.Thread(target=shops.watch, args=(lot.db, lot.fetcher, announcer(lot.cfg), done), daemon=True).start()
+    threading.Thread(target=demand.watch, args=(lot, done), daemon=True).start()
     server.run()
     done.set()
     if not server.started:

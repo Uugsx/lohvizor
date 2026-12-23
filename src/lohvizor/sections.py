@@ -103,10 +103,11 @@ def local(cfg: Config, db: Db, key: str, q: str = "") -> dict[str, Any]:
         found, broken = finds(pool, pool), repairs(pool)
     if sources.REGISTRY[key].retail:  # в сетевой магазин свою вещь не продать
         found, broken = [], []
-    speed = life.Pace(db, key, q)
+    speed, bias = life.Pace(db, key, q), life.bias(db)
 
     def pack(rows: list[tuple[Listing, dict[str, Any]]]) -> list[dict[str, Any]]:
         return [{"lot": listing_dict(db.get_listing(x.uid)), "deal": {**deal, "pace": speed.of(x.title)}} for x, deal in rows]
+    found = [(x, deal) for x, d in found if life.worth(deal := life.honest(d, speed.of(x.title), bias))]
     return {"source": key, "count": len(pool), "flips": pack(found), "repairs": pack(broken)}
 
 
@@ -241,13 +242,14 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, key: str, category_id: in
     market = list({x.uid: (x, rub) for x, rub in [*known(db, key, since), *items]}.values())
     market, asked = deepen(db, fx, fetcher, key, items, market, note, relay, cfg.avito_channel)
     good, broken = scan_finds(items, market)
-    speed = life.Pace(db, key)
+    speed, bias = life.Pace(db, key), life.bias(db)
 
     def lot(item: Listing) -> dict[str, Any]:
         return listing_dict(db.get_listing(item.uid))
 
     def pack(rows: list[tuple[Listing, dict[str, Any]]]) -> list[dict[str, Any]]:
         return [{"lot": lot(x), "deal": {**deal, "pace": speed.of(x.title)}} for x, deal in rows]
+    good = [(x, deal) for x, d in good if life.worth(deal := life.honest(d, speed.of(x.title), bias))]
     return {"source": key, "total": total, "count": len(items), "error": error, "asked": asked,
             "models": sum(bool(goods.key(x.title)) for x, _ in items),
             "flips": pack(good), "repairs": pack(broken), "items": [lot(x) for x, _ in items[:FRESH]]}

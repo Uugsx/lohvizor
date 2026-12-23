@@ -71,6 +71,11 @@ class Fetcher:
         self.stats: dict[str, int] = {"ok": 0, "fail": 0, "blocked": 0}
         self._stats_lock = threading.Lock()
 
+    @property
+    def cfg(self) -> Config:
+        """Настройки: нужны слою доступа, чтобы знать включённые маршруты."""
+        return self._cfg
+
     def _count(self, key: str) -> None:
         with self._stats_lock:
             self.stats[key] += 1
@@ -113,7 +118,8 @@ class Fetcher:
                                         allow_redirects=True, proxy=proxy, interface=iface)
             except Exception as exc:  # сеть/прокси
                 last_err = exc
-                iface = IFACE_V4
+                # в чужой сети адреса 0.0.0.0 может не быть (модем, VPN): тогда возвращаемся к обычной привязке
+                iface = None if iface and "bind" in str(exc) else IFACE_V4
                 if proxy:
                     self._bad[proxy] = time.monotonic() + 60 * (attempt + 1)
                 self._count("fail")

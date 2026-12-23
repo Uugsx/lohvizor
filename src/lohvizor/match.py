@@ -58,6 +58,8 @@ def variant(text: str) -> frozenset[str]:
         found.add("studio")
     if IPHONE_E.search(norm):
         found.add("e")
+    if "playstation" in norm:
+        found.discard("plus")  # у приставок такой версии нет: «1tb+ GTA» и «Grade A Plus» не про модель
     return frozenset(found)
 
 

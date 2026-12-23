@@ -108,3 +108,24 @@ def test_ipv4_stays_after_success(tmp_path, monkeypatch):
     fetcher.get("https://x.test/")
     fetcher.get("https://x.test/")
     assert ifaces == [None, hc.IFACE_V4, None]  # новый запрос начинает заново с обычного режима
+
+
+def test_bind_trouble_falls_back_to_plain(tmp_path, monkeypatch):
+    """Сеть без адреса 0.0.0.0 (модем, VPN) не должна запирать запрос: привязку снимаем."""
+    import lohvizor.http_client as hc
+    cfg = make_cfg(tmp_path)
+    cfg.http = {"retries": 3, "rate": {"x.test": 0}}
+    monkeypatch.setattr(hc.time, "sleep", lambda s: None)
+    ifaces = []
+
+    def get(url, **kw):
+        ifaces.append(kw.get("interface"))
+        if len(ifaces) == 1:
+            raise OSError("curl: (7) Failed to connect")
+        if len(ifaces) == 2:
+            raise OSError("curl: (45) Could not bind to '0.0.0.0' with errno 65")
+        return SimpleNamespace(status_code=200, text="", headers={})
+    fetcher = Fetcher(cfg)
+    fetcher._local.session = SimpleNamespace(get=get)
+    assert fetcher.get("https://x.test/").status_code == 200
+    assert ifaces == [None, hc.IFACE_V4, None]

@@ -13,15 +13,13 @@ from __future__ import annotations
 
 import json
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 from ..http_client import Fetcher
+from .access import GATE, HTML_HEADERS, JSON_HEADERS, LANGS
+from .access import mirror_url as via_translate
 
 SUFFIX = ".translate.goog"
-# разные _x_tr_tl бьют в разные ключи кэша Google: смена языка обходит 429 и 408
-LANGS = ("en", "de", "tr", "es", "fr")
-JSON_HEADERS = {"Accept": "application/json, text/plain, */*"}
-HTML_HEADERS = {"Accept": "text/html,application/xhtml+xml"}
 
 
 def translate_host(url: str) -> str:
@@ -31,16 +29,6 @@ def translate_host(url: str) -> str:
     if not host:
         raise ValueError(f"нет хоста: {url}")
     return host + SUFFIX
-
-
-def via_translate(url: str, lang: str = "en") -> str:
-    """Тот же адрес через переводчик: география снята, адрес читается."""
-    parts = urlsplit(url)
-    query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
-             if not k.startswith("_x_tr")]
-    query += [("_x_tr_sl", "ru"), ("_x_tr_tl", lang), ("_x_tr_hl", "ru")]
-    return urlunsplit((parts.scheme or "https", translate_host(url), parts.path,
-                       urlencode(query), parts.fragment))
 
 
 def unwrap(text: str) -> Any:
@@ -80,7 +68,7 @@ def get_text(fetcher: Fetcher, url: str, headers: dict[str, str] | None = None) 
         except RuntimeError as exc:
             last = exc
             continue
-        if len(text) > 4000:  # капча и заглушки короче
+        if len(text) > 4000 and not GATE.search(text[:2000]):  # капча и заглушки короче
             return text
         last = RuntimeError(f"короткая заглушка {len(text)} байт")
     raise RuntimeError(f"{url}: {last}")
