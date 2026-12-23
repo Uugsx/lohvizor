@@ -20,7 +20,7 @@ jobs:
       matrix:
         include:
           - {os: windows-2022, file: Lotvizor-Setup.exe}
-          - {os: macos-latest, file: Lotvizor-Apple-Silicon.dmg}
+          - {os: macos-15, file: Lotvizor-Apple-Silicon.dmg}
           - {os: macos-15-intel, file: Lotvizor-Intel.dmg}
           - {os: ubuntu-22.04, file: Lotvizor-x86_64.AppImage}
     steps:
