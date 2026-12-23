@@ -25,13 +25,18 @@ async function api(path, opts = {}) {
 
 /* ---------- вкладки ---------- */
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
-  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  if (t.id === "tab-resale") { document.querySelector('.tab.sub[data-view="market"]').click(); return; }
+  const sub = t.classList.contains("sub"); $("#subtabs").hidden = !sub; document.body.classList.toggle("pro", sub);
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t || (sub && x.id === "tab-resale")));
   const v = t.dataset.view;
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
   if (v === "feed") loadFeed();
   if (v === "market") loadCats();
   if (v === "routes") loadRoutes();
   if (v === "saved") loadSaved();
+  if (v === "stock") loadStock();
+  if (v === "shops") loadShops();
+  if (v === "sites") loadSites();
 }));
 
 /* ---------- состояние ---------- */
@@ -155,9 +160,11 @@ async function loadLocalDeals(key, box) {
   const least = (Number($("#in-margin").value) || 0) / 100, gain = Number($("#in-profit").value) || 0;
   const pass = d.flips.filter((x) => { const deal = net(x.deal); return deal.margin >= least && deal.profit_rub >= gain; });
   box.innerHTML = "";
-  if (pass.length) { live(box, ["fees", "reserve"], () => [flipBlock([{ ...d, flips: pass }])]); return; }
+  if (pass.length) live(box, ["fees", "reserve"], () => [flipBlock([{ ...d, flips: pass }])]);
+  if ((d.repairs || []).length) box.append(repairBlock([d]));
+  if (pass.length) return;
   box.append(el("div", "empty", d.flips.length ? "Нашлось " + many(d.flips.length, "объявление", "объявления", "объявлений") + " дешевле рынка, но они не проходят пороги. Снизь маржу или профит."
-    : d.count ? "Дешевле рынка ничего нет. Собери больше объявлений на вкладке «Сбор объявлений»." : "Объявлений с этой площадки ещё нет. Собери их на вкладке «Сбор объявлений»."));
+    : d.count ? "Дешевле рынка ничего нет. Впиши товар выше, и я соберу свежие объявления." : "Объявлений с этой площадки ещё нет. Впиши товар выше, и я их соберу."));
 }
 async function loadDeals() {
   const box = $("#deals"), [buy, sell] = savedPair(), same = buy === sell && state.dir === buy + "2" + sell;
@@ -190,7 +197,27 @@ async function loadDeals() {
   } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
 }
 
-$("#btn-analyze").onclick = loadDeals;
+/* новый товар сначала собираем с площадок, прежний просто пересчитываем */
+let dealGot = "", dealBusy = false;
+$("#deal-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const q = $("#deal-q").value.trim(), pair = [...new Set([$("#dir-buy").value, $("#dir-sell").value])], want = q + "|" + pair, note = $("#deal-status");
+  if (dealBusy) return;
+  $("#in-q").value = q; note.textContent = "";
+  if (q.length === 1) { note.textContent = "Напиши товар подробнее"; return; }
+  if (q && want !== dealGot) {
+    dealBusy = true; $("#btn-analyze").disabled = true; note.classList.add("busy"); note.textContent = "Собираю объявления, это займёт до минуты…"; $("#deals").innerHTML = "";
+    try {
+      const jid = (await api("/api/scan", { method: "POST", body: JSON.stringify({ query: q, sources: pair, city_id: state.city, pages: 5, whole: true }) })).job;
+      const j = await watchJob(jid, (x) => { if (x.log.length) note.textContent = tr(x.log.slice(-1)[0]); });
+      const got = j.result.sources, silent = pair.filter((k) => got[k].error && !got[k].found).map(srcTitle);
+      note.textContent = silent.length ? "Не ответили: " + silent.join(", ") + ". Показываю собранное раньше." : "";
+      if (!silent.length) dealGot = want;
+    } catch (err) { note.textContent = "Не получилось: " + err.message; }
+    note.classList.remove("busy"); dealBusy = false; $("#btn-analyze").disabled = false; refreshState();
+  }
+  loadDeals();
+};
 $("#btn-csv").onclick = () => {
   const p = new URLSearchParams({ direction: state.dir, min_margin: ($("#in-margin").value || 30) / 100, min_profit: $("#in-profit").value || 0 });
   if (state.category) p.set("category", state.category);
@@ -201,23 +228,27 @@ $("#btn-csv").onclick = () => {
 /* ---------- разделы ---------- */
 const catSource = () => $("#cat-source").value;
 function catNote(at) { $("#cats-note").textContent = at ? "разделы от " + new Date(at * 1000).toLocaleString(LOCALE) : ""; }
-function fillCatSources() { // разделы одним списком отдают только сайты OLX
-  const sel = $("#cat-source"), olx = state.sources.filter((s) => /^olx/.test(s.key));
+const hasCats = (key) => /^olx/.test(key); // разделы одним списком отдают только сайты OLX
+function fillCatSources() {
+  const sel = $("#cat-source"), olx = [...state.sources].sort((a, b) => hasCats(b.key) - hasCats(a.key));
   sel.replaceChildren(...olx.map((s) => { const o = el("option", null, s.title); o.value = s.key; return o; }));
   const mine = olx.find((s) => s.key === saved("catSource")) || olx.find((s) => s.country === home.country) || olx[0];
   if (mine) sel.value = mine.key;
 }
 $("#cat-source").onchange = () => {
   saved("catSource", catSource()); $("#cat-city").value = "";
-  $("#cat-panel").innerHTML = '<p class="muted">Выбери раздел слева.</p>';
+  catPick = null; $("#cat-panel").innerHTML = '<p class="muted">' + tr("Выбери раздел слева или напиши, что искать.") + "</p>";
   loadCats();
 };
 $("#cat-city").onfocus = () => cityHints($("#cat-cities"), [catSource()]);
 
 async function loadCats() {
+  if (!$("#cat-gain").value) $("#cat-gain").value = saved("catGain");
   if (!$("#cat-source").options.length) fillCatSources();
   const box = $("#cats"), key = catSource();
   if (!key) return;
+  $("#btn-refresh-cats").hidden = !hasCats(key);
+  if (!hasCats(key)) { catNote(0); box.replaceChildren(el("p", "muted cats-wait", "Списка разделов у этой площадки нет. Напиши, что искать, и нажми «Сканировать».")); return; }
   let d = await api("/api/sections?source=" + key).catch(() => ({ at: 0, tree: [] }));
   if (!d.tree.length) { // первый раз список берётся сам: это один запрос
     box.innerHTML = '<p class="muted cats-wait">загружаю разделы…</p>';
@@ -235,7 +266,7 @@ async function loadCats() {
       b.onclick = () => {
         box.querySelectorAll(".cat").forEach((x) => x.classList.remove("on"));
         b.classList.add("on");
-        openCat(key, s.id, s.id === c.id ? c.name : s.name);
+        catPick = { id: s.id, name: s.id === c.id ? c.name : s.name }; openCat(key);
       };
       g.append(b);
     });
@@ -253,22 +284,30 @@ async function refreshCats(key) {
 }
 $("#btn-refresh-cats").onclick = async () => { if (await refreshCats(catSource())) loadCats(); };
 
-let catRun = 0;
-async function openCat(key, id, name) {
+let catRun = 0, catPick = null; // выбранный раздел: повторный скан с другим уточнением идёт по нему же
+$("#btn-cat").onclick = () => openCat(catSource());
+$("#cat-q").onkeydown = (e) => { if (e.key === "Enter") openCat(catSource()); };
+async function openCat(key) {
+  const q = $("#cat-q").value.trim(), id = catPick?.id || null, name = [catPick?.name, q].filter(Boolean).join(": ");
+  if (!name) { $("#cat-panel").replaceChildren(el("p", "note", "Выбери раздел или напиши, что искать.")); return; }
   const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, name), line = el("p", "muted", "собираю объявления…");
   box.replaceChildren(title, line);
   let d;
   try {
     const jid = (await api("/api/section", { method: "POST", body: JSON.stringify({
-      source: key, category_id: id, city: $("#cat-city").value.trim(), pages: Math.min(10, Math.max(1, Number($("#in-pages").value) || 5)) }) })).job;
+      source: key, category_id: id, q, city: $("#cat-city").value.trim(), pages: Math.min(10, Math.max(1, Number($("#in-pages").value) || 5)) }) })).job;
     d = (await watchJob(jid, (j) => { if (run === catRun && j.log.length) line.textContent = j.log.slice(-1)[0]; })).result;
   } catch (e) { if (run === catRun) line.textContent = "Не получилось: " + e.message; return; }
   if (run !== catRun) return; // уже открыли другой раздел
   if (!d.count) { line.textContent = "Объявлений нет. Попробуй другой город или раздел."; return; }
   line.textContent = "Собрал " + many(d.count, "объявление", "объявления", "объявлений") + ".";
-  if (d.flips.length) live(box, ["fees", "reserve"], () => [flipBlock([d])]);
-  else box.append(el("p", null, d.models > 20 ? "Дешевле рынка сейчас ничего нет. Возьми больше страниц: чем больше объявлений, тем точнее цена."
-    : "Прибыль здесь не посчитать: у вещей в этом разделе нет общей модели. Найди нужную вещь по названию на вкладке «Поиск»."));
+  const least = Number($("#cat-gain").value) * (home.rates[home.cur] || 1); saved("catGain", $("#cat-gain").value);
+  const worth = d.flips.filter((x) => net(x.deal).profit_rub >= least);
+  if (worth.length < d.flips.length) line.textContent += " " + tr("Скрыл находок с меньшей прибылью: {}.".replace("{}", d.flips.length - worth.length));
+  if (worth.length) live(box, ["fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
+  else if (!d.flips.length) box.append(el("p", null, d.models > 5 ? "Дешевле рынка сейчас ничего нет. Возьми больше страниц или повтори позже: собранные цены запоминаются, и каждый скан точнее прошлого."
+    : "Прибыль здесь не посчитать: в названиях почти нет моделей. Уточни, что искать, например «клавиатура»."));
+  if ((d.repairs || []).length) box.append(repairBlock([d]));
   const grid = el("div", "lots"); d.items.forEach((x) => grid.append(lotCard(x)));
   box.append(el("h2", null, "Свежие объявления"), grid);
 }
@@ -287,7 +326,7 @@ $("#btn-scan").onclick = async () => {
     j = await watchJob(jid, (st) => { log.textContent = st.log.map(tr).join("\n"); log.scrollTop = log.scrollHeight; });
   } catch (e) { log.textContent += (log.textContent ? "\n" : "") + "ОШИБКА: " + e.message; return; }
   log.textContent = j.log.map(tr).join("\n");
-  state.category = null;
+  state.category = null; $("#deal-q").value = q;
   document.querySelector('.tab[data-view="deals"]').click();
   loadDeals();
   refreshState();
@@ -297,17 +336,18 @@ $("#btn-scan").onclick = async () => {
 async function loadFeed() {
   const box = $("#feed");
   box.innerHTML = '<div class="empty">загружаю…</div>';
-  const p = new URLSearchParams({ q: $("#in-feed-q").value.trim(), sort: $("#in-sort").value, source: $("#in-feed-src").value, limit: 60 });
+  const mine = state.sources.filter((s) => s.country === home.country).map((s) => s.key).join(","), pick = $("#in-feed-src").value;
+  const p = new URLSearchParams({ q: $("#in-feed-q").value.trim(), sort: $("#in-sort").value, source: pick === "mine" ? mine : pick, limit: 60 });
   if (state.category) p.set("category", state.category);
   const rows = await api("/api/listings?" + p);
   box.innerHTML = "";
-  if (!rows.length) { box.innerHTML = '<div class="empty">пусто</div>'; return; }
+  if (!rows.length) { box.innerHTML = '<div class="empty">' + tr("С этих площадок ещё ничего не собрано.") + "</div>"; return; }
   rows.forEach((r) => {
     const t = $("#tpl-card").content.firstElementChild.cloneNode(true);
     $(".dir-tag", t).textContent = srcTitle(r.source);
     $(".score-tag", t).textContent = r.currency || "";
     const a = $(".title a", t); a.textContent = r.title; if (/^https?:/.test(r.url || "")) a.href = r.url; // не javascript:
-    $(".meta", t).textContent = [r.city, r.condition, r.seller].filter(Boolean).join(" · ");
+    $(".meta", t).textContent = [r.city, { new: "новое", used: "б/у" }[r.cond], r.seller].filter(Boolean).join(" · ");
     const pin = el("div", "price in");
     pin.innerHTML = rub(r.price_rub) + "<small>" + esc(uzs(r.price, r.currency)) + "</small>";
     $(".prices", t).append(pin);
@@ -320,6 +360,8 @@ async function loadFeed() {
   });
 }
 $("#btn-feed").onclick = loadFeed;
+$("#in-feed-src").onchange = $("#in-sort").onchange = loadFeed;
+$("#btn-open-feed").onclick = () => { $("#drawer").classList.remove("open"); document.querySelector('.tab[data-view="feed"]').click(); };
 
 /* ---------- задания ---------- */
 function watchJob(jid, onTick) {

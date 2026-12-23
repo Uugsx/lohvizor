@@ -6,7 +6,7 @@ import json
 import sqlite3
 from typing import Any
 
-from . import match, routes
+from . import flags, match, routes
 from .db import Db, fresh_since
 from .fx import Fx
 from .normalize import condition_kind, norm_text
@@ -24,10 +24,11 @@ def _images(row: sqlite3.Row | None) -> list[str]:
 
 def listing_dict(row: sqlite3.Row) -> dict[str, Any]:
     keys = ("uid", "source", "ext_id", "title", "price", "currency", "price_rub", "url",
-            "city", "region", "condition", "seller", "is_business", "description",
+            "city", "region", "condition", "seller", "seller_id", "mark", "is_business", "description",
             "published_at", "first_seen", "last_seen")
     out = {k: row[k] for k in keys if k in row.keys()}  # noqa: SIM118 — sqlite3.Row отдаёт значения
     out["images"] = _images(row)
+    out["flags"] = flags.public(out.get("title") or "", out.get("description") or "")
     out["cond"] = condition_kind(out.get("condition") or "", out.get("title") or "")
     return out
 

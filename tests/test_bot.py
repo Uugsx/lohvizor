@@ -151,6 +151,13 @@ def test_hide_seller(bot):
     assert bot.tick("olx") == 1
 
 
+def test_hidden_on_page_is_not_sent(bot):
+    running(bot)
+    bot.db.execute("INSERT INTO hidden (chat_id, key) VALUES ('', 'uid:olx:1')")
+    bot.feed = [lot(1), lot(2, raw={"user_id": 8})]
+    assert bot.tick("olx") == 1
+
+
 def test_html_in_title_is_escaped(bot):
     running(bot)
     bot.feed = [lot(1, title="iPhone 13 <b>& co")]
@@ -269,11 +276,11 @@ def test_english_bot_has_no_russian_left(bot):
     bot.feed = [lot(1)]
     bot.tick("olx")
     bot.show_commands()
-    for text in ("/start", "/new", "/new iphone 13", "/list", "/deals", "/status", "/text", "/compare", "/new !!!", "/compare !!!"):
+    for text in ("/start", "/new", "/new iphone 13", "/list", "/deals", "/status", "/text", "/compare", "/hunt", "/hunt iphone 13", "чепуха", "500 usd", "/new !!!", "/compare !!!"):
         bot.handle({"message": {"chat": {"id": CHAT}, "text": text}})
     sub = bot.db.conn.execute("SELECT * FROM subs ORDER BY id DESC").fetchone()
     notes = [bot.on_button(CHAT, 1, f"s:{sub['id']}:{x}") for x in
-             ("query", "price", "city", "stop", "source", "cc.US", "src.kijiji", "condition", "condition", "private", "on", "off", "show", "del", "show")]
+             ("query", "price", "city", "stop", "source", "cc.US", "src.kijiji", "gain", "condition", "condition", "private", "on", "off", "show", "del", "show")]
     data = {"query": "iphone", "markets": [
         {"title": "Kijiji", "count": 5, "median_rub": 100, "min_rub": 50, "error": ""},
         {"title": "FINN", "count": 0, "error": ""}, {"title": "DBA", "count": 0, "error": "x"}],

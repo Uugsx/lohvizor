@@ -342,6 +342,9 @@ def parse(text: str, site: Site) -> list[Listing]:
     return list(out.values())
 
 
+_GUARD = re.compile(r"<title>[^<]*captcha[^<]*</title>", re.I)
+
+
 def fetch(fetcher: Fetcher, search: Search, site: Site) -> Iterator[Listing]:
     words = " ".join(search.query.split())
     url = site.url.format(q=quote(words, safe=""), path=quote(words.replace(" ", "-"), safe="-"),
@@ -350,6 +353,9 @@ def fetch(fetcher: Fetcher, search: Search, site: Site) -> Iterator[Listing]:
         url += site.city_url.format(city=quote(search.city.title()))
     limits = search.sources.get(site.key)
     low, high = (limits.price_min, limits.price_max) if limits else (None, None)
-    found = [x for x in parse(fetcher.get(url, headers=HTML_HEADERS).text, site)
+    page = fetcher.get(url, headers=HTML_HEADERS).text
+    if _GUARD.search(page):  # иначе страница проверки выглядела бы как «ничего не нашлось»
+        raise RuntimeError(f"{site.title}: captcha, площадка просит подтвердить, что ты человек")
+    found = [x for x in parse(page, site)
              if (not low or (x.price or 0) >= low) and (not high or (x.price or high + 1) <= high)]
     yield from found[:search.limit]

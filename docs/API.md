@@ -57,6 +57,13 @@ loopback. Формат — JSON, коды ошибок штатные для Fas
 `GET /api/listing/{uid}` — карточка (`cond`: `new` | `used` | пусто) и до восьми сравнимых объявлений
 с похожестью, история цены `history`. uid вида `olx:1234567890`.
 
+`GET /api/shops`: товары в магазинах и скидки по словам. `POST /api/shops` с `{"url": "…", "target": 5000}`,
+`DELETE /api/shops/{id}`, `POST /api/shops/check`, `POST /api/shops/words` с `{"words": "…", "max_rub": 5000}`,
+`DELETE /api/shops/words/{id}`
+
+`GET /api/hidden`, `POST /api/hidden` с `{"uid": "…", "whole_seller": false}` и `POST /api/hidden/restore` с `{"key": "…"}`:
+что больше не показывать
+
 `POST /api/listing/{uid}/seen` — отметить объявление просмотренным (обновляет
 `last_seen`).
 
@@ -70,6 +77,10 @@ loopback. Формат — JSON, коды ошибок штатные для Fas
 ## Слежение и управление
 
 `GET|POST /api/watch`, `DELETE /api/watch/{id}`: подписки бота для основного чата. Без бота `409`.
+`POST /api/section` принимает `category_id`, `q` или оба; `GET/POST /api/stock` это склад; `GET /api/sites` и
+`POST /api/sites/check` это состояние площадок.
+
+`gain` в `POST` включает охоту: приходят только объявления с прибылью не меньше этой суммы в `price_cur`.
 `GET` отдаёт и `stop`, чтобы страница узнала уже существующее слежение.
 Тело `POST`: `query`, `sources`, `stop`, `city` и необязательные `price_min`, `price_max`, `price_cur`
 (код валюты, `RUB` по умолчанию), `condition` (`new` | `used` | пусто), `private_only`. Повтор той же

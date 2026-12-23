@@ -30,5 +30,7 @@ class Listing:
         d = asdict(self)
         d["uid"] = self.uid
         d["images"] = list(self.images)
+        d["seller_id"] = str((self.raw or {}).get("user_id") or "")
+        d["mark"] = str((self.raw or {}).get("mark") or "")
         d.pop("raw", None)
         return d

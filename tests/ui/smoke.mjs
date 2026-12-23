@@ -86,6 +86,22 @@ async function russian() {
   all("#saved button").find((b) => /Не следить/.test(b.textContent))?.click();
   await sleep(1500);
   check(/Пока ни за чем/.test($("#saved").textContent), "«Не следить» не убрал слежение");
+  // охота: без прибыли не сохраняется, с ней живёт отдельно от обычного слежения
+  $('.tab[data-view="home"]').click();
+  $("#hunt-on").click();
+  const hunt = all("button").find((b) => /Охотиться за/.test(b.textContent));
+  hunt?.click();
+  check(/какая прибыль/.test($("#home-result .watch").textContent), "охота без прибыли не попросила её указать");
+  $("#hunt-gain").value = "500000";
+  $("#hunt-max").value = "4000000";
+  hunt?.click();
+  await sleep(1500);
+  $('.tab[data-view="saved"]').click();
+  await sleep(1500);
+  check(/охота, прибыль от 500 000 сум.*до 4 000 000 сум/.test($("#saved").textContent.replace(/\s+/g, " ")),
+        "в «Сохранённом» нет охоты с условиями: " + $("#saved").textContent.replace(/\s+/g, " ").slice(0, 160));
+  all("#saved button").find((b) => /Не следить/.test(b.textContent))?.click();
+  await sleep(1500);
   // перепродажа у себя: выгодные объявления с чистой разницей, расходы включаются галочкой
   $('#modes [data-mode="flip"]').click();
   all(".board input").forEach((i) => { i.checked = ["olx"].includes(i.value); });
@@ -93,10 +109,37 @@ async function russian() {
   const flips = () => all("#home-result .flip-sum").map((x) => x.textContent);
   const clean = flips();
   check(clean.length > 0 && clean.every((x) => x.startsWith("Разница")), "нет выгодных объявлений с чистой разницей: " + clean[0]);
+  const notes = () => all("#home-result .lotsbox .lot-why").map((x) => x.textContent);
+  check(notes().length === all("#home-result .lotsbox .lot").length && notes().includes("Есть в подборке выше"), "на карточках нет причины: " + notes()[0]);
   $('[data-cost="reserve"]').click();
   check(flips().some((x) => x.startsWith("Останется")) && flips()[0] !== clean[0], "галочка расходов не пересчитала прибыль");
   $('[data-cost="reserve"]').click();
   check(flips()[0] === clean[0], "после снятия галочки не вернулась чистая разница");
+  // «Не показывать»: карточка сменяется строкой с «Вернуть», скрытое видно в «Сохранённом»
+  const first = $("#home-result .lotsbox .lot"), title = first.querySelector(".lot-title").textContent;
+  [...first.querySelectorAll(".hide button")].find((b) => /Только это/.test(b.textContent)).click();
+  await sleep(700);
+  check(/Объявление скрыто/.test($("#home-result .hidden-lot")?.textContent) && !first.isConnected, "объявление не скрылось");
+  $('.tab[data-view="saved"]').click();
+  await sleep(1200);
+  check(/Скрытое: 1/.test($("#saved").textContent) && $("#saved").textContent.includes(title), "скрытого нет в «Сохранённом»");
+  $('.tab[data-view="home"]').click();
+  [...$("#home-result .hidden-lot").querySelectorAll("button")].find((b) => /Вернуть/.test(b.textContent)).click();
+  await sleep(700);
+  check(first.isConnected && !$("#home-result .hidden-lot"), "скрытое объявление не вернулось");
+  // магазины: закрытый магазин объясняет отказ, слова сохраняются и убираются
+  $('.tab[data-view="shops"]').click();
+  await sleep(700);
+  $("#shop-url").value = "https://www.ozon.ru/product/1";
+  $("#shop-url").closest("form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await sleep(700);
+  check(/не пускает программы/.test($("#shops").textContent), "нет объяснения про закрытый магазин: " + $("#shops").textContent.slice(0, 200));
+  $('.tab[data-view="home"]').click();
+  // прибыль задана слишком большой: вместо пустоты видно ближайшее
+  $("#home-gain").value = "900000000";
+  await search(page, "iphone 13 128");
+  check(/С прибылью от .* ничего нет/.test($("#home-result").textContent) && flips().length > 0, "не показано ближайшее к заданной прибыли");
+  $("#home-gain").value = "";
   // между странами: у каждой страны свой город
   $('#modes [data-mode="resell"]').click();
   all(".board input").forEach((i) => { i.checked = ["olx", "avito"].includes(i.value); });
@@ -126,16 +169,53 @@ async function russian() {
   $("#dir-sell").value = "avito"; $("#dir-sell").dispatchEvent(new w.Event("change"));
   await sleep(1500);
   check(all("#deals .flip").length > 0, "нет перепродажи внутри одной площадки: " + $("#deals").textContent.slice(0, 160));
+  // товар вписывается прямо в «Сделках»
+  $("#deal-q").value = "iphone 13";
+  $("#deal-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await sleep(2500);
+  check($("#in-q").value === "iphone 13" && !$("#deal-status").textContent && all("#deals .flip").length > 0, "поиск товара в «Сделках» не сработал: " + $("#deal-status").textContent + $("#deals").textContent.slice(0, 120));
   // разделы: выбор площадки, список и находки
   $('.tab[data-view="market"]').click();
   await sleep(1500);
-  check(d.querySelectorAll("#cat-source option").length === 7, "в «Разделах» нет выбора площадки");
+  check(d.querySelectorAll("#cat-source option").length > 40, "в скане нет выбора площадки");
   const phones = all("#cats button.cat").find((b) => b.textContent === "Телефоны");
   check(!!phones, "разделы не загрузились: " + $("#cats").textContent.slice(0, 160));
   phones?.click();
   await sleep(2500);
   check(all("#cat-panel .flip").length > 0 && all("#cat-panel .lot").length > 5, "в разделе нет находок: " + $("#cat-panel").textContent.slice(0, 160));
   check(w.location.hash.includes("q=iphone"), "в адресе нет ссылки на поиск");
+  // бюджет и прибыль: дороже бюджета не показывается ни в находках, ни в списке
+  $('.tab[data-view="home"]').click();
+  $('#modes [data-mode="flip"]').click();
+  $("#home-budget").value = "4000000";
+  $("#home-gain").value = "100000";
+  await search(page, "iphone 13 128");
+  const sums = all("#home-result .lot-price").map((x) => Number(x.textContent.replace(/\D/g, "")));
+  check(!$("#flip-terms").hidden && sums.length > 0 && sums.every((x) => x <= 4010000), "бюджет не ограничил находки: " + sums.slice(0, 8));
+  $("#home-budget").value = $("#home-gain").value = "";
+  // склад: своя вещь, доплата и продажа с прибылью
+  const press = (sel, rx) => all(sel).find((b) => rx.test(b.textContent))?.click();
+  const fill = async (value) => { $("#stock .saved-row input").value = value; $("#stock .saved-row form").dispatchEvent(new w.Event("submit", { cancelable: true })); await sleep(700); };
+  $('.tab[data-view="stock"]').click();
+  await sleep(700);
+  $("#own-name").value = "Лампа"; $("#own-buy").value = "100000";
+  $("#stock .own-form").dispatchEvent(new w.Event("submit", { cancelable: true }));
+  await sleep(700);
+  press("#stock button", /Вложил/); await fill("20000");
+  check(/куплено за 100 000 сум · вложено 20 000 сум/.test($("#stock").textContent.replace(/\s+/g, " ")), "склад не записал вложения: " + $("#stock").textContent.slice(0, 200));
+  press("#stock button", /Продал/); await fill("170000");
+  check(/Прибыль 50 000 сум/.test($("#stock").textContent.replace(/\s+/g, " ")), "склад не посчитал прибыль: " + $("#stock").textContent.slice(0, 200));
+  press("#stock button", /^Убрать/); press("#stock button", /Да, убрать/);
+  await sleep(700);
+  check(!/Лампа/.test($("#stock").textContent), "вещь не убралась со склада");
+  // собранное: из настроек, сначала площадки своей страны
+  $("#btn-open-feed").click();
+  await sleep(700);
+  check(all("#feed .card").length > 0 && all("#feed .dir-tag").every((x) => x.textContent === "OLX.uz") && !/ new | used /.test($("#feed").textContent),
+        "в собранном чужая страна или непереведённое состояние: " + $("#feed").textContent.replace(/\s+/g, " ").slice(0, 160));
+  $('.tab[data-view="sites"]').click();
+  await sleep(700);
+  check(all("#sites .site").length > 40, "нет списка площадок");
   page.errors.forEach((e) => problems.push("ошибка JS (ru): " + e));
   w.close();
 }
@@ -145,11 +225,13 @@ async function english() {
   const { w, d } = page;
   d.querySelectorAll(".board input").forEach((i) => { i.checked = ["olx", "avito"].includes(i.value); });
   await search(page, "iphone 13 128");
+  await fetch(new URL("/api/stock", base), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Lamp", buy_rub: 1000, extra_rub: 200 }) });
+  for (const view of ["stock", "sites", "market", "deals", "saved"]) { d.querySelector(`.tab[data-view="${view}"]`).click(); await sleep(700); }
   const left = new Set();
   const walk = (n) => {
     if (n.nodeType === 3) {
       const t = n.data.trim();
-      if (/[а-яё]/i.test(t) && !n.parentElement.closest(".lot-title,.saved-link,.title a,script,style,textarea,.lot-meta,.lot-place")) left.add(t.slice(0, 80));
+      if (/[а-яё]/i.test(t) && !n.parentElement.closest(".lot-title,.saved-link,.title a,script,style,textarea,.lot-meta,.lot-place,.cats")) left.add(t.slice(0, 80));
     } else if (n.nodeType === 1 && !n.hidden) n.childNodes.forEach(walk);
   };
   walk(d.body);
@@ -161,9 +243,9 @@ async function english() {
 async function tabs() {
   const page = await open("ru");
   const { w, d } = page, $ = (s) => d.querySelector(s);
-  $("#pro").checked = true;
-  $("#pro").dispatchEvent(new w.Event("change"));
-  for (const tab of d.querySelectorAll(".tab")) {
+  $("#tab-resale").click();
+  check(!$("#subtabs").hidden && $("#view-market").classList.contains("active"), "«Перепродажа» не открыла скан раздела");
+  for (const tab of d.querySelectorAll(".tab[data-view]")) {
     tab.click();
     await sleep(1200);
     const view = $("#view-" + tab.dataset.view), text = view?.textContent || "";

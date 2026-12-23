@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from functools import lru_cache
 
 from rapidfuzz import fuzz
@@ -73,9 +74,23 @@ INCH = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(\"|”|дюйм|inch)", re.IGNORECASE)
 PLUS_SIGN = re.compile(r"(?<=[0-9a-z])\+(?![\w+])")
 
 
+_TWINS = str.maketrans("аеорсухкмтвні", "aeopcyxkmtbhi")
+_MIXED = re.compile(r"[^\W_]+")
+
+
+def one_script(text: str) -> str:
+    """«аkg» с русской «а» превращается в «akg»: так пишут, чтобы обойти поиск, или по ошибке раскладки."""
+    def fix(m: re.Match[str]) -> str:
+        word = m[0]
+        swapped = word.lower().translate(_TWINS)
+        # меняем только слова, где латиница уже есть, а вся кириллица похожа на неё
+        return swapped if re.search(r"[a-z]", word, re.I) and re.search(r"[а-яёі]", word, re.I) and swapped.isascii() else word
+    return _MIXED.sub(fix, text)
+
+
 @lru_cache(maxsize=20000)
 def norm_text(text: str) -> str:
-    t = (text or "").lower().replace("ё", "е")
+    t = one_script((text or "").lower().replace("ё", "е"))
     t = PLUS_SIGN.sub(" plus", t)
     # «128 гб» и «128GB» — один и тот же объём памяти
     t = GB.sub(lambda m: m.group(1) + UNIT[m.group(2).lower()], t)
@@ -174,3 +189,17 @@ def condition_kind(condition: str, title: str = "") -> str:
         if _NEW.search(text):
             return "new"
     return ""
+
+
+def published_ts(value: str) -> float | None:
+    """ISO у OLX, миллисекунды у Avito."""
+    if not value:
+        return None
+    try:
+        num = float(value)
+    except ValueError:
+        try:
+            return datetime.fromisoformat(value).timestamp()
+        except ValueError:
+            return None
+    return num / 1000 if num > 1e11 else num

@@ -171,7 +171,7 @@ body:not(.pro) .adv { display: none !important; }
 #view-home, #view-saved, #view-routes { font-size: 16px; max-width: 1040px; margin: 0 auto; }
 #view-home h2, #view-saved h2 { font-size: 20px; margin: 32px 0 12px; }
 #view-routes > h2 { font-size: 20px; margin-bottom: 6px; } #view-routes > .muted { margin-bottom: 16px; }
-body:not(.pro) .topActions { margin-left: auto; }
+.topActions { margin-left: auto; }
 .where { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .where select { width: auto; font-size: 14px; }
 .tabs { overflow-x: auto; } .tab { white-space: nowrap; font-size: 15px; }
@@ -213,6 +213,10 @@ button:disabled { opacity: .55; cursor: default; }
 .lot-price { font-size: 21px; font-variant-numeric: tabular-nums; } .lot-own, .lot-place { color: var(--soft); font-size: 14px; }
 .lot-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .lot-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
+#shops .own-form { grid-template-columns: 2fr 1fr auto; margin-bottom: 8px; }
+.shop-price { font-size: 19px; font-variant-numeric: tabular-nums; } .shop-price.down { color: var(--ok, inherit); }
+.shop-word { margin-bottom: 20px; } .shop-deal { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 10px 0 10px 16px; border-bottom: 1px solid var(--line); } .shop-deal .muted { grid-column: 1 / -1; }
+.lot[hidden] { display: none; } .hide { font-size: 13px; color: var(--soft); } .hide summary { cursor: pointer; padding: 6px 0; } .hide-list { display: grid; gap: 4px; justify-items: start; }
 .tag { font-size: 13px; padding: 2px 8px; border-radius: 6px; } .tag.good { background: var(--ok-bg); color: var(--ok-text); } .tag.warn { background: var(--warn-bg); color: var(--warn-text); }
 .btn { display: inline-block; padding: 9px 16px; border-radius: 9px; border: 0; background: var(--sel); font-size: 15px; font-weight: 600; } .btn:hover { background: var(--sel2); }
 .quiet { border: 0; background: none; color: var(--soft); font-size: 15px; padding: 9px 8px; } .quiet:hover { color: var(--text); }
@@ -266,7 +270,7 @@ button:disabled { opacity: .55; cursor: default; }
 .filters-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .filters-info { font-size: 14px; }
 .more-row { display: flex; justify-content: center; margin: 18px 0 0; } .more-row:empty { display: none; }
-.lot-marks { color: var(--soft); font-size: 13px; }
+.lot-marks, .lot-why { color: var(--soft); font-size: 13px; }
 .recent .clear { color: var(--muted); font-size: 13px; }
 @media (max-width: 720px) { .filters .fld { flex: 1 1 40%; min-width: 0; } .filters input[type="number"], .filters select { width: 100%; min-width: 0; } }
 .saved-pic { width: 64px; height: 64px; flex: none; border-radius: 10px; background: var(--field) center/cover no-repeat; border: 1px solid var(--line); }
@@ -306,3 +310,16 @@ body.pro .top { gap: 16px; } body.pro .stats { gap: 14px; } body.pro .topActions
 summary.cat { cursor: pointer; font-weight: 600; } .cats-wait { padding: 10px; } #cat-panel h2 { margin: 0 0 6px; } #cat-panel .lots + h2, #cat-panel h2 ~ h2 { margin-top: 26px; }
 #cat-panel h2 + .lots, #cat-panel .flip-warn { margin-top: 12px; }
 @media (max-width: 900px) { .split { flex-direction: column; } .cats { width: 100%; max-height: 40vh; } .panel { width: 100%; } }
+#deals h2 { margin: 22px 0 12px; } #deals .costs { margin-top: 0; } #deal-status:empty { display: none; }
+.flags { display: flex; flex-wrap: wrap; gap: 4px; } .flags .tag { border: 1px solid var(--line); } .tag.bad { color: var(--bad); border-color: var(--bad-line); }
+.watch-text { flex: 1 1 360px; display: grid; gap: 8px; } .hunt { display: flex; flex-wrap: wrap; gap: 8px 20px; } .hunt[hidden] { display: none; } .hunt label { display: flex; align-items: center; gap: 8px; } .hunt input { width: 130px; }
+.subtabs { top: 107px; z-index: 14; background: var(--bg); } .subtabs .tab { font-size: 14px; padding: 7px 12px; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 4px 0; } .offer .quiet { padding: 2px 0; font-size: 13px; }
+.repair { margin: 24px 0; } .repair > summary { cursor: pointer; font-weight: 600; font-size: 17px; } .repair .fld { max-width: 260px; margin: 12px 0; } .quote { overflow-wrap: anywhere; }
+.stock-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px 24px; padding: 18px 20px; border-radius: 14px; background: var(--raise); }
+.stock-sum > div { display: grid; gap: 2px; align-content: start; } .stock-sum strong { font-size: 22px; font-variant-numeric: tabular-nums; } .stock-sum .muted { font-size: 14px; }
+#view-stock, #view-sites { font-size: 16px; max-width: 1040px; margin: 0 auto; } #view-stock h2 { font-size: 20px; margin: 32px 0 12px; } #view-stock h2:first-child { margin-top: 8px; }
+.gain { color: var(--ok); font-weight: 600; } .loss { color: var(--bad); font-weight: 600; } .saved-link.own { text-decoration: none; }
+.own-form { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; margin-top: 20px; }
+.site { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 16px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); } .site > div { display: grid; } .site .muted { font-size: 14px; }
+@media (max-width: 720px) { .own-form, #shops .own-form { grid-template-columns: 1fr; } .site { grid-template-columns: 1fr auto; } .site > .muted { grid-column: 1; } .subtabs { top: 0; position: static; } }

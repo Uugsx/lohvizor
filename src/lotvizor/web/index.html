@@ -40,14 +40,19 @@
 
 <nav class="tabs">
   <button class="tab active" data-view="home">Поиск</button>
+  <button class="tab" id="tab-resale">Перепродажа</button>
   <button class="tab" data-view="saved">Сохранённое</button>
-  <button class="tab" data-view="routes">Доставка</button>
+  <button class="tab" data-view="shops">Магазины</button>
+  <button class="tab" data-view="stock">Мой склад</button>
   <button class="tab" data-view="help">Помощь</button>
-  <button class="tab adv" data-view="deals">Сделки</button>
-  <button class="tab adv" data-view="market">Разделы OLX</button>
-  <button class="tab adv" data-view="search">Сбор объявлений</button>
-  <button class="tab adv" data-view="feed">База объявлений</button>
-  <label class="check pro-switch"><input type="checkbox" id="pro"> Инструменты перепродажи</label>
+</nav>
+<nav class="tabs subtabs" id="subtabs" hidden>
+  <button class="tab sub" data-view="market">Скан раздела</button>
+  <button class="tab sub" data-view="deals">Между площадками</button>
+  <button class="tab sub" data-view="feed" hidden>Собранные объявления</button>
+  <button class="tab sub" data-view="routes">Доставка</button>
+  <button class="tab sub" data-view="sites">Площадки</button>
+  <button class="tab sub" data-view="search" hidden>Сбор</button>
 </nav>
 
 <main>
@@ -70,6 +75,10 @@
       <p class="muted" id="mode-note"></p>
       <p class="note" id="country-hint" hidden></p>
       <label class="fld" id="city-box"><span>Город, если важен</span><input id="home-city" list="city-list" maxlength="100" autocomplete="off" placeholder="вся страна"><datalist id="city-list"></datalist></label>
+      <div class="towns" id="flip-terms" hidden>
+        <label class="fld"><span>Бюджет до</span><input id="home-budget" type="number" min="0" step="any" placeholder="любой"></label>
+        <label class="fld"><span>Прибыль от</span><input id="home-gain" type="number" min="0" step="any" placeholder="любая"></label>
+      </div>
       <fieldset><legend>Где искать</legend><div class="chips" id="boards"></div>
         <details class="more" id="boards-all"><summary>Другие страны</summary><div class="chips" id="boards-more"></div></details></fieldset>
       <div id="towns" class="towns" hidden></div>
@@ -91,6 +100,19 @@
 
   <!-- СОХРАНЁННОЕ -->
   <section id="view-saved" class="view"><div id="saved" class="narrow"></div></section>
+
+  <!-- МАГАЗИНЫ -->
+  <section id="view-shops" class="view"><div id="shops" class="narrow"></div></section>
+
+  <!-- СКЛАД -->
+  <section id="view-stock" class="view"><div id="stock" class="narrow"></div></section>
+
+  <!-- ПЛОЩАДКИ -->
+  <section id="view-sites" class="view">
+    <p class="muted scan-note">Какие сайты сейчас отвечают. Состояние обновляется после каждого поиска, а кнопка проверяет площадки твоей страны или все сразу.</p>
+    <div class="toolbar"><button id="btn-sites" class="primary">Проверить мои</button><button id="btn-sites-all" class="ghost">Проверить все</button><span class="hint" id="sites-note" role="status"></span></div>
+    <div id="sites"></div>
+  </section>
 
   <!-- ПОМОЩЬ -->
   <section id="view-help" class="view">
@@ -126,37 +148,46 @@
 
   <!-- СДЕЛКИ -->
   <section id="view-deals" class="view">
-    <div class="toolbar">
+    <p class="muted scan-note">Впиши товар, и я соберу свежие объявления с выбранных площадок. Без товара покажу выгодное из того, что уже собрано.</p>
+    <form class="toolbar" id="deal-form">
+      <label class="fld grow"><span>Товар</span>
+        <input id="deal-q" maxlength="100" autocomplete="off" placeholder="например, PlayStation 5 или Dyson Airwrap"></label>
       <label class="fld"><span>Купить на</span><select id="dir-buy"></select></label>
-      <button id="dir-swap" class="ghost" title="Поменять местами" aria-label="Поменять местами">⇄</button>
+      <button id="dir-swap" type="button" class="ghost" title="Поменять местами" aria-label="Поменять местами">⇄</button>
       <label class="fld"><span>Продать на</span><select id="dir-sell"></select></label>
       <label class="fld"><span>Маржа от, %</span>
         <input id="in-margin" type="number" value="30" min="0" max="300" step="5"></label>
       <label class="fld"><span>Профит от, ₽</span>
         <input id="in-profit" type="number" value="4000" min="0" step="500"></label>
-      <button id="btn-analyze" class="primary">Пересчитать</button>
-      <button id="btn-csv" class="ghost">CSV</button>
-    </div>
+      <button id="btn-analyze" class="primary">Найти</button>
+      <button id="btn-csv" type="button" class="ghost">CSV</button>
+    </form>
+    <p id="deal-status" class="status" role="status"></p>
     <div class="marketline" id="marketline"></div>
     <div id="deals" class="cards"></div>
   </section>
 
   <!-- РАЗДЕЛЫ -->
   <section id="view-market" class="view">
-    <p class="muted scan-note">Выбери площадку и раздел. Соберу свежие объявления и покажу, что из них выгодно перепродать на месте.</p>
+    <p class="muted scan-note">Выбери раздел или напиши, что ищешь, например «клавиатура». Найду в объявлениях конкретные модели, узнаю их обычную цену и покажу, что продаётся дешевле. Скан занимает до минуты.</p>
     <div class="toolbar">
       <label class="fld"><span>Площадка</span><select id="cat-source"></select></label>
+      <label class="fld grow"><span>Что именно</span>
+        <input id="cat-q" maxlength="100" autocomplete="off" placeholder="необязательно: клавиатура, видеокарта, дрель"></label>
       <label class="fld"><span>Город</span>
         <input id="cat-city" list="cat-cities" maxlength="100" autocomplete="off" placeholder="вся страна"><datalist id="cat-cities"></datalist></label>
       <label class="fld"><span>Страниц</span>
         <input id="in-pages" type="number" value="5" min="1" max="10"></label>
+      <label class="fld"><span>Прибыль от</span>
+        <input id="cat-gain" type="number" min="0" step="any" placeholder="любая"></label>
+      <button id="btn-cat" class="primary">Сканировать</button>
       <button id="btn-refresh-cats" class="ghost">Обновить разделы</button>
       <span class="hint" id="cats-note"></span>
     </div>
     <div class="split">
       <div id="cats" class="cats"></div>
       <div id="cat-panel" class="panel">
-        <p class="muted">Выбери раздел слева.</p>
+        <p class="muted">Выбери раздел слева или напиши, что искать.</p>
       </div>
     </div>
   </section>
@@ -181,16 +212,18 @@
 
   <!-- ОБЪЯВЛЕНИЯ -->
   <section id="view-feed" class="view">
+    <h2>Собранные объявления</h2>
+    <p class="muted scan-note">Это не находки, а память программы: всё, что она скачала при поисках и сканах. По этим объявлениям считается обычная цена.</p>
     <div class="toolbar">
       <label class="fld grow"><span>Фильтр по названию</span>
         <input id="in-feed-q" placeholder="пусто = все"></label>
       <label class="fld"><span>Площадка</span>
-        <select id="in-feed-src"><option value="">все</option></select></label>
+        <select id="in-feed-src"><option value="mine">моя страна</option><option value="">все</option></select></label>
       <label class="fld"><span>Сортировка</span>
         <select id="in-sort">
+          <option value="fresh">свежие</option>
           <option value="price_asc">дешевле сверху</option>
           <option value="price_desc">дороже сверху</option>
-          <option value="fresh">свежие</option>
         </select></label>
       <button id="btn-feed" class="primary">Показать</button>
     </div>
@@ -206,6 +239,10 @@
       <button id="btn-close-drawer" class="ghost" title="Закрыть" aria-label="Закрыть">✕</button>
     </div>
     <div class="drawer-body">
+      <h3>Собранные объявления</h3>
+      <p class="muted">Всё, что программа скачала при поисках и сканах. По ним она считает обычные цены.</p>
+      <button id="btn-open-feed" class="ghost">Открыть список</button>
+
       <h3>Прокси для Avito</h3>
       <p class="muted">Avito режет чужие IP. По умолчанию идём через канал relay
         (translate.goog) — работает без прокси. Свои российские прокси — по одному в строке,
@@ -257,5 +294,6 @@
 <script src="/static/i18n.js"></script>
 <script src="/static/app.js"></script>
 <script src="/static/home.js"></script>
+<script src="/static/shops.js"></script>
 </body>
 </html>

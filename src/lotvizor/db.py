@@ -9,6 +9,8 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from .normalize import published_ts
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS listings (
   uid TEXT PRIMARY KEY,
@@ -82,8 +84,20 @@ CREATE TABLE IF NOT EXISTS deals (
   uid TEXT PRIMARY KEY,
   status TEXT NOT NULL,
   buy_rub REAL, sell_rub REAL,
-  created INTEGER NOT NULL, updated INTEGER NOT NULL
+  created INTEGER NOT NULL, updated INTEGER NOT NULL,
+  extra_rub REAL, name TEXT, bought_at INTEGER, sold_at INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS life (  -- срок жизни объявления; строка остаётся, когда само объявление удалено
+  uid TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  title TEXT NOT NULL,
+  born INTEGER NOT NULL,    -- выложено
+  entry INTEGER NOT NULL,   -- впервые увидели
+  checked INTEGER NOT NULL,
+  gone INTEGER              -- пропало с площадки
+);
+CREATE INDEX IF NOT EXISTS idx_life_source ON life(source, checked);
 
 CREATE TABLE IF NOT EXISTS subs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,7 +111,8 @@ CREATE TABLE IF NOT EXISTS subs (
   private_only INTEGER NOT NULL DEFAULT 0,
   active INTEGER NOT NULL DEFAULT 0,
   started INTEGER NOT NULL DEFAULT 0,
-  primed TEXT NOT NULL DEFAULT ''
+  primed TEXT NOT NULL DEFAULT '',
+  gain REAL  -- охота: наименьшая прибыль в price_cur, NULL у обычного слежения
 );
 
 CREATE TABLE IF NOT EXISTS sub_seen (
@@ -110,6 +125,43 @@ CREATE TABLE IF NOT EXISTS sub_seen (
 );
 CREATE INDEX IF NOT EXISTS idx_sub_seen_uid ON sub_seen(uid);
 
+CREATE TABLE IF NOT EXISTS shop_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  url TEXT NOT NULL UNIQUE,
+  shop TEXT NOT NULL,
+  title TEXT NOT NULL,
+  price REAL NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'RUB',
+  in_stock INTEGER NOT NULL DEFAULT 1,
+  target REAL,
+  added INTEGER NOT NULL,
+  checked INTEGER NOT NULL,
+  error TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS shop_prices (
+  item_id INTEGER NOT NULL,
+  price REAL NOT NULL,
+  ts INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shop_prices ON shop_prices(item_id, ts);
+
+CREATE TABLE IF NOT EXISTS shop_words (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  words TEXT NOT NULL UNIQUE,
+  max_rub REAL,
+  added INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS shop_deals (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  store TEXT NOT NULL,
+  price REAL, old_price REAL,
+  url TEXT NOT NULL,
+  ts INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS hidden (
   chat_id TEXT NOT NULL,
   key TEXT NOT NULL,
@@ -117,6 +169,9 @@ CREATE TABLE IF NOT EXISTS hidden (
 );
 """
 
+# столбцы, которых нет в базах до 1.2.5
+ADDED = (("listings", "seller_id", "TEXT"), ("listings", "mark", "TEXT"), ("subs", "gain", "REAL"), ("deals", "extra_rub", "REAL"), ("deals", "name", "TEXT"),
+         ("deals", "bought_at", "INTEGER"), ("deals", "sold_at", "INTEGER"))
 DEAL_STATUSES = ("work", "bought", "sold", "dropped")
 DEFAULT_MAX_AGE_DAYS = 14
 
@@ -143,6 +198,14 @@ class Db:
         self._lock = threading.Lock()
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(SCHEMA)
+        for table, column, kind in ADDED:
+            if column in {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}:
+                continue
+            try:
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError as exc:
+                if "duplicate column" not in str(exc):  # второй процесс успел раньше
+                    raise
         self.conn.commit()
         self.refresh_norm()
 
@@ -206,6 +269,7 @@ class Db:
                  row["seller"], int(bool(row["is_business"])), row["description"],
                  json.dumps(row["images"], ensure_ascii=False), row["published_at"],
                  now, json.dumps(row.get("raw") or {}, ensure_ascii=False), row["uid"]))
+            self._note_seller(row)
             self.conn.commit()
             return False
         self.conn.execute(
@@ -219,8 +283,15 @@ class Db:
              row["description"], json.dumps(row["images"], ensure_ascii=False),
              row["published_at"], now, now,
              json.dumps(row.get("raw") or {}, ensure_ascii=False)))
+        self._note_seller(row)
         self.conn.commit()
         return True
+
+    def _note_seller(self, row: dict[str, Any]) -> None:
+        if "mark" in row:
+            self.conn.execute("UPDATE listings SET mark=? WHERE uid=?", (row["mark"], row["uid"]))
+        if row.get("seller_id"):  # площадка называет продавца не всегда: известное не затираем
+            self.conn.execute("UPDATE listings SET seller_id=? WHERE uid=?", (row["seller_id"], row["uid"]))
 
     def candidates(self, source: str, price_rub: float | None,
                    window: tuple[float, float], limit: int = 400, since: int = 0) -> list[sqlite3.Row]:
@@ -266,27 +337,45 @@ class Db:
 
     def mark_gone(self, uid: str) -> None:
         """Объявление снято: вернётся в выдачу, только если снова придёт с площадки."""
+        row = self.get_listing(uid)
+        if row:
+            self.track(row, gone=True)
         self.execute("UPDATE listings SET last_seen=0 WHERE uid=?", (uid,))
+
+    def track(self, row: Any, gone: bool) -> None:
+        """Записать, что объявление на месте или пропало: из этого считается скорость продажи."""
+        now = int(time.time())
+        entry = row["first_seen"] or now
+        born = min(int(published_ts(row["published_at"] or "") or entry), entry)
+        self.execute("INSERT INTO life (uid, source, title, born, entry, checked, gone) VALUES (?,?,?,?,?,?,?)"
+                     " ON CONFLICT(uid) DO UPDATE SET checked=excluded.checked, gone=excluded.gone",
+                     (row["uid"], row["source"], row["title"] or "", born, entry, now, now if gone else None))
 
     def has_pair(self, buy_uid: str, sell_uid: str) -> bool:
         return self.conn.execute("SELECT 1 FROM pairs WHERE buy_uid=? AND sell_uid=?",
                                  (buy_uid, sell_uid)).fetchone() is not None
 
     def set_deal(self, uid: str, status: str, buy_rub: float | None = None,
-                 sell_rub: float | None = None) -> None:
+                 sell_rub: float | None = None, extra_rub: float | None = None, name: str | None = None) -> None:
         if status not in DEAL_STATUSES:
             raise ValueError(f"неизвестный статус: {status}")
         now = int(time.time())
         self.execute(
-            "INSERT INTO deals (uid, status, buy_rub, sell_rub, created, updated)"
-            " VALUES (?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET status=excluded.status,"
+            "INSERT INTO deals (uid, status, buy_rub, sell_rub, created, updated, extra_rub, name, bought_at, sold_at)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(uid) DO UPDATE SET status=excluded.status,"
             " buy_rub=COALESCE(excluded.buy_rub, buy_rub),"
-            " sell_rub=COALESCE(excluded.sell_rub, sell_rub), updated=excluded.updated",
-            (uid, status, buy_rub, sell_rub, now, now))
+            " sell_rub=COALESCE(excluded.sell_rub, sell_rub), extra_rub=COALESCE(excluded.extra_rub, extra_rub),"
+            " name=COALESCE(excluded.name, name), bought_at=COALESCE(bought_at, excluded.bought_at),"
+            " sold_at=COALESCE(sold_at, excluded.sold_at), updated=excluded.updated",
+            (uid, status, buy_rub, sell_rub, now, now, extra_rub, name,
+             now if status == "bought" else None, now if status == "sold" else None))
+
+    def has_deal(self, uid: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM deals WHERE uid=?", (uid,)).fetchone() is not None
 
     def deals(self, limit: int = 100) -> list[sqlite3.Row]:
         return self.conn.execute(
-            "SELECT d.*, l.title, l.url, l.city, l.source, l.price_rub, l.price, l.currency, l.images FROM deals d"
+            "SELECT d.*, COALESCE(l.title, d.name) title, l.url, l.city, l.source, l.price_rub, l.price, l.currency, l.images FROM deals d"
             " LEFT JOIN listings l ON l.uid=d.uid ORDER BY d.updated DESC LIMIT ?",
             (limit,)).fetchall()
 

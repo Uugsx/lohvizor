@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import re
 import time
 from collections import Counter
@@ -9,10 +10,10 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from typing import Any
 
-from . import auto, cities, flip, match, routes, sources
+from . import auto, cities, flip, goods, match, routes, sites, sources
 from .analysis import listing_dict, median
 from .config import Config
-from .db import Db
+from .db import Db, fresh_since
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
@@ -30,11 +31,12 @@ OUTLIER = 0.4      # дешевле 40% опорной цены: аксессу�
 MARKET_GAP = 0.25  # вчетверо дешевле других стран: это уже другой товар, а не выгода
 CEILING = 3        # втрое дороже обычного: комплект, опечатка или другой товар
 TOO_GOOD = 1.0     # маржа от 100% почти всегда значит, что сравнили разные товары
-ACCESSORIES = ("чехол", "чехл", "стекло", "запчаст", "дисплей", "шлейф", "копия", "ремонт", "коробка от",
+ACCESSORIES = ("амбушюр", "чехол", "чехл", "стекло", "запчаст", "дисплей", "шлейф", "копия", "ремонт", "коробка от",
                "etui", "szkło", "hülle", "schutz", "case", "cover", "husa", "folie",
                "capa", "pelicula", "калъф", "протектор", "backcover", "defekt", "uszkodzon", "funda", "coque", "custodia", "hoesje", "skal", "deksel", "tok ", "maska", "obal", "baterija", "οθόνη",
                "bontott", "ケース", "フィルム", "케이스", "كفر", "جراب", "ốp lưng", "for parts", "i buy", "we buy",
                "cash for", "аккаунт", "подписк", "аренд", "прокат",
+               "правый наушник", "левый наушник", "правый или левый", "дача", "dacha", "ijara", "посуточно",  # жильё, где приставка входит в удобства
                # OLX.uz: узбекская латиница и русские слова латиницей
                "chexol", "g'ilof", "gʻilof", "g‘ilof", "steklo", "zapchast", "displey",
                # сломанный «на запчасти»: цена не про рабочий товар и тянет обычную цену вниз
@@ -184,27 +186,43 @@ def summary(items: Items) -> dict[str, Any]:
 def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str, keys: list[str],
         stop: list[str] | None = None, weight: float | None = None, accessories: bool = False,
         note: Callable[[str], None] = lambda text: None, city: str = "",
-        towns: dict[str, str] | None = None) -> dict[str, Any]:
+        towns: dict[str, str] | None = None, deep: bool = False, budget: float | None = None) -> dict[str, Any]:
+    """deep: ищут, что перепродать. Если в запросе нет модели, добираем цены на найденные модели.
+    budget: покупка не дороже, в рублях. Обычная цена всё равно считается по всему рынку."""
+    from . import hidden, life, sections  # они сами опираются на этот модуль
+
     fx.rates()  # один запрос курсов до параллельных потоков
 
     def town(key: str) -> str:
         """Город площадки: свой для её страны, если задан, иначе общий."""
         return (towns or {}).get(sources.REGISTRY[key].country, city)
 
+    def cheap(key: str, native: int | None, city: str, channel: str) -> list[Listing]:
+        """Отдельный запрос в пределах бюджета: среди свежих таких объявлений могло и не быть."""
+        unit = fx.to_rub(1, sources.REGISTRY[key].currency)
+        if not budget or not unit:
+            return []
+        search = sources.simple_search(key, query, CITY_LIMIT, price_max=budget / unit, city_id=native, city=cities.latin(city))
+        try:
+            return list(itertools.islice(sources.fetch(key, fetcher, search, relay=relay, channel=channel), CITY_LIMIT))
+        except Exception:  # общий список уже есть, но человек должен знать, что дешёвое показано не всё
+            rows[key]["partial"] = True
+            return []
+
     def pull(key: str) -> list[Listing]:
         city = town(key)
         native = cities.city_id(city, key)
         local = not native and cities.filters(city, key)
-        deep = key in OLX_SITES
-        first = CITY_LIMIT if local else LIMIT
-        search = sources.simple_search(key, query, DEEP_LIMIT if deep else first, city_id=native,
+        paged = key in OLX_SITES
+        first = CITY_LIMIT if local or deep else LIMIT
+        search = sources.simple_search(key, query, DEEP_LIMIT if paged else first, city_id=native,
                                        city=cities.latin(city))
         channel = cfg.avito_channel
         if channel == "auto" and not cfg.proxies:
             channel = "relay"
         offers = sources.fetch(key, fetcher, search, relay=relay, channel=channel)
-        if not deep:
-            return list(offers)
+        if not paged:
+            return [*offers, *cheap(key, native, city, channel)]
         found: list[Listing] = []
         good, stop_at = 0, time.monotonic() + DEEP_SECONDS
         try:
@@ -216,23 +234,24 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         except Exception:
             if not found:
                 raise  # следующая страница не открылась: показываем то, что уже есть
-        return found
+        return found + cheap(key, native, city, channel)
 
     markets: list[dict[str, Any]] = []
     rows: dict[str, dict[str, Any]] = {}
     pools: dict[str, Items] = {}
+    raw: dict[str, Items] = {}  # до отсева чужих цен: среди дешёвых есть сломанное под ремонт
     seen: Counter[str] = Counter()
     for key in keys:
         src, place = sources.REGISTRY[key], town(key)
         rows[key] = {"source": key, "title": src.title, "country": src.country,
-                     "currency": src.currency, "count": 0, "error": "", "items": [], "flips": [],
-                     "city": not place or cities.filters(place, key), "town": place}
+                     "currency": src.currency, "count": 0, "error": "", "closed": False, "partial": False, "items": [], "flips": [],
+                     "repairs": [], "reasons": {}, "old_at": None, "city": not place or cities.filters(place, key), "town": place}
         markets.append(rows[key])
 
     def take(key: str, found: list[Listing]) -> None:
         good = []
         once: set[Any] = set()
-        for item in found:
+        for item in hidden.clean(db, found):
             # то же объявление дважды (поднятое платно или выложенное заново) не должно считаться за два
             again = {item.uid, (norm_text(item.title), item.price, item.city, item.seller)}
             if once & again:
@@ -245,17 +264,32 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 seen[item.city] += 1  # куда ещё посмотреть, если в городе пусто
             if cities.fits(town(key), item):
                 good.append((item, rub))
-        pools[key] = drop_outliers(good)
+        raw[key] = good
+        # в «наушниках akg» есть и модели за 900, и за 9000: дешёвая тут не приманка, а другая модель
+        pools[key] = good if deep and not goods.key(query) else drop_outliers(good)
+
+    def recall(key: str) -> None:
+        """Площадка не ответила: берём то, что с неё собрали раньше, и говорим, за какое это число."""
+        since = fresh_since(cfg.match.get("max_age_days"))
+        good = [(x, rub) for x, rub in sections.known(db, key, since)
+                if relevant(x.title, query, stop or [], accessories) and cities.fits(town(key), x)]
+        if good:
+            raw[key], pools[key] = good, drop_outliers(good)
+            rows[key]["old_at"] = max(row["last_seen"] for x, _ in pools[key] if (row := db.get_listing(x.uid)))
 
     def settle(key: str, job: Any) -> None:
         title = sources.REGISTRY[key].title
         try:
             found = job.result()
         except Exception as exc:
-            rows[key]["error"] = str(exc)[:200]
+            rows[key]["error"] = str(exc)[:200] or type(exc).__name__
+            rows[key]["closed"] = sites.closed(key, str(exc))
+            sites.note(db, key, 0, str(exc) or type(exc).__name__)
+            recall(key)
             note(f"{title}: не ответила")
             return
         take(key, found)
+        sites.note(db, key, len(found))
         note(f"{title}: ответила")
 
     # ждём площадки по мере ответа; зависшую не ждём дольше дедлайна, она не держит остальные
@@ -275,19 +309,39 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 settle(key, job)
             else:
                 rows[key]["error"] = f"не ответила за {round(deadline)} с"
+                sites.note(db, key, 0, rows[key]["error"])
+                recall(key)
                 note(f"{sources.REGISTRY[key].title}: не ответила вовремя")
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
 
-    pools = align(pools)
+    if not (deep and not goods.key(query)):  # в общем запросе дешёвое это другая модель, а не аксессуар
+        pools = align(pools)
     for row in markets:
         clean = sorted(pools.get(row["source"], []), key=lambda x: x[1])
         row.update(summary(clean))
-        for item, rub in clean:
-            db.upsert_listing(item.to_row(), norm_text(item.title), rub)
-        row["items"] = [listing_dict(db.get_listing(item.uid)) for item, _ in clean[:SHOW]]
-        row["flips"] = [{"lot": listing_dict(db.get_listing(item.uid)), "deal": deal}
-                        for item, deal in flip.find(clean, {})]  # чистая разница, расходы вычтет страница
+        found = raw.get(row["source"], [])
+        own = [p for p in found if not budget or p[1] <= budget]
+        shown = [p for p in clean if not budget or p[1] <= budget][:SHOW]
+        if match.generation(query):
+            good, broken = flip.find([p for p in clean if not budget or p[1] <= budget], {}, clean), flip.repairs(own, clean)
+            why = {x.uid: flip.verdict(x, rub, flip.sound(clean)) for x, rub in shown} if deep else {}
+        else:  # «наушники akg»: K92 нельзя мерить ценой K361, каждая модель сравнивается только с такой же
+            market = found
+            if deep and not row["old_at"]:
+                market, _ = sections.deepen(db, fx, fetcher, row["source"], own, found, note, relay, cfg.avito_channel, 50 if budget else sections.CHEAP)
+            good, broken = sections.scan_finds(own, market)
+            why = sections.reasons(shown, market) if deep else {}
+        row["reasons"] = why  # страница подписывает на карточке, почему объявления нет в подборке
+        for item, rub in {x.uid: (x, rub) for x, rub in [*clean, *found]}.values():
+            if not row["old_at"]:  # собранное раньше уже в базе
+                db.upsert_listing(item.to_row(), norm_text(item.title), rub)
+        speed = life.Pace(db, row["source"], query)
+        row["items"] = [listing_dict(db.get_listing(item.uid)) for item, _ in shown]
+        row["repairs"] = [{"lot": listing_dict(db.get_listing(item.uid)), "deal": {**deal, "pace": speed.of(item.title)}}
+                          for item, deal in broken]
+        row["flips"] = [{"lot": listing_dict(db.get_listing(item.uid)), "deal": {**deal, "pace": speed.of(item.title)}}
+                        for item, deal in good]  # чистая разница, расходы вычтет страница
 
     ready = [m for m in markets if m["count"] >= MIN_SAMPLE]
     # странице нужны все расходы: какие вычитать, пользователь решает галочками уже после поиска
@@ -305,4 +359,4 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                               "doubtful": deal.margin >= TOO_GOOD})
     links.sort(key=lambda x: (x["deal"]["profit_rub"] <= 0, x["doubtful"],
                               -x["deal"]["profit_rub"]))
-    return {"query": query, "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}
+    return {"query": query, "mixed": not goods.key(query), "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}

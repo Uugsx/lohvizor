@@ -98,6 +98,17 @@ def test_resale_inside_one_site(web):
     assert client.get("/api/flips?source=nope").status_code == 422
 
 
+def test_resale_of_item_without_model_number(web):
+    app, client = web
+    for lot in _lots("avito", "Москва"):
+        lot.title = lot.title.replace("iPhone 13 128", "Фен Dyson Supersonic")
+        app.db.upsert_listing(lot.to_row(), lot.title.lower(), lot.price)
+    # модель без номера распознаётся по марке и серии, с запросом и без него
+    assert [x["lot"]["ext_id"] for x in client.get("/api/flips?source=avito").json()["flips"]] == ["a"]
+    d = client.get("/api/flips?source=avito&q=dyson supersonic").json()
+    assert [x["lot"]["ext_id"] for x in d["flips"]] == ["a"]
+
+
 def test_sites_without_sections(web):
     assert web[1].get("/api/sections?source=avito").status_code == 422
     assert web[1].post("/api/section", json={"source": "avito", "category_id": 1}).status_code == 422

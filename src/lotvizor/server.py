@@ -22,9 +22,23 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from . import __version__, analysis, catalog, compare, engine, match, sections, sources
+from . import (
+    __version__,
+    analysis,
+    catalog,
+    compare,
+    engine,
+    hidden,
+    life,
+    match,
+    sections,
+    shops,
+    sites,
+    sources,
+    stock,
+)
 from . import setup as setup_mod
-from .bot import Telegram, split_filters, sub_sources
+from .bot import Telegram, announcer, split_filters, sub_sources
 from .bot import run as run_bot
 from .cities import CITIES
 from .config import Config, Search, SourceQuery, load
@@ -102,6 +116,8 @@ class CompareIn(BaseModel):
     stop: list[str] = []
     weight: Amount | None = None
     accessories: bool = False
+    deep: bool = False  # ищут, что перепродать: добрать цены на найденные модели
+    budget_rub: Amount | None = None  # покупка не дороже
     city: str = Field(default="", max_length=100)
     towns: dict[Annotated[str, Field(max_length=2)], Annotated[str, Field(max_length=100)]] = {}  # город для каждой страны
 
@@ -146,12 +162,14 @@ class ScanIn(BaseModel):
     city_id: int = DEFAULT_CITY
     pages: int = 3
     with_avito: bool = True
+    whole: bool = False  # вся страна, без города OLX.uz
     sources: Keys | None = None  # свои площадки; без них прежний сбор OLX.uz и Avito
 
 
 class SectionIn(BaseModel):
     source: str
-    category_id: int
+    category_id: int | None = None
+    q: str = Field(default="", max_length=100)  # «клавиатура»: уточнить раздел или искать без него
     city: str = Field(default="", max_length=100)
     pages: int = Field(default=3, ge=1, le=10)
 
@@ -159,6 +177,36 @@ class SectionIn(BaseModel):
 class StatusIn(BaseModel):
     status: str
     price_rub: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+    extra_rub: Amount | None = None  # вложено сверх покупки: ремонт, доставка
+
+
+class ShopIn(BaseModel):
+    url: str = Field(min_length=8, max_length=1000)
+    target: Amount | None = None
+
+
+class ShopWordsIn(BaseModel):
+    words: str = Field(min_length=2, max_length=100)
+    max_rub: Amount | None = None
+
+
+class HideIn(BaseModel):
+    uid: str = Field(max_length=300)
+    whole_seller: bool = False
+
+
+class RestoreIn(BaseModel):
+    key: str = Field(max_length=320)
+
+
+class OwnIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    buy_rub: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    extra_rub: Amount | None = None
+
+
+class SitesIn(BaseModel):
+    sources: Keys
 
 
 class AutostartIn(BaseModel):
@@ -179,6 +227,7 @@ class WatchIn(BaseModel):
     price_cur: str = Field(default="RUB", pattern=r"^[A-Z]{3}$")
     condition: Literal["", "new", "used"] = ""
     private_only: bool = False
+    gain: Amount | None = None  # охота: только выгодное, прибыль не меньше этой
 
 
 class SettingsIn(BaseModel):
@@ -322,7 +371,7 @@ class App:
         avito_stats = self.pull_avito(search, job) if with_avito else {}
         return {"stored": stored, "avito": avito_stats}
 
-    def collect(self, keys: list[str], query: str, city_id: int, pages: int, job: Job) -> dict[str, Any]:
+    def collect(self, keys: list[str], query: str, city_id: int | None, pages: int, job: Job) -> dict[str, Any]:
         """Собрать объявления по запросу с любых выбранных площадок."""
         limit = max(20, min(pages, 10) * 40)
         out: dict[str, Any] = {}
@@ -339,6 +388,7 @@ class App:
                     stored += bool(self.db.upsert_listing(item.to_row(), norm_text(item.title), price_rub))
             except Exception as exc:
                 error = str(exc)[:200]
+            sites.note(self.db, key, found, "" if found else error)
             if key == "avito":
                 self.avito_ok, self.avito_note = not error, error
             job.add(f"{title}: не ответила" if error and not found else f"{title}: найдено {found}, новых {stored}")
@@ -438,6 +488,7 @@ def create_app(cfg_path: str) -> FastAPI:
     @api.get("/api/state")
     def state() -> dict[str, Any]:
         rates = app.fx.rates()
+        heard = next(s for s in sites.state(db()) if s["source"] == "avito")["state"]  # итог последнего обращения, даже до перезапуска
         meta = {r["key"]: r["value"] for r in db().conn.execute("SELECT * FROM meta")}
         codes = {s.currency for s in REGISTRY.values()} | {"USD", "TRY"}
         return {
@@ -451,7 +502,7 @@ def create_app(cfg_path: str) -> FastAPI:
             "fx": {"rub_uzs": rates["uzs_per_rub"], "usd_uzs": rates["uzs_per_usd"],
                    "eur_uzs": rates["uzs_per_eur"]},
             "counts": db().counts(),
-            "avito": {"ok": app.avito_ok, "note": app.avito_note,
+            "avito": {"ok": {"ok": True, "empty": True, "bad": False}.get(heard, app.avito_ok), "note": app.avito_note,
                       "channel": app.cfg.avito_channel,
                       "relay": {"enabled": app.relay.enabled,
                                 "available": app.relay.available(),
@@ -489,7 +540,12 @@ def create_app(cfg_path: str) -> FastAPI:
 
     @api.post("/api/section")
     def section(payload: SectionIn) -> dict[str, Any]:
-        olx_site(payload.source)
+        if payload.source not in REGISTRY:
+            raise HTTPException(422, "неизвестная площадка")
+        if payload.category_id:
+            olx_site(payload.source)
+        elif not norm_text(payload.q):
+            raise HTTPException(422, "выбери раздел или напиши, что искать")
 
         def fn(job: Job) -> dict[str, Any]:
             def step(n: int) -> None:
@@ -497,7 +553,7 @@ def create_app(cfg_path: str) -> FastAPI:
                 if n % 20 == 0:
                     job.add(f"собрано {n}")
             return sections.run(app.cfg, db(), app.fx, app.fetcher, payload.source, payload.category_id,
-                                payload.city.strip(), payload.pages * 40, step)
+                                payload.city.strip(), payload.pages * 40, step, payload.q.strip(), job.add, app.relay)
         return {"job": app.run_async("section", fn)}
 
     @api.get("/api/categories")
@@ -548,11 +604,14 @@ def create_app(cfg_path: str) -> FastAPI:
         own_city = payload.city.strip()  # заполненное поле важнее города из запроса
         query, price, condition, city = split_filters(payload.query, default, city=not own_city)
         city = own_city or city
+        budget = payload.budget_rub or None
+        if payload.deep and not budget and price and price[1]:  # «наушники akg до 1000»
+            budget = app.fx.to_rub(price[1], price[2])
 
         def fn(job: Job) -> dict[str, Any]:
             out = compare.run(app.cfg, db(), app.fx, app.fetcher, app.relay, query,
                               payload.sources, payload.stop, payload.weight, payload.accessories, job.add,
-                              city, {c: t.strip() for c, t in payload.towns.items() if t.strip()})
+                              city, {c: t.strip() for c, t in payload.towns.items() if t.strip()}, payload.deep, budget)
             if price:
                 out["price"] = {"min": price[0], "max": price[1], "cur": price[2]}
             if condition:
@@ -568,7 +627,8 @@ def create_app(cfg_path: str) -> FastAPI:
 
         def fn(job: Job) -> dict[str, Any]:
             if payload.sources:
-                return app.collect(payload.sources, payload.query, payload.city_id, payload.pages, job)
+                return app.collect(payload.sources, payload.query, None if payload.whole else payload.city_id,
+                                   payload.pages, job)
             return app.scan(payload.category_id, payload.slug, payload.query,
                             payload.city_id, payload.pages, job, payload.with_avito)
         return {"job": app.run_async("scan", fn)}
@@ -616,11 +676,14 @@ def create_app(cfg_path: str) -> FastAPI:
             sql += " AND (norm LIKE ? OR title LIKE ?)"
             args += [f"%{norm_text(q)}%", f"%{q}%"]
         if source:
-            sql += " AND source=?"
-            args.append(source)
+            keys = source.split(",")
+            sql += f" AND source IN ({','.join('?' * len(keys))})"
+            args += keys
         if category:
             sql += " AND category=?"
             args.append(str(category))
+        sql += (" AND NOT EXISTS (SELECT 1 FROM hidden h WHERE h.key='uid:' || listings.uid OR"
+                " (listings.seller_id<>'' AND h.key='seller:' || listings.source || ':' || listings.seller_id))")
         sql += f" ORDER BY {order} LIMIT ?"
         args.append(max(1, min(limit, 200)))
         return [analysis.listing_dict(r) for r in db().conn.execute(sql, args)]
@@ -652,12 +715,64 @@ def create_app(cfg_path: str) -> FastAPI:
     def set_status(uid: str, payload: StatusIn) -> dict[str, Any]:
         if payload.status not in DEAL_STATUSES:
             raise HTTPException(422, "неизвестный статус")
-        if not db().get_listing(uid):
+        if not db().get_listing(uid) and not db().has_deal(uid):
             raise HTTPException(404, "не найдено")
-        db().set_deal(uid, payload.status,
+        db().set_deal(uid, payload.status, extra_rub=payload.extra_rub,
                       buy_rub=payload.price_rub if payload.status == "bought" else None,
                       sell_rub=payload.price_rub if payload.status == "sold" else None)
         return {"ok": True, "status": payload.status}
+
+    # ---------- цены в магазинах ----------
+    @api.get("/api/shops")
+    def shop_state() -> dict[str, Any]:
+        return shops.state(db())
+
+    @api.post("/api/shops")
+    def shop_add(payload: ShopIn) -> dict[str, Any]:
+        try:
+            return {"id": shops.add(db(), app.fetcher, payload.url, payload.target or None)}
+        except shops.ShopError as exc:
+            raise HTTPException(422, str(exc)) from None
+
+    @api.post("/api/shops/check")
+    def shop_check() -> dict[str, Any]:
+        return {"job": app.run_async("shops", lambda job: {"checked": shops.check(db(), app.fetcher, announcer(app.cfg), every=0)})}
+
+    @api.delete("/api/shops/{item}")
+    def shop_remove(item: int) -> dict[str, bool]:
+        shops.remove(db(), item)
+        return {"ok": True}
+
+    @api.post("/api/shops/words")
+    def shop_words(payload: ShopWordsIn) -> dict[str, Any]:
+        try:
+            word = shops.add_words(db(), payload.words, payload.max_rub or None)
+        except shops.ShopError as exc:
+            raise HTTPException(422, str(exc)) from None
+        with contextlib.suppress(RuntimeError):  # лента не ответила: фоновый обход повторит
+            shops.collect(db(), app.fetcher, lambda text: None)  # найденное человек сейчас увидит на странице
+        return {"id": word}
+
+    @api.delete("/api/shops/words/{word}")
+    def shop_words_remove(word: int) -> dict[str, bool]:
+        db().execute("DELETE FROM shop_words WHERE id=?", (word,))
+        return {"ok": True}
+
+    @api.get("/api/hidden")
+    def hidden_list() -> list[dict[str, Any]]:
+        return hidden.listed(db())
+
+    @api.post("/api/hidden")
+    def hide(payload: HideIn) -> dict[str, Any]:
+        key = hidden.add(db(), payload.uid, payload.whole_seller)
+        if not key:
+            raise HTTPException(404, "продавец неизвестен" if payload.whole_seller else "не найдено")
+        return {"ok": True, "key": key}
+
+    @api.post("/api/hidden/restore")
+    def restore(payload: RestoreIn) -> dict[str, Any]:
+        hidden.restore(db(), payload.key)
+        return {"ok": True}
 
     @api.get("/api/deals")
     def deals() -> list[dict[str, Any]]:
@@ -668,6 +783,30 @@ def create_app(cfg_path: str) -> FastAPI:
             row["first_price"] = prices[0] if len(prices) > 1 else None  # было при первом показе: видно, подешевело ли
             out.append(row)
         return out
+
+    # ---------- склад ----------
+    @api.get("/api/stock")
+    def my_stock() -> dict[str, Any]:
+        rows = stock.rows(db(), app.cfg.match.get("max_age_days"))
+        shown = [{**r, "images": analysis._images(r)[:1]} for r in rows if r["status"] in ("bought", "sold")]
+        return {"summary": stock.summary(rows), "items": shown}
+
+    @api.post("/api/stock")
+    def add_own(payload: OwnIn) -> dict[str, Any]:
+        """Своя вещь, купленная не через программу."""
+        uid = f"own:{uuid.uuid4().hex[:12]}"
+        db().set_deal(uid, "bought", buy_rub=payload.buy_rub, extra_rub=payload.extra_rub, name=payload.name.strip())
+        return {"uid": uid}
+
+    # ---------- площадки ----------
+    @api.get("/api/sites")
+    def all_sites() -> list[dict[str, Any]]:
+        return sites.state(db())
+
+    @api.post("/api/sites/check")
+    def check_sites(payload: SitesIn) -> dict[str, Any]:
+        return {"job": app.run_async("sites", lambda job: sites.check(
+            db(), app.fetcher, app.relay, app.cfg.avito_channel, payload.sources, job.add))}
 
     # ---------- слежение через бота ----------
     def bot_chat() -> str:
@@ -683,7 +822,8 @@ def create_app(cfg_path: str) -> FastAPI:
         rows = db().conn.execute("SELECT * FROM subs WHERE chat_id=? ORDER BY id DESC", (bot_chat(),))
         return [{"id": r["id"], "query": r["query"], "city": r["city"], "stop": r["stop"], "active": bool(r["active"]),
                  "sources": sub_sources(r), "price_min": r["price_min"], "price_max": r["price_max"],
-                 "price_cur": r["price_cur"], "condition": r["condition"], "private_only": bool(r["private_only"])}
+                 "price_cur": r["price_cur"], "condition": r["condition"], "private_only": bool(r["private_only"]),
+                 "gain": r["gain"]}
                 for r in rows]
 
     @api.post("/api/watch")
@@ -692,22 +832,24 @@ def create_app(cfg_path: str) -> FastAPI:
         if not norm_text(payload.query):
             raise HTTPException(422, "нужны слова для поиска")
         keys = ",".join(payload.sources)
-        old = db().conn.execute("SELECT id FROM subs WHERE chat_id=? AND query=? AND source=? AND stop=? AND city=?",
-                                (chat, payload.query, keys, payload.stop, payload.city.strip())).fetchone()
+        old = db().conn.execute("SELECT id FROM subs WHERE chat_id=? AND query=? AND source=? AND stop=? AND city=?"
+                                " AND (gain IS NOT NULL)=?",  # охота и обычное слежение живут рядом
+                                (chat, payload.query, keys, payload.stop, payload.city.strip(), int(bool(payload.gain)))).fetchone()
         lo, hi = payload.price_min or None, payload.price_max or None
         if lo and hi and lo > hi:  # «от 500 до 100» значит «от 100 до 500», так же понимает бот
             lo, hi = hi, lo
-        if (lo or hi) and not app.fx.to_rub(1, payload.price_cur):
+        if (lo or hi or payload.gain) and not app.fx.to_rub(1, payload.price_cur):
             raise HTTPException(422, f"не знаю валюту {payload.price_cur}")
-        terms = (lo, hi, payload.price_cur, payload.condition, int(payload.private_only))
+        terms = (lo, hi, payload.price_cur, payload.condition, int(payload.private_only), payload.gain or None)
         if old:
             db().execute("UPDATE subs SET active=1, started=?, primed='' WHERE id=? AND active=0",
                          (int(time.time()), old["id"]))
-            db().execute("UPDATE subs SET price_min=?, price_max=?, price_cur=?, condition=?, private_only=? WHERE id=?",
+            db().execute("UPDATE subs SET price_min=?, price_max=?, price_cur=?, condition=?, private_only=?,"
+                         " gain=? WHERE id=?",
                          (*terms, old["id"]))  # фильтры со страницы новее прежних
             return {"id": old["id"], "existed": True}
         cur = db().execute("INSERT INTO subs (chat_id, query, source, stop, city, price_min, price_max, price_cur, condition,"
-                           " private_only, active, started) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)",
+                           " private_only, gain, active, started) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)",
                            (chat, payload.query, keys, payload.stop, payload.city.strip(), *terms, int(time.time())))
         return {"id": cur.lastrowid, "existed": False}
 
@@ -870,6 +1012,11 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
     def stop() -> None:
         server.should_exit = True
     api.lotvizor.stop = stop  # type: ignore[attr-defined]
+    done = threading.Event()
+    threading.Thread(target=life.watch, args=(api.lotvizor.db, api.lotvizor.fetcher, done), daemon=True).start()  # type: ignore[attr-defined]
+    lot = api.lotvizor  # type: ignore[attr-defined]
+    threading.Thread(target=shops.watch, args=(lot.db, lot.fetcher, announcer(lot.cfg), done), daemon=True).start()
     server.run()
+    done.set()
     if not server.started:
         raise SystemExit(1)

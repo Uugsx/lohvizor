@@ -1,0 +1,52 @@
+"""Охота: из свежих объявлений площадки оставить те, что можно перепродать там же с нужной прибылью."""
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+from . import compare, flip, goods, hidden, life, match, sections
+from .config import Config
+from .db import Db, fresh_since
+from .fx import Fx
+from .models import Listing
+from .normalize import norm_text
+
+
+def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], query: str, stop: list[str],
+            gain_rub: float, wanted: Callable[[Listing], bool]) -> dict[str, dict[str, Any]]:
+    """{uid: оценка}, самые выгодные первыми. Рынок: эта выдача и собранное раньше."""
+    pool = {x.uid: (x, rub) for x, rub in sections.known(db, source, fresh_since(cfg.match.get("max_age_days")))
+            if compare.relevant(x.title, query, stop)}
+    items = hidden.clean(db, items)
+    for item in items:
+        rub = fx.to_rub(item.price, item.currency)
+        if rub and compare.relevant(item.title, query, stop):
+            db.upsert_listing(item.to_row(), norm_text(item.title), rub)  # рынок копится от обхода к обходу
+            pool[item.uid] = (item, rub)
+    market = flip.sound(pool.values())
+    # «iphone»: рынок из разных моделей. Объявлению без распознанной модели (XR, SE) сравниваться не с кем
+    mixed = not match.generation(query)
+    flat = {x.uid: goods.squash(x.title) for x, _ in market}
+    groups: dict[Any, flip.Items] = {}
+
+    def like(item: Listing) -> flip.Items:
+        # по запросу «iphone» приходят разные модели, сравнивать их между собой нельзя
+        key = goods.key(item.title) if mixed else ()
+        if key not in groups:
+            groups[key] = compare.drop_outliers([p for p in market if not key or goods.same(p[0].title, flat[p[0].uid], key)])
+        return groups[key]
+
+    speed = life.Pace(db, source, query)
+    out = {}
+    for item in items:
+        if item.uid not in pool or not wanted(item) or (mixed and not goods.key(item.title)):
+            continue
+        near = like(item)
+        if all(x.uid != item.uid for x, _ in near):
+            continue  # сломан или цена совсем чужая: это другой товар или приманка
+        deal = flip.estimate(item, pool[item.uid][1], near, cfg.econ or {})
+        # слабую оценку шлём, только если товар подозрительно дёшев: такое проверяют глазами
+        if deal and deal["profit_rub"] >= gain_rub and (deal["trust"] != "low" or deal["doubtful"]):
+            out[item.uid] = {**deal, **flip.offer(deal["buy_rub"], deal["sell_rub"], deal["fees_rub"] + deal["reserve_rub"]),
+                             "pace": speed.of(item.title)}
+    return dict(sorted(out.items(), key=lambda x: (x[1]["doubtful"], -x[1]["profit_rub"])))

@@ -13,21 +13,22 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import datetime
 from typing import Any
 
 import requests
 
-from . import compare, flip
+from . import compare, flags, flip, hunt, match, shops, sites, stock
 from .cities import city_id, filters, fits, latin, split_words
 from .config import Config, load
 from .db import Db
 from .engine import best_deal
 from .fx import Fx
+from .hidden import PAGE as FROM_PAGE
+from .hidden import seller_key
 from .http_client import Fetcher
 from .i18n import english_payload
 from .models import Listing
-from .normalize import condition_kind, norm_text, title_has
+from .normalize import condition_kind, norm_text, published_ts, title_has
 from .relay import Relay
 from .sources import REGISTRY, of_country, simple_search, world
 from .sources import fetch as fetch_source
@@ -55,18 +56,21 @@ HELP = (
     "/new iphone 13 128: новая подписка\n"
     "/new iphone 13 до 5 млн сум: сразу с ценой\n"
     "/new iphone 13 б/у самарканд: с состоянием и городом\n"
+    "/hunt iphone 13 до 5 млн сум: только то, что выгодно перепродать\n"
     "/compare iphone 13 128: сравнить цены по площадкам\n"
     "/list: подписки и фильтры\n"
     "/deals: сделки в работе\n"
     "/text: шаблон сообщения продавцу\n"
     "/status: когда площадки отвечали в последний раз"
 )
-COMMANDS = [("new", "новая подписка"), ("compare", "сравнить цены"),
+COMMANDS = [("new", "новая подписка"), ("hunt", "охота на выгодное"), ("compare", "сравнить цены"),
             ("list", "мои подписки"), ("deals", "сделки"),
             ("text", "шаблон сообщения"), ("status", "состояние площадок")]
 PROMPTS = {
     "query": "Что искать? Например: iphone 13 128",
     "price": "Цена: «5000-12000», «до 12 млн сум», «от 5000». «0» снимает фильтр.",
+    "gain": "Охота: пришлю только то, что можно перепродать на той же площадке. Прибыль от скольки? "
+            "Например: «500 тыс сум» или «5000 руб». «0» выключает охоту.",
     "city": "Город или несколько через запятую: «Ташкент, Москва». «0» снимает фильтр.",
     "stop": "Стоп-слова через запятую: «копия, ремонт, запчасти». «0» снимает фильтр.",
 }
@@ -118,20 +122,6 @@ def ago(seconds: float) -> str:
         if sec >= size:
             return f"{sec // size} {unit}"
     return f"{sec} с"
-
-
-def published_ts(value: str) -> float | None:
-    """ISO у OLX, миллисекунды у Avito."""
-    if not value:
-        return None
-    try:
-        num = float(value)
-    except ValueError:
-        try:
-            return datetime.fromisoformat(value).timestamp()
-        except ValueError:
-            return None
-    return num / 1000 if num > 1e11 else num
 
 
 def phones(text: str) -> list[str]:
@@ -207,11 +197,6 @@ def matches(sub: Any, item: Listing, fx: Fx) -> bool:
     return not (sub["private_only"] and item.is_business)
 
 
-def seller_key(item: Listing) -> str:
-    uid = (item.raw or {}).get("user_id")
-    return f"seller:{item.source}:{uid}" if uid else ""
-
-
 # --- оформление ---------------------------------------------------------
 def plain(text: str) -> str:
     """OLX отдаёт описание с <br /> и сущностями."""
@@ -242,11 +227,32 @@ def price_label(sub: Any) -> str:
     return f"до {money(hi, cur)}" if hi else "любая"
 
 
+TRUST = {"high": "оценка надёжная", "medium": "оценка примерная"}
+
+
+def nice(value: float) -> float:
+    """Цена для торга без хвоста: 4 213 700 станет 4 210 000."""
+    step = 10 ** max(0, len(str(int(value))) - 3)
+    return int(value // step * step)
+
+
+def pace_line(pace: dict[str, Any]) -> str:
+    return (f"⏱ уходят примерно за {pace['days']} дн." if "days" in pace else f"⏱ висят дольше {pace['over']} дн.")
+
+
+def flip_line(deal: dict[str, Any], cash: Callable[[float | None], str]) -> str:
+    where = f" в городе {deal['city']}" if deal["city"] else ""
+    text = (f"💰 перепродать{where}: около {cash(deal['sell_rub'])}, "
+            f"разница {cash(deal['profit_rub'])} (+{deal['margin'] * 100:.0f}%)")
+    return text + ("\n⚠️ подозрительно дёшево, проверь перед покупкой" if deal["doubtful"] else "")
+
+
 def sub_text(sub: Any) -> str:
     state = "🟢 работает" if sub["active"] else "⏸ на паузе"
     lines = [f"<b>{html.escape(sub['query'])}</b> · {state}",
              f"площадки: {titles(sub_sources(sub)) or 'не выбраны'}",
              f"цена: {price_label(sub)}",
+             *([f"🎯 охота: прибыль от {money(sub['gain'], sub['price_cur'])}"] if sub["gain"] else []),
              f"город: {html.escape(sub['city'] or 'любой')}",
              f"состояние: {CONDITIONS[sub['condition']]}",
              f"продавец: {'только частники' if sub['private_only'] else 'любой'}",
@@ -267,7 +273,7 @@ def sub_keyboard(sub: Any) -> dict[str, Any]:
     return {"inline_keyboard": [
         [b("⏸ Пауза", "off") if sub["active"] else b("▶️ Запустить", "on")],
         [b("Запрос", "query"), b("Площадки", "source"), b("Цена", "price")],
-        [b("Город", "city"), b("Состояние", "condition")],
+        [b("🎯 Охота", "gain"), b("Город", "city"), b("Состояние", "condition")],
         [b("Частники", "private"), b("Стоп-слова", "stop")],
         [b("🗑 Удалить", "del")],
     ]}
@@ -298,7 +304,7 @@ def deal_keyboard(uid: str, status: str) -> dict[str, Any] | None:
         return {"inline_keyboard": [[button("🛒 Куплено", f"buy:{uid}"),
                                      button("✖️ Отказ", f"drop:{uid}")]]}
     if status == "bought":
-        return {"inline_keyboard": [[button("💰 Продано", f"sell:{uid}")]]}
+        return {"inline_keyboard": [[button("💰 Продано", f"sell:{uid}"), button("➕ Вложил", f"extra:{uid}")]]}
     return None
 
 
@@ -551,7 +557,7 @@ class Bot:
     def fetch(self, sub: Any, source: str) -> list[Listing]:
         cur = REGISTRY[source].currency
         lo, hi = (price_to(v, sub["price_cur"], cur, self.fx) if v else None
-                  for v in (sub["price_min"], sub["price_max"]))
+                  for v in ((None, None) if sub["gain"] else (sub["price_min"], sub["price_max"])))  # охоте нужен весь рынок
         search = simple_search(source, sub["query"], PAGE, lo, hi, city_id(sub["city"], source),
                                latin(sub["city"]))
         channel = self.cfg.avito_channel
@@ -572,12 +578,15 @@ class Bot:
         for sub in self.db.conn.execute("SELECT * FROM subs WHERE active=1").fetchall():
             if source not in sub_sources(sub) or sub["chat_id"] not in self.chats:
                 continue
-            key = (norm_text(sub["query"]), sub["price_min"], sub["price_max"], sub["price_cur"],
+            limits = (None, None, "") if sub["gain"] else (sub["price_min"], sub["price_max"], sub["price_cur"])
+            key = (norm_text(sub["query"]), *limits,
                    city_id(sub["city"], source), latin(sub["city"]))
             if key not in cache:
                 try:
                     cache[key] = self.fetch(sub, source)
+                    sites.note(self.db, source, len(cache[key] or []))
                 except Exception as exc:  # тот же запрос второй подписки повторно не дёргаем
+                    sites.note(self.db, source, 0, str(exc) or type(exc).__name__)
                     self.last_error[source] = str(exc)[:200]
                     cache[key] = None
             if cache[key] is None:
@@ -592,15 +601,22 @@ class Bot:
         seen = {r["uid"]: r["price"] for r in self.db.conn.execute(
             "SELECT uid, price FROM sub_seen WHERE sub_id=?", (sub["id"],))}
         hidden = {r["key"] for r in self.db.conn.execute(
-            "SELECT key FROM hidden WHERE chat_id=?", (sub["chat_id"],))}
+            "SELECT key FROM hidden WHERE chat_id IN (?,?)", (sub["chat_id"], FROM_PAGE))}
         sent, stuck = 0, False
         live = {item.uid for item in items}
+        deals: dict[str, dict[str, Any]] = {}
+        if sub["gain"]:
+            # неподходящие не помечаем: рынок сдвинется, и объявление ещё может подойти
+            deals = hunt.fitting(self.cfg, self.db, self.fx, source, items, sub["query"], split_words(sub["stop"]),
+                                 price_to(sub["gain"], sub["price_cur"], "RUB", self.fx), lambda x: matches(sub, x, self.fx))
+            found = {item.uid: item for item in items}
+            items = [found[uid] for uid in reversed(deals)]  # ниже обход с конца: выгодные уйдут первыми
         for item in reversed(items):  # от старых к новым
             old = seen.get(item.uid)
             price = item.price or 0
             if item.uid not in seen:
                 ts = published_ts(item.published_at)
-                notify = primed and (ts is None or ts >= sub["started"])
+                notify = bool(sub["gain"]) or (primed and (ts is None or ts >= sub["started"]))
             else:
                 notify = bool(old and price and price <= old * DROP)
                 if not notify and price <= (old or 0):
@@ -612,7 +628,7 @@ class Bot:
             if notify:
                 if sent >= MAX_PER_TICK or stuck:
                     continue
-                if not self.send_listing(sub, item, old, items):
+                if not self.send_listing(sub, item, old, items, deals.get(item.uid)):
                     # нет связи или бот заблокирован в чате: остальные карточки не шлём,
                     # иначе каждая ждёт свой таймаут; не помечаем, повторим следующим обходом
                     stuck = True
@@ -651,9 +667,11 @@ class Bot:
             " sent=MAX(sent, excluded.sent)",
             (sub_id, item.uid, item.price or 0, int(sent), seller_key(item)))
 
-    def seller_text(self, chat: str, title: str, source: str = "") -> str:
+    def seller_text(self, chat: str, title: str, source: str = "", price: str = "") -> str:
         abroad = self.cfg.lang == "en" or source in world.SITES
         tpl = self.db.get_meta(f"bot_text:{chat}") or (DEFAULT_TEXT_EN if abroad else DEFAULT_TEXT)
+        if price:  # охота: сразу предлагаем свою цену
+            tpl += f" Would you take {price}?" if abroad else f" Отдадите за {price}?"
         return tpl.replace("{title}", cut(title, 80))[:COPY_LIMIT]
 
     def pace(self, chat: str) -> None:
@@ -672,23 +690,20 @@ class Bot:
         stop = [w.strip() for w in (sub["stop"] or "").split(",") if w.strip()]
         market = [(x, price) for x in items
                   if (price := self.fx.to_rub(x.price, x.currency)) and compare.relevant(x.title, sub["query"], stop)]
-        deal = flip.estimate(item, rub, compare.drop_outliers(market), self.cfg.econ or {})
+        deal = flip.estimate(item, rub, compare.drop_outliers(flip.sound(market if match.generation(sub["query"]) else flip.same_model(market, item.title))), self.cfg.econ or {})
         if not deal or deal["profit_rub"] <= 0 or deal["margin"] < flip.MIN_MARGIN:
             return ""
-        where = f" в городе {deal['city']}" if deal["city"] else ""
-        text = (f"💰 перепродать{where}: около {self.cash(deal['sell_rub'])}, "
-                f"разница {self.cash(deal['profit_rub'])} (+{deal['margin'] * 100:.0f}%)")
-        return text + ("\n⚠️ подозрительно дёшево, проверь перед покупкой" if deal["doubtful"] else "")
+        return flip_line(deal, self.cash)
 
     def send_listing(self, sub: Any, item: Listing, old_price: float | None,
-                     items: list[Listing] | None = None) -> bool:
+                     items: list[Listing] | None = None, deal: dict[str, Any] | None = None) -> bool:
         chat = sub["chat_id"]
         rub = self.fx.to_rub(item.price, item.currency)
         self.db.upsert_listing(item.to_row(), norm_text(item.title), rub)
         price = money(item.price, item.currency)
         if item.currency != self.home_cur() and rub:
             price += f" (≈ {self.cash(rub)})"
-        lines = [f"{'📉 Цена снижена' if old_price else '🆕'} · {REGISTRY[item.source].title} · "
+        lines = [f"{'📉 Цена снижена' if old_price else '🎯 Охота' if deal else '🆕'} · {REGISTRY[item.source].title} · "
                  f"{html.escape(cut(sub['query'], 60))}",
                  f"<b>{html.escape(cut(item.title, 120))}</b>", f"<b>{html.escape(price)}</b>"]
         if old_price:
@@ -697,14 +712,25 @@ class Bot:
         meta = [item.city, CONDITIONS.get(item.condition, item.condition) if item.condition else "",
                 item.seller, kind]
         lines.append(html.escape(cut(" · ".join(m for m in meta if m), 150)))
-        found = best_deal(self.cfg, self.db, self.fx, item.title, item.price, item.currency, item.source)
+        # охота уже посчитала прибыль на этой площадке, вторая оценка рядом только путает
+        found = None if deal else best_deal(self.cfg, self.db, self.fx, item.title, item.price, item.currency, item.source)
         if found:
-            deal, sell = found
-            way = f", {html.escape(deal.route)}" if deal.route else ""
-            lines.append(f"маржа {deal.margin * 100:.0f}%, профит {self.cash(deal.profit_rub)}"
-                         f" (продажа {self.cash(deal.sell_rub)}, {REGISTRY[sell['source']].title}{way})"
-                         if deal.profit_rub > 0 else "по похожим объявлениям прибыли нет")
-        local = self.flip_text(sub, item, rub, items or [])
+            pair, sell = found
+            way = f", {html.escape(pair.route)}" if pair.route else ""
+            lines.append(f"маржа {pair.margin * 100:.0f}%, профит {self.cash(pair.profit_rub)}"
+                         f" (продажа {self.cash(pair.sell_rub)}, {REGISTRY[sell['source']].title}{way})"
+                         if pair.profit_rub > 0 else "по похожим объявлениям прибыли нет")
+        lines += [html.escape(f"{'⛔️' if f['level'] == 'bad' else '⚠️'} {f['label']}: {cut(f['quote'], 90)}")
+                  for f in flags.public(item.title, item.description)]
+        local = flip_line(deal, self.cash) if deal else self.flip_text(sub, item, rub, items or [])
+        if deal and not deal["doubtful"]:
+            local += f"\n{TRUST[deal['trust']]}, похожих: {deal['like']}"
+        if deal and deal.get("pace"):
+            local += "\n" + pace_line(deal["pace"])
+        start = self.fx.to_rub(1, item.currency) if deal and deal.get("start_rub") else None
+        start_price = nice(deal["start_rub"] / start) if deal and start else None
+        if start_price:
+            local += f"\n🤝 торг: начни с {money(start_price, item.currency)}"
         if local:
             lines.append(html.escape(local))
         lines += [f"📞 {p}" for p in phones(item.description)]
@@ -713,7 +739,7 @@ class Bot:
             lines += ["", f"<i>{html.escape(cut(plain(item.description), 250))}</i>"]
         url = item.url.split("?")[0]
         rows = [[{"text": "🔗 Открыть", "url": url},
-                 {"text": "📋 Текст", "copy_text": {"text": self.seller_text(chat, item.title, item.source)}}],
+                 {"text": "📋 Текст", "copy_text": {"text": self.seller_text(chat, item.title, item.source, money(start_price, item.currency) if start_price else "")}}],
                 [button("✅ В работу", f"work:{item.uid}"), button("🙈 Скрыть", f"hide:{item.uid}")]]
         if seller_key(item):
             rows.append([button("🚫 Скрыть продавца", f"hs:{item.uid}")])
@@ -768,6 +794,11 @@ class Bot:
                 self.create(chat, arg)
             else:
                 self.ask(chat, "new", "", PROMPTS["query"])
+        elif cmd == "hunt":
+            if arg:
+                self.create(chat, arg, hunting=True)
+            else:
+                self.ask(chat, "hunt", "", PROMPTS["query"])
         elif cmd == "compare":
             if arg:
                 self.start_compare(chat, arg)
@@ -832,7 +863,7 @@ class Bot:
             except Exception as exc:
                 self.say(chat, f"Сравнить не вышло: {html.escape(str(exc)[:200])}")
 
-    def create(self, chat: str, query: str) -> None:
+    def create(self, chat: str, query: str, hunting: bool = False) -> None:
         if not norm_text(query):
             self.say(chat, "Нужны слова для поиска, например: /new iphone 13 128")
             return
@@ -843,22 +874,29 @@ class Bot:
                               " city) VALUES (?,?,?,?,?,?,?,?)",
                               (chat, query[:100], keys, lo, hi, cur_code, condition, city[:100]))
         sub = self.sub(chat, str(cur.lastrowid))
+        if hunting:
+            self.ask(chat, "gain", str(cur.lastrowid), PROMPTS["gain"])
+            return
         self.say(chat, sub_text(sub) + "\n\nНастрой фильтры и нажми «Запустить».", sub_keyboard(sub))
 
     def show_deals(self, chat: str) -> None:
-        rows = [r for r in self.db.deals() if r["status"] != "dropped"]
+        rows = [r for r in stock.rows(self.db, self.cfg.match.get("max_age_days")) if r["status"] != "dropped"]
         for r in rows[:15]:
             title = html.escape(cut(r["title"] or r["uid"], 100))
             link = f'<a href="{html.escape((r["url"] or "").split("?")[0])}">{title}</a>'
             lines = [link, DEAL_NAMES[r["status"]]]
             if r["buy_rub"]:
                 lines.append(f"куплено за {self.cash(r['buy_rub'])}")
+            if r["extra_rub"]:
+                lines.append(f"вложено {self.cash(r['extra_rub'])}")
             if r["status"] == "sold" and r["buy_rub"] and r["sell_rub"]:
                 lines.append(f"продано за {self.cash(r['sell_rub'])}, разница "
-                             f"{self.diff(r['sell_rub'] - r['buy_rub'])} без учёта доставки и сборов")
+                             f"{self.diff(r['profit_rub'])}")
             self.say(chat, "\n".join(lines), deal_keyboard(r["uid"], r["status"]))
-        done = [r["sell_rub"] - r["buy_rub"] for r in rows
-                if r["status"] == "sold" and r["buy_rub"] and r["sell_rub"]]
+        done = [r["profit_rub"] for r in rows if r["profit_rub"] is not None]
+        mine = stock.summary(rows)
+        if mine["count"]:
+            self.say(chat, f"На складе: {mine['count']}, вложено {self.cash(mine['invested_rub'])}")
         if done:
             self.say(chat, f"Продано сделок: {len(done)}, общая разница {self.diff(sum(done))}")
         elif not rows:
@@ -874,8 +912,8 @@ class Bot:
     def on_answer(self, chat: str, text: str) -> None:
         field, target = self.pending.pop(chat)
         clear = text.lower() in ("0", "-", "нет", "no", "none", "any")
-        if field == "new":
-            self.create(chat, text)
+        if field in ("new", "hunt"):
+            self.create(chat, text, hunting=field == "hunt")
             return
         if field == "compare":
             self.start_compare(chat, text)
@@ -884,7 +922,7 @@ class Bot:
             self.db.set_meta(f"bot_text:{chat}", text[:180])
             self.say(chat, "Сохранил. В новых карточках будет этот текст.")
             return
-        if field in ("buy", "sell"):
+        if field in ("buy", "sell", "extra"):
             self.close_deal(chat, field, target, text)
             return
         sub = self.sub(chat, target)
@@ -898,7 +936,12 @@ class Bot:
             except ValueError:
                 self.ask(chat, field, target, "Не понял цену. " + PROMPTS["price"])
                 return
-            self.update_sub(sub["id"], reset=True, price_min=lo, price_max=hi, price_cur=cur)
+            gain = price_to(sub["gain"], sub["price_cur"], cur, self.fx) if sub["gain"] else None
+            self.update_sub(sub["id"], reset=True, price_min=lo, price_max=hi, price_cur=cur, gain=gain)
+        elif field == "gain":
+            self.set_gain(chat, sub, "" if clear else text)
+            if self.pending.get(chat):  # сумму не поняли и спросили ещё раз
+                return
         elif field == "query":
             if not norm_text(text):
                 self.ask(chat, field, target, PROMPTS["query"])
@@ -911,6 +954,28 @@ class Bot:
         sub = self.sub(chat, target)
         self.say(chat, sub_text(sub), sub_keyboard(sub))
 
+    def set_gain(self, chat: str, sub: Any, text: str) -> None:
+        """Прибыль храним в валюте цены. Пустой текст выключает охоту."""
+        priced = sub["price_min"] or sub["price_max"]
+        cur = sub["price_cur"] if priced else self.default_cur(sub_sources(sub))
+        gain = None
+        if text:
+            try:
+                lo, hi, own = parse_price(text, cur)
+                gain = hi or lo or 0
+                if gain <= 0:
+                    raise ValueError("нулевая прибыль")
+            except ValueError:
+                self.ask(chat, "gain", str(sub["id"]), "Не понял сумму. " + PROMPTS["gain"])
+                return
+            if priced:
+                gain = price_to(gain, own, cur, self.fx)
+            else:
+                cur = own
+        # уже отправленное не повторяем, остальное охота оценит заново
+        self.db.execute("DELETE FROM sub_seen WHERE sub_id=? AND sent=0", (sub["id"],))
+        self.update_sub(sub["id"], reset=True, gain=gain, price_cur=cur)
+
     def close_deal(self, chat: str, field: str, uid: str, text: str) -> None:
         try:
             lo, hi, cur = parse_price(text, self.home_cur())
@@ -919,6 +984,12 @@ class Bot:
                 raise ValueError("нулевая цена")
         except ValueError:
             self.ask(chat, field, uid, "Не понял сумму. Например: 25000 или 3,5 млн сум")
+            return
+        if field == "extra":
+            row = self.db.conn.execute("SELECT status, extra_rub FROM deals WHERE uid=?", (uid,)).fetchone()
+            total = (row["extra_rub"] or 0) + price if row else price
+            self.db.set_deal(uid, row["status"] if row else "bought", extra_rub=total)
+            self.say(chat, f"Записал: вложено {self.cash(total)}. Все сделки: /deals")
             return
         if field == "buy":
             self.db.set_deal(uid, "bought", buy_rub=price)
@@ -936,7 +1007,7 @@ class Bot:
         if action in ("take", "skip") and arg.isdigit():  # кнопки пар из watch
             self.db.set_pair_status(int(arg), "taken" if action == "take" else "skipped")
             return "отмечено"
-        if not self.db.get_listing(arg):
+        if not self.db.get_listing(arg) and not self.db.has_deal(arg):
             return "объявление не найдено"
         if action == "work":
             self.db.set_deal(arg, "work")
@@ -947,6 +1018,9 @@ class Bot:
             return "отказ"
         if action in ("buy", "sell"):
             self.ask(chat, action, arg, "За сколько купил?" if action == "buy" else "За сколько продал?")
+            return ""
+        if action == "extra":
+            self.ask(chat, action, arg, "Сколько вложил сверху? Ремонт, доставка, реклама.")
             return ""
         if action == "hide":
             self.hide(chat, f"uid:{arg}")
@@ -983,7 +1057,7 @@ class Bot:
             return "удалено"
         if what == "on":
             self.update_sub(sub["id"], reset=True, active=1)
-            note = "Запущено: пришлю только новые"
+            note = "Запущено: пришлю всё, что подходит" if sub["gain"] else "Запущено: пришлю только новые"
         elif what == "off":
             self.update_sub(sub["id"], active=0)
             note = "на паузе"
@@ -1084,6 +1158,16 @@ class Bot:
                     print(f"команда не обработана: {type(exc).__name__}: {exc}")
 
 
+def announcer(cfg: Config) -> Callable[[str], None]:
+    """Сообщение владельцу. Бот может быть ещё не подключён: тогда новое видно только на странице."""
+    def say(text: str) -> None:
+        tg = cfg.tg()
+        for chat in split_words(tg[1]) if tg else []:
+            payload = {"chat_id": chat, "text": text}
+            Telegram(tg[0]).call("sendMessage", english_payload(payload) if cfg.lang == "en" else payload)  # type: ignore[index]
+    return say
+
+
 def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
     tg_cfg = (cfg.notify or {}).get("telegram") or {}
     token = os.environ.get(tg_cfg.get("token_env") or "TG_TOKEN", "")
@@ -1099,6 +1183,7 @@ def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
           + ("" if chats else ". Привязать чат: lotvizor setup"))
     stop = threading.Event()
     threading.Thread(target=bot.scan_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=shops.watch, args=(db, fetcher, announcer(cfg), stop), daemon=True).start()
     try:
         return bot.poll_loop()
     except KeyboardInterrupt:

@@ -53,6 +53,30 @@ def _biggest(img: dict[str, Any]) -> str:
     return max(sized, key=lambda kv: kv[0])[1] if sized else ""
 
 
+PRICE_MARKS = {"Цена ниже рыночной", "Отличная цена", "Хорошая цена", "Рыночная цена"}
+
+
+def _mark(value: dict[str, Any]) -> str:
+    """Плашка Avito о цене. Бывает у телефонов, приставок и машин, у мелочи её нет."""
+    for step in (value.get("iva") or {}).get("BadgeBarStep") or []:
+        payload = step.get("payload") if isinstance(step, dict) else None
+        for badge in (payload.get("badges") or []) if isinstance(payload, dict) else []:
+            if isinstance(badge, dict) and badge.get("title") in PRICE_MARKS:
+                return str(badge["title"])
+    return ""
+
+
+def _seller(value: dict[str, Any]) -> tuple[str, str]:
+    """(номер профиля, имя). Avito называет продавца примерно у половины объявлений."""
+    for step in (value.get("iva") or {}).get("UserInfoStep") or []:
+        profile = (step.get("payload") or {}).get("profile") if isinstance(step, dict) and isinstance(step.get("payload"), dict) else None
+        if isinstance(profile, dict):
+            m = re.match(r"(?:https://www\.avito\.ru)?/(?:brands|user)/([\w-]+)", str(profile.get("link") or ""))
+            if m:
+                return m[1], str(profile.get("title") or "")
+    return "", ""
+
+
 def _item_from_api(value: dict[str, Any]) -> Listing | None:
     title = (value.get("title") or "").strip()
     url = value.get("url") or value.get("urlPath") or ""
@@ -76,17 +100,18 @@ def _item_from_api(value: dict[str, Any]) -> Listing | None:
             images.append(_biggest(img))
         elif isinstance(img, str):
             images.append(img)
+    seller_id, name = _seller(value)
     return Listing(
         source="avito", ext_id=str(iid), title=title, url=url, price=price, currency="RUB",
         city=str(city or ""), region="", category=str(value.get("categoryId") or ""),
         condition=(value.get("condition") or "") if isinstance(value.get("condition"), str) else "",
-        seller=str((value.get("seller") or {}).get("name") or "") if isinstance(value.get("seller"), dict) else "",
+        seller=str((value.get("seller") or {}).get("name") or "") if isinstance(value.get("seller"), dict) else name,
         is_business=bool(value.get("isBusiness") or value.get("shopId")),
         description=(value.get("description") or "")[:2000],
         images=[i for i in images if i][:5],
         published_at=str(value.get("time") or value.get("sortTimeStamp") or ""),
         raw={"sortTimeStamp": value.get("sortTimeStamp"),
-             "reserved": bool(value.get("isReserved"))},
+             "reserved": bool(value.get("isReserved")), "user_id": seller_id, "mark": _mark(value)},
     )
 
 
@@ -149,6 +174,9 @@ def _api_params(search: Search) -> dict[str, Any]:
     return params
 
 
+MAX_PAGES = 6  # по 50 объявлений, между страницами канал сам держит паузу
+
+
 def _relay_params(search: Search) -> dict[str, Any]:
     sq = search.avito.as_params()
     params: dict[str, Any] = {
@@ -167,11 +195,22 @@ def _relay_params(search: Search) -> dict[str, Any]:
 
 def fetch_relay(relay: Relay, search: Search) -> list[Listing]:
     """Основной канал: JSON каталога через translate.goog. Бросает RelayError."""
-    payload = relay.get_json(_relay_params(search))
-    items = parse_api(payload)
+    params = _relay_params(search)
+    items = parse_api(relay.get_json(params))
     if not items:
         raise RelayError("relay: пустой ответ каталога")
-    return items
+    seen = {x.ext_id for x in items}
+    more = items
+    # заметно неполная страница последняя; чуть неполная бывает из-за рекламы
+    while len(more) >= params["limit"] * 0.6 and len(items) < search.limit and params["page"] < MAX_PAGES:
+        params = {**params, "page": params["page"] + 1}
+        try:
+            more = [x for x in parse_api(relay.get_json(params)) if x.ext_id not in seen]
+        except Exception:  # первая страница есть: показываем её
+            break
+        seen |= {x.ext_id for x in more}
+        items += more
+    return items[:search.limit]
 
 
 def fetch_direct(fetcher: Fetcher, search: Search) -> Iterator[Listing]:

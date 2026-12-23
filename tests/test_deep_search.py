@@ -47,6 +47,10 @@ def _run(monkeypatch, titles, broken_at=None):
         def __getattr__(self, name):
             return lambda *a, **k: {}
 
+        @property
+        def conn(self):
+            return SimpleNamespace(execute=lambda *a: SimpleNamespace(fetchall=list))
+
     class Fx(Stub):
         def to_rub(self, price, currency):
             return price / 150

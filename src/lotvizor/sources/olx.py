@@ -117,16 +117,21 @@ def parse_offer(offer: dict[str, Any], source: str = "olx") -> Listing | None:
     )
 
 
-def is_gone(fetcher: Fetcher, ext_id: str, site: Site = SITES["olx"]) -> bool:
-    """Снято ли объявление. Сбой сети не считается снятием."""
+def alive(fetcher: Fetcher, ext_id: str, site: Site = SITES["olx"]) -> bool | None:
+    """На месте ли объявление. None: площадка не ответила или ответила непонятно."""
     try:
         r = fetcher.get(f"{site.api}{ext_id}/", headers=site.headers, ok=(200, 404, 410))
         if r.status_code != 200:
-            return True
+            return False
         status = (r.json().get("data") or {}).get("status")
     except Exception:
-        return False
-    return bool(status) and status != "active"
+        return None
+    return status == "active" if status else None
+
+
+def is_gone(fetcher: Fetcher, ext_id: str, site: Site = SITES["olx"]) -> bool:
+    """Снято ли объявление. Сбой сети не считается снятием."""
+    return alive(fetcher, ext_id, site) is False
 
 
 def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterator[Listing]:
