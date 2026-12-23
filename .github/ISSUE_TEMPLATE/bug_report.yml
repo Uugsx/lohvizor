@@ -1,0 +1,21 @@
+name: Баг
+description: Ломается сбор, сопоставление или источник
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что происходит
+      description: Ожидаемое и фактическое поведение, текст ошибки целиком
+    validations: { required: true }
+  - type: textarea
+    id: repro
+    attributes:
+      label: Как воспроизвести
+      description: Команда, конфиг поиска (без токенов), версия Python и ОС
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Версия
+      description: вывод `lotvizor --version` или коммит

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0e1116">
+<title>lotvizor: объявления и цены</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff9f4a'/%3E%3Cpath d='M11 8h4v12h7v4H11z' fill='%2317120a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo">L</span>
+    <div>
+      <h1>Lotvizor</h1>
+      <p>цены на объявления по всему миру</p>
+    </div>
+  </div>
+  <div class="stats adv">
+    <div class="stat"><span id="cnt-all">0</span><small>объявлений</small></div>
+    <div class="stat"><span id="cnt-src">0</span><small>площадок</small></div>
+    <div class="stat"><span id="cnt-pairs">0</span><small>связок</small></div>
+  </div>
+  <div class="topActions">
+    <span id="avito-badge" class="badge adv">Avito: ?</span>
+    <span id="bot-badge" class="badge">Бот</span>
+    <details class="rates" id="rates"><summary>Курсы валют</summary>
+      <div class="rates-box"><label class="where"><span>Показывать цены в</span><select id="home-cur"></select></label><table id="rates-table"></table><p class="muted">По данным ЦБ Узбекистана, из них считаются все цены.</p></div></details>
+    <label class="where"><span>Моя страна</span>
+      <select id="home-country"><option value="">выбери</option></select></label>
+    <button id="btn-settings" class="ghost adv">Настройки</button>
+    <select id="lang" aria-label="Language"><option value="ru">RU</option><option value="en">EN</option></select>
+    <button id="btn-off" class="ghost">Выключить</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-view="home">Поиск</button>
+  <button class="tab" data-view="saved">Сохранённое</button>
+  <button class="tab" data-view="routes">Доставка</button>
+  <button class="tab" data-view="help">Помощь</button>
+  <button class="tab adv" data-view="deals">Сделки</button>
+  <button class="tab adv" data-view="market">Разделы OLX.uz</button>
+  <button class="tab adv" data-view="search">Сбор OLX.uz + Avito</button>
+  <button class="tab adv" data-view="feed">База объявлений</button>
+  <label class="check pro-switch"><input type="checkbox" id="pro"> Для опытных</label>
+</nav>
+
+<main>
+  <!-- ПОИСК -->
+  <section id="view-home" class="view active">
+    <form id="home-form" class="hero">
+      <label for="home-q" class="hero-title">Что ищем?</label>
+      <div class="hero-row">
+        <input id="home-q" autocomplete="off" maxlength="100" placeholder="Например, iPhone 13 128">
+        <button class="primary" id="home-go">Найти</button>
+      </div>
+      <div class="examples" id="examples"><span>Попробуй:</span>
+        <button type="button">iPhone 13 128</button><button type="button">PlayStation 5</button><button type="button">Dyson Airwrap</button></div>
+      <div class="examples recent" id="recent" hidden></div>
+      <div class="modes" id="modes" role="group" aria-label="Зачем ищем">
+        <button type="button" data-mode="buy" aria-pressed="true">Купить дешевле</button>
+        <button type="button" data-mode="resell" aria-pressed="false">Купить и перепродать</button>
+      </div>
+      <p class="muted" id="mode-note"></p>
+      <p class="note" id="country-hint" hidden></p>
+      <label class="fld" id="city-box"><span>Город, если важен</span><input id="home-city" list="city-list" maxlength="100" autocomplete="off" placeholder="вся страна"><datalist id="city-list"></datalist></label>
+      <fieldset><legend>Где искать</legend><div class="chips" id="boards"></div>
+        <details class="more" id="boards-all"><summary>Другие страны</summary><div class="chips" id="boards-more"></div></details></fieldset>
+      <details class="more"><summary>Уточнить поиск</summary>
+        <div class="grid2">
+          <label class="fld"><span>Не показывать, если в названии есть</span><input id="home-stop" placeholder="разбит, icloud"></label>
+          <label class="fld"><span>Вес с упаковкой, кг (для доставки)</span><input id="home-weight" type="number" min="0" step="0.1" placeholder="0.5"></label>
+          <label class="check"><input type="checkbox" id="home-acc"> Показывать чехлы, стёкла и запчасти</label>
+        </div></details>
+    </form>
+    <p id="home-status" class="status" role="status"></p>
+    <ol class="howto" id="howto">
+      <li><strong>Напиши товар</strong><span>Коротко: модель и память.</span></li>
+      <li><strong>Посмотри цены</strong><span>Покажу обычную цену и самые дешёвые объявления.</span></li>
+      <li><strong>Открой или следи</strong><span>Напиши продавцу сам или попроси бота сообщать о новых.</span></li>
+    </ol>
+    <div id="home-result"></div>
+  </section>
+
+  <!-- СОХРАНЁННОЕ -->
+  <section id="view-saved" class="view"><div id="saved" class="narrow"></div></section>
+
+  <!-- ПОМОЩЬ -->
+  <section id="view-help" class="view">
+    <h2>Как найти дешевле</h2>
+    <p>Во вкладке «Поиск» напиши товар коротко, например «iPhone 13 128», и нажми «Найти». «Обычная цена» показывает, за сколько его чаще всего продают. Фильтры над объявлениями сужают выдачу по цене, состоянию, продавцу и площадке, а «Скачать таблицей» сохраняет то, что видно, для Excel. Если объявление намного дешевле, сначала проверь продавца.</p>
+    <p>Цену, состояние и город можно написать прямо в запросе: «iPhone 13 б/у до 5 млн сум Самарканд» или «Nexia 3 до 10000 у.е.». Они сразу станут фильтрами.</p>
+    <h2>Как получать новые объявления в Telegram</h2>
+    <ol>
+      <li>Под результатами поиска нажми «Подключить Telegram» и сделай три шага. Это нужно один раз.</li>
+      <li>Нажми «Следить». Бот запомнит то, что уже есть, и будет писать только о новом и подешевевшем.</li>
+      <li>Город берётся из поиска, а цена, состояние и продавец из фильтров над объявлениями. Поменять их потом можно в боте: отправь ему /list.</li>
+    </ol>
+    <h2>Чтобы бот работал сам</h2>
+    <p>Во вкладке «Сохранённое» поставь галочку «Включать Lotvizor вместе с компьютером». Браузер держать открытым не нужно. Пока компьютер выключен или спит, бот молчит.</p>
+    <p>Нужно круглосуточно? Поставь программу на компьютер, который не выключается, или на свой Linux-сервер. Инструкция: файл docs/SERVER.md на странице проекта в GitHub. Держи бота включённым только в одном месте.</p>
+    <h2>Как считается перепродажа</h2>
+    <p>Из цены продажи вычитаются покупка, доставка, пошлина, расходы на размещение и запас на торг. Чтобы расчёт был точным, впиши цены своего перевозчика во вкладке «Доставка». Ставки пошлин проверяй сам: они меняются.</p>
+    <h2>Чьи это данные и кто за что отвечает</h2>
+    <p>Программа, бот и все данные находятся только на твоём компьютере, автор их не видит. Сделки, проверка продавцов, налоги, пошлины и правила площадок остаются на тебе. Программа показывает оценки, а не обещает прибыль.</p>
+  </section>
+
+  <!-- ДОСТАВКА -->
+  <section id="view-routes" class="view">
+    <h2>Кто и почём возит твои посылки</h2>
+    <p class="muted">Впиши цены своего карго, водителя или почты. Тогда расчёт перепродажи будет по твоей доставке, а не примерный. Если маршрутов несколько, возьму самый выгодный.</p>
+    <div id="routes" class="cards"></div>
+    <div class="toolbar">
+      <button id="route-add" class="ghost">Добавить маршрут</button>
+      <button id="route-save" class="primary">Сохранить</button>
+      <span class="hint" id="route-note" role="status"></span>
+    </div>
+  </section>
+
+  <!-- СДЕЛКИ -->
+  <section id="view-deals" class="view">
+    <div class="toolbar">
+      <label class="fld"><span>Купить на</span><select id="dir-buy"></select></label>
+      <button id="dir-swap" class="ghost" title="Поменять местами" aria-label="Поменять местами">⇄</button>
+      <label class="fld"><span>Продать на</span><select id="dir-sell"></select></label>
+      <label class="fld"><span>Маржа от, %</span>
+        <input id="in-margin" type="number" value="30" min="0" max="300" step="5"></label>
+      <label class="fld"><span>Профит от, ₽</span>
+        <input id="in-profit" type="number" value="4000" min="0" step="500"></label>
+      <button id="btn-analyze" class="primary">Пересчитать</button>
+      <button id="btn-csv" class="ghost">CSV</button>
+    </div>
+    <div class="marketline" id="marketline"></div>
+    <div id="deals" class="cards"></div>
+  </section>
+
+  <!-- РАЗДЕЛЫ -->
+  <section id="view-market" class="view">
+    <div class="toolbar">
+      <label class="fld"><span>Город</span>
+        <select id="in-city"></select></label>
+      <label class="fld"><span>Страниц</span>
+        <input id="in-pages" type="number" value="3" min="1" max="10"></label>
+      <button id="btn-refresh-cats" class="ghost">Обновить дерево</button>
+      <span class="hint" id="cats-note"></span>
+    </div>
+    <div class="split">
+      <div id="cats" class="cats"></div>
+      <div id="cat-panel" class="panel">
+        <p class="muted">Выбери раздел слева — покажу его рынок и соберу свежие объявления.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ПОИСК -->
+  <section id="view-search" class="view">
+    <div class="toolbar">
+      <label class="fld grow"><span>Запрос по названию</span>
+        <input id="in-q" placeholder="iphone 13 128, dyson airwrap, playstation 5…"></label>
+      <label class="fld"><span>Город</span>
+        <select id="in-city-q"></select></label>
+      <label class="fld"><span>Страниц</span>
+        <input id="in-pages-q" type="number" value="2" min="1" max="10"></label>
+      <button id="btn-scan" class="primary">Собрать</button>
+    </div>
+    <div id="scan-log" class="log"></div>
+    <div id="search-result" class="cards"></div>
+  </section>
+
+  <!-- ОБЪЯВЛЕНИЯ -->
+  <section id="view-feed" class="view">
+    <div class="toolbar">
+      <label class="fld grow"><span>Фильтр по названию</span>
+        <input id="in-feed-q" placeholder="пусто = все"></label>
+      <label class="fld"><span>Площадка</span>
+        <select id="in-feed-src"><option value="">все</option></select></label>
+      <label class="fld"><span>Сортировка</span>
+        <select id="in-sort">
+          <option value="price_asc">дешевле сверху</option>
+          <option value="price_desc">дороже сверху</option>
+          <option value="fresh">свежие</option>
+        </select></label>
+      <button id="btn-feed" class="primary">Показать</button>
+    </div>
+    <div id="feed" class="cards"></div>
+  </section>
+</main>
+
+<!-- НАСТРОЙКИ -->
+<div id="drawer" class="drawer">
+  <div class="drawer-in">
+    <div class="drawer-head">
+      <h2>Настройки</h2>
+      <button id="btn-close-drawer" class="ghost" title="Закрыть" aria-label="Закрыть">✕</button>
+    </div>
+    <div class="drawer-body">
+      <h3>Прокси для Avito</h3>
+      <p class="muted">Avito режет чужие IP. По умолчанию идём через канал relay
+        (translate.goog) — работает без прокси. Свои российские прокси — по одному в строке,
+        они включаются каналом <code>direct</code>.</p>
+      <textarea id="in-proxies" rows="4" aria-label="Прокси, по одному в строке" placeholder="http://user:pass@host:port&#10;socks5://host:1080&#10;host:port:user:pass"></textarea>
+      <button id="btn-probe" class="ghost">Проверить Avito</button>
+      <span id="probe-note" class="hint"></span>
+
+      <h3>Экономика сделки</h3>
+      <div class="grid2">
+        <label class="fld"><span>Доставка без маршрута, ₽</span><input id="in-ship" type="number" step="100"></label>
+        <label class="fld"><span>Сборы, %</span><input id="in-fees" type="number" step="0.5"></label>
+        <label class="fld"><span>Резерв, %</span><input id="in-res" type="number" step="0.5"></label>
+        <label class="fld"><span>Пошлина РФ: лимит €</span><input id="in-lim-rf" type="number" step="10"></label>
+        <label class="fld"><span>Пошлина РФ, %</span><input id="in-rate-rf" type="number" step="1"></label>
+        <label class="fld"><span>Пошлина УЗ: лимит $</span><input id="in-lim-uz" type="number" step="100"></label>
+        <label class="fld"><span>Пошлина УЗ, %</span><input id="in-rate-uz" type="number" step="1"></label>
+      </div>
+      <h3>Сопоставление</h3>
+      <div class="grid2">
+        <label class="fld"><span>Порог схожести</span><input id="in-score" type="number" step="0.05" min="0" max="1"></label>
+        <label class="fld"><span>Окно цен</span>
+          <div class="pair"><input id="in-win-lo" type="number" step="0.05"><input id="in-win-hi" type="number" step="0.05"></div>
+        </label>
+      </div>
+      <button id="btn-save" class="primary">Сохранить</button>
+      <span id="save-note" class="hint"></span>
+    </div>
+  </div>
+</div>
+
+<template id="tpl-card">
+  <article class="card">
+    <div class="card-main">
+      <div class="row">
+        <span class="dir-tag"></span>
+        <span class="score-tag"></span>
+      </div>
+      <h3 class="title"><a target="_blank" rel="noopener"></a></h3>
+      <div class="meta"></div>
+      <div class="prices"></div>
+      <div class="breakdown"></div>
+      <div class="foot"></div>
+    </div>
+    <div class="thumb"></div>
+  </article>
+</template>
+
+<script src="/static/i18n.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/home.js"></script>
+</body>
+</html>

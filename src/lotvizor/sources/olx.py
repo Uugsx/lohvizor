@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+
+from ..config import Search
+from ..http_client import Fetcher
+from ..models import Listing
+
+MAX_ITEMS = 400  # 10 страниц UI по 40
+HEADERS = {"Accept": "application/json", "Referer": "https://www.olx.uz/"}
+
+
+
+
+@dataclass(frozen=True)
+class Site:
+    key: str
+    domain: str
+    title: str
+    country: str
+    currency: str
+
+    @property
+    def api(self) -> str:
+        return f"https://www.olx.{self.domain}/api/v1/offers/"
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Accept": "application/json", "Referer": f"https://www.olx.{self.domain}/"}
+
+
+# у всех стран OLX одинаковый API
+SITES = {s.key: s for s in (
+    Site("olx", "uz", "OLX.uz", "UZ", "UZS"), Site("olx_kz", "kz", "OLX.kz", "KZ", "KZT"),
+    Site("olx_ua", "ua", "OLX.ua", "UA", "UAH"), Site("olx_pl", "pl", "OLX.pl", "PL", "PLN"),
+    Site("olx_ro", "ro", "OLX.ro", "RO", "RON"), Site("olx_bg", "bg", "OLX.bg", "BG", "EUR"),
+    Site("olx_pt", "pt", "OLX.pt", "PT", "EUR"))}
+
+# id проверены по ответам API
+CITIES = {"ташкент": 4, "андижан": 94, "бухара": 104, "джизак": 114, "нукус": 121, "карши": 132,
+          "навои": 147, "наманган": 153, "самарканд": 161, "термез": 172, "гулистан": 182,
+          "фергана": 187, "коканд": 189, "ургенч": 195}
+
+
+def _param(offer: dict, key: str) -> dict | None:
+    for p in offer.get("params") or []:
+        if p.get("key") == key:
+            return p
+    return None
+
+
+def price_of(offer: dict) -> tuple[float | None, str]:
+    p = _param(offer, "price")
+    if not p:
+        return None, ""
+    val = p.get("value") or {}
+    cur = (val.get("currency") or "").upper()
+    raw = val.get("value")
+    conv = val.get("converted_value")
+    # цена уже в сумах — берём как есть
+    if cur == "UZS" and isinstance(raw, (int, float)) and raw:
+        return float(raw), "UZS"
+    # иначе площадка отдаёт пересчёт в UZS
+    if isinstance(conv, (int, float)) and conv:
+        return float(conv), (val.get("converted_currency") or "UZS").upper()
+    # UYE — условная единица, привязана к USD (1:1)
+    if cur == "UYE" and isinstance(raw, (int, float)) and raw:
+        return float(raw), "UYE"
+    if cur and isinstance(raw, (int, float)) and raw:  # другие страны: цена в местной валюте
+        return float(raw), cur
+    return None, ""
+
+
+def condition_of(offer: dict) -> str:
+    p = _param(offer, "state")
+    return ((p or {}).get("value") or {}).get("key") or ""
+
+
+def photo_url(photo: dict) -> str:
+    """API отдаёт `link` с шаблоном размера `{width}x{height}`."""
+    link = photo.get("link") or photo.get("url") or ""
+    return link.replace("{width}", "800").replace("{height}", "800")
+
+
+def parse_offer(offer: dict[str, Any], source: str = "olx") -> Listing | None:
+    try:
+        oid = str(offer["id"])
+        url = offer.get("url") or ""
+        title = (offer.get("title") or "").strip()
+    except KeyError:
+        return None
+    price, cur = price_of(offer)
+    if not title or not url or price is None:  # без цены арбитраж не считается
+        return None
+    loc = offer.get("location") or {}
+    cat = offer.get("category") or {}
+    user = offer.get("user") or {}
+    return Listing(
+        source=source,
+        ext_id=oid,
+        title=title,
+        url=url,
+        price=price,
+        currency=cur,
+        city=(loc.get("city") or {}).get("name") or "",
+        region=(loc.get("region") or {}).get("name") or "",
+        category=str(cat.get("id") or ""),
+        condition=condition_of(offer),
+        seller=str(user.get("name") or user.get("id") or ""),
+        is_business=bool(offer.get("business")),
+        description=(offer.get("description") or "")[:2000],
+        images=[u for u in map(photo_url, offer.get("photos") or []) if u][:5],
+        published_at=offer.get("created_time") or "",
+        raw={"user_id": user.get("id"), "params": offer.get("params"), "promotion": offer.get("promotion")},
+    )
+
+
+def is_gone(fetcher: Fetcher, ext_id: str, site: Site = SITES["olx"]) -> bool:
+    """Снято ли объявление. Сбой сети не считается снятием."""
+    try:
+        r = fetcher.get(f"{site.api}{ext_id}/", headers=site.headers, ok=(200, 404, 410))
+        if r.status_code != 200:
+            return True
+        status = (r.json().get("data") or {}).get("status")
+    except Exception:
+        return False
+    return bool(status) and status != "active"
+
+
+def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterator[Listing]:
+    limit = max(1, min(search.limit, MAX_ITEMS))
+    page_size = 50
+    offset = 0
+    got = 0
+    while got < limit:
+        params: dict[str, Any] = {
+            "offset": offset,
+            "limit": min(page_size, limit - got),
+            "query": search.query,
+            "sort_by": "created_at:desc",
+        }
+        sq = search.source_query(site.key).as_params()
+        # площадка понимает только filter_float_price:from/to, price_min/max игнорирует
+        lo, hi = sq.pop("price_min", None), sq.pop("price_max", None)
+        if lo:
+            params["filter_float_price:from"] = int(lo)
+        if hi:
+            params["filter_float_price:to"] = int(hi)
+        params.update(sq)
+        data = fetcher.get_json(site.api, params=params, headers=site.headers)
+        offers = data.get("data") or []
+        if not offers:
+            return
+        for offer in offers:
+            item = parse_offer(offer, site.key)
+            if item:
+                got += 1
+                yield item
+        offset += len(offers)
+        if offset >= int((data.get("metadata") or {}).get("total_elements") or 0) and len(offers) < page_size:
+            return

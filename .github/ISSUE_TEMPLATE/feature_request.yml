@@ -1,0 +1,15 @@
+name: Фича
+description: Новый источник, сигнал или метрика
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Задача
+      description: Что не даёт делать текущая версия
+    validations: { required: true }
+  - type: textarea
+    id: shape
+    attributes:
+      label: Предлагаемая форма
+      description: новый источник — см. docs/SOURCES.md; правка экономики — docs/ECON.md

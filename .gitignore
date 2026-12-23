@@ -1,0 +1,29 @@
+# окружение и артефакты сборки
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# локальные данные и конфиг
+data/
+config.yaml
+config.local.yaml
+.env
+*.sqlite3
+*.sqlite3-journal
+*.log
+
+# macOS
+.DS_Store
+
+# проверка страницы
+tests/ui/node_modules/

@@ -1,0 +1,87 @@
+# Копируй в config.yaml и правь под себя.
+# lotvizor config.yaml init && lotvizor config.yaml once
+
+db: data/lotvizor.sqlite3
+
+http:
+  timeout: 25
+  retries: 3
+  compare_deadline: 60         # сек: дольше одну площадку при сравнении не ждём
+  impersonate: chrome          # отпечаток TLS браузера
+  # Прокси нужны только для avito.channel: direct, формат http://user:pass@host:port
+  proxies: []
+  rate:                        # минимальный интервал между запросами, сек
+    olx.uz: 1.0
+    avito.ru: 2.0
+
+avito:
+  channel: auto              # auto (relay -> прямое) | relay | direct
+  relay: true                # транспорт через translate.goog, см. docs/OPERATIONS.md
+  relay_pause: 1.2
+  relay_timeout: 40
+  location_id: 621540        # 621540 — Россия, 637640 — Москва
+
+notify:
+  telegram:
+    token_env: TG_TOKEN        # env с токеном бота
+    chat_id_env: TG_CHAT       # env с chat_id (личка или группа)
+    disable_preview: false
+  console: true
+
+fx:
+  cache_ttl: 21600             # сек, кэш курсов CBU
+  fallback_rub_uzs: 145.0      # если CBU недоступен
+
+econ:
+  shipping_rub: 1800           # карго/почта на единицу
+  fees_pct: 0.05               # комиссия/продвижение площадки
+  reserve_pct: 0.06            # резерв на торг, возврат, брак
+  min_margin_pct: 0.30
+  min_profit_rub: 4000
+  duty:
+    rf:                        # ввоз в РФ, посылка на физлицо
+      free_limit_eur: 200
+      rate: 0.15
+    uz:                        # ввоз в УЗ
+      free_limit_usd: 1000
+      rate: 0.30
+
+# Площадки для сравнения и новых подписок. Все: olx, avito, olx_kz, olx_ua, olx_pl, olx_ro,
+# olx_bg, olx_pt, kleinanzeigen, lalafo, listam, somon
+sources: [olx, avito, olx_kz, lalafo, somon]
+
+# Свои маршруты доставки, удобнее править в веб-версии. Поля: docs/ROUTES.md
+routes: []
+# - {name: Карго, from: UZ, to: RU, currency: USD, per_kg: 6, min: 5, weight_kg: 0.5, days: 7,
+#    duty_limit: 200, duty_currency: EUR, duty_rate: 0.15}
+
+bot:                           # lotvizor config.yaml bot, см. docs/BOT.md
+  olx_interval: 60             # сек между обходами, минимум 30
+  other_interval: 120          # остальные площадки, минимум 60
+  avito_interval: 180          # минимум 60: канал relay режет частые запросы
+  chat_ids: []                 # чаты с доступом в дополнение к TG_CHAT
+
+match:
+  min_score: 0.55
+  price_window: [0.45, 3.2]    # допуск отношения цен при сопоставлении
+  max_pairs_per_listing: 3
+  max_age_days: 14             # не видели дольше: считаем снятым, 0 отключает
+
+searches:
+  - name: iphone-13
+    direction: both            # olx2avito | avito2olx | both
+    query: iPhone 13
+    must_keywords: [iphone, 13]
+    exclude_keywords: [копия, копи, ремонт, донор, запчаст, parts]
+    olx:   { city_id: 4, category_id: 85, price_min: 1500000, price_max: 12000000 }
+    avito: { location_id: 637640, category_id: 84, price_min: 5000, price_max: 90000 }
+    limit: 40
+
+  - name: dyson-airwrap
+    direction: avito2olx
+    query: Dyson Airwrap
+    must_keywords: [dyson, airwrap]
+    exclude_keywords: [копия, аналог, насадка, чехол]
+    olx:   { city_id: 4, price_min: 1500000, price_max: 8000000 }
+    avito: { location_id: 637640, price_min: 10000, price_max: 120000 }
+    limit: 30

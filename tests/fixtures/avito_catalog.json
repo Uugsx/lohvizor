@@ -1,0 +1,48 @@
+{
+ "count": 2,
+ "totalCount": 1500,
+ "catalog": {
+  "items": [
+   {
+    "id": 8286654467,
+    "categoryId": 84,
+    "urlPath": "/moskva/telefony/iphone_18_8286654467",
+    "title": "iPhone 18 Pro Max, 256 ГБ, eSIM",
+    "priceDetailed": {
+     "value": 119990,
+     "string": "119 990",
+     "fullString": "119 990 ₽"
+    },
+    "location": {
+     "id": 637640,
+     "name": "Москва"
+    },
+    "description": "новый",
+    "images": [
+     {
+      "236x236": "https://b00.img.avito.st/1.jpg"
+     }
+    ],
+    "sortTimeStamp": 1766400000000,
+    "seller": {
+     "name": "Иван"
+    }
+   },
+   {
+    "id": 8640815831,
+    "categoryId": 84,
+    "urlPath": "/sankt-peterburg/telefony/iphone_15_8640815831",
+    "title": "iPhone 15, 256 ГБ, SIM + eSIM",
+    "priceDetailed": {
+     "value": 38990,
+     "string": "38 990"
+    },
+    "location": {
+     "name": "Санкт-Петербург"
+    },
+    "images": [],
+    "sortTimeStamp": 1766300000000
+   }
+  ]
+ }
+}

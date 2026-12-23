@@ -1,0 +1,799 @@
+"""Веб-приложение радара: разделы, поиск, анализ сделок, настройки."""
+from __future__ import annotations
+
+import contextlib
+import csv
+import io
+import os
+import secrets
+import shutil
+import threading
+import time
+import uuid
+import webbrowser
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from . import __version__, analysis, catalog, compare, engine, match
+from . import setup as setup_mod
+from .bot import Telegram, split_filters, sub_sources
+from .bot import run as run_bot
+from .cities import CITIES
+from .config import Config, Search, SourceQuery, load
+from .db import DEAL_STATUSES, Db
+from .fx import Fx
+from .http_client import Fetcher
+from .normalize import norm_text
+from .relay import Relay
+from .sources import REGISTRY, avito, of_country, olx, parse_direction
+
+WEB = Path(__file__).resolve().parent / "web"
+DEFAULT_CITY = 4  # Ташкент
+MAX_JOBS = 50  # сколько завершённых заданий помнить
+
+
+def _direction(value: str) -> str:
+    parse_direction(value)
+    return value
+
+
+def _place(value: str) -> str:
+    if value != "*" and value not in REGISTRY and value not in {s.country for s in REGISTRY.values()}:
+        raise ValueError("нужен ключ площадки, код страны или *")
+    return value
+
+
+def _keys(value: list[str]) -> list[str]:
+    if not value or any(k not in REGISTRY for k in value):
+        raise ValueError("неизвестная площадка")
+    return list(dict.fromkeys(value))
+
+
+Direction = Annotated[str, AfterValidator(_direction)]
+Place = Annotated[str, AfterValidator(_place)]
+Keys = Annotated[list[str], AfterValidator(_keys)]
+Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+Currency = Annotated[str, Field(pattern="^[A-Z]{3}$")]
+
+
+DEFAULT_SOURCES = (["olx", "avito"], ["olx", "avito", "olx_kz", "lalafo", "somon"])  # без настройки и из примера
+
+
+def _home(value: str) -> str:
+    if value not in {s.country for s in REGISTRY.values()}:
+        raise ValueError("нет площадок этой страны")
+    return value
+
+
+Home = Annotated[str, AfterValidator(_home)]
+
+
+class RouteIn(BaseModel):
+    """Маршрут доставки со своими ценами, подробно в docs/ROUTES.md."""
+
+    model_config = ConfigDict(populate_by_name=True)
+    name: str = Field(min_length=1, max_length=60)
+    source: Place = Field(alias="from")
+    target: Place = Field(alias="to")
+    currency: Currency = "RUB"
+    fixed: Amount = 0
+    per_kg: Amount = 0
+    percent: Annotated[float, Field(ge=0, le=5)] = 0
+    min: Amount = 0
+    weight_kg: Amount = 0
+    days: Annotated[int, Field(ge=0, le=365)] = 0
+    duty_limit: Amount = 0
+    duty_currency: Currency = "EUR"
+    duty_rate: Annotated[float, Field(ge=0, le=5)] = 0
+    enabled: bool = True
+
+
+class CompareIn(BaseModel):
+    query: str = Field(min_length=2, max_length=100)
+    sources: Keys
+    stop: list[str] = []
+    weight: Amount | None = None
+    accessories: bool = False
+    city: str = Field(default="", max_length=100)
+
+
+def merged(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """Рекурсивное слияние: ключи, которых нет в форме настроек, не теряются."""
+    out = dict(base)
+    for key, val in patch.items():
+        old = out.get(key)
+        out[key] = merged(old, val) if isinstance(old, dict) and isinstance(val, dict) else val
+    return out
+
+
+def store_categories(conn: Any, rows: list[dict[str, Any]]) -> int:
+    """Сохранить список разделов OLX.
+
+    Если OLX отдал пустой или вдвое урезанный список (блок, проверка «вы не робот»,
+    ошибки на половине страниц), прежний список лучше: его не стираем.
+    """
+    old = conn.execute("SELECT COUNT(*) c FROM categories").fetchone()["c"]
+    if not rows or len(rows) < old / 2:
+        raise ValueError(f"OLX отдал разделов: {len(rows)} из {old}, оставил прежний список" if old
+                         else "OLX не отдал список разделов, попробуй позже")
+    with conn:
+        conn.execute("DELETE FROM categories")
+        conn.executemany("INSERT OR REPLACE INTO categories (id, name, slug, parent) VALUES (?,?,?,?)",
+                         [(r["id"], r["name"], r["slug"], r["parent"]) for r in rows])
+        conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('categories_at', ?)",
+                     (str(int(time.time())),))
+    return len(rows)
+
+
+def csv_safe(value: Any) -> Any:
+    """Чужой текст не должен исполняться как формула в Excel."""
+    return "'" + value if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r") else value
+
+
+class ScanIn(BaseModel):
+    category_id: int | None = None
+    slug: str | None = None
+    query: str = ""
+    city_id: int = DEFAULT_CITY
+    pages: int = 3
+    with_avito: bool = True
+
+
+class StatusIn(BaseModel):
+    status: str
+    price_rub: Annotated[float, Field(gt=0, allow_inf_nan=False)] | None = None
+
+
+class AutostartIn(BaseModel):
+    on: bool
+
+
+class TokenIn(BaseModel):
+    token: str = Field(pattern=r"^\d+:[A-Za-z0-9_-]{20,}$", max_length=100)
+
+
+class WatchIn(BaseModel):
+    query: str = Field(min_length=2, max_length=100)
+    sources: Keys
+    stop: str = Field(default="", max_length=300)
+    city: str = Field(default="", max_length=100)
+    price_min: Amount | None = None
+    price_max: Amount | None = None
+    price_cur: str = Field(default="RUB", pattern=r"^[A-Z]{3}$")
+    condition: Literal["", "new", "used"] = ""
+    private_only: bool = False
+
+
+class SettingsIn(BaseModel):
+    econ: dict[str, Any] | None = None
+    proxies: list[str] | None = None
+    match: dict[str, Any] | None = None
+    routes: list[RouteIn] | None = None
+    sources: Keys | None = None
+    home: Home | None = None
+    lang: Literal["ru", "en"] | None = None
+
+
+class Job:
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        self.state = "running"
+        self.step = 0
+        self.total = 0
+        self.log: list[str] = []
+        self.result: dict[str, Any] = {}
+        self.error = ""
+
+    def add(self, text: str) -> None:
+        self.log.append(text)
+        del self.log[:-200]
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "state": self.state, "step": self.step,
+                "total": self.total, "log": self.log[-40:], "result": self.result,
+                "error": self.error}
+
+
+class App:
+    def __init__(self, cfg_path: str) -> None:
+        self.cfg_path = Path(cfg_path)
+        self.cfg: Config = load(self.cfg_path)
+        self.db = Db(self.cfg.db)
+        self.fetcher = Fetcher(self.cfg)
+        self.relay = Relay(self.cfg)
+        self.fx = Fx(self.db, self.fetcher, self.cfg.fx)
+        self.jobs: dict[str, Job] = {}
+        self.lock = threading.Lock()
+        self.save_lock = threading.Lock()  # config.yaml пишет только один поток за раз
+        self.avito_ok: bool | None = None
+        self.avito_note = ""
+        self.link: dict[str, str] = {}  # ход подключения бота со страницы
+        self.stop: Callable[[], None] | None = None  # задаёт serve()
+
+    # --- конфиг -------------------------------------------------------
+    def reload(self) -> None:
+        self.cfg = load(self.cfg_path)
+        self.fetcher = Fetcher(self.cfg)
+        self.relay = Relay(self.cfg)
+        self.fx = Fx(self.db, self.fetcher, self.cfg.fx)
+
+    def save_yaml(self, data: dict[str, Any]) -> None:
+        """Записать настройки. Два сохранения подряд со страницы не должны испортить файл:
+        под замком читаем и пишем по очереди, а пишем во временный файл и подменяем целиком."""
+        import yaml
+
+        with self.save_lock:
+            raw = yaml.safe_load(self.cfg_path.read_text(encoding="utf-8")) or {}
+            for key, val in data.items():
+                raw[key] = val
+            tmp = self.cfg_path.with_name(f".{self.cfg_path.name}.{os.getpid()}.tmp")
+            # в файле бывают пароли прокси: права остаются прежними, а временный файл виден только владельцу
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                f.write(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False))
+            shutil.copymode(self.cfg_path, tmp)
+            for attempt in range(5):  # Windows не даёт подменить файл, пока его читает бот: ждём миг
+                try:
+                    os.replace(tmp, self.cfg_path)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        tmp.unlink(missing_ok=True)
+                        raise
+                    time.sleep(0.1)
+            self.reload()
+
+    # --- разделы ------------------------------------------------------
+    def ensure_categories(self, force: bool = False) -> int:
+        n = self.db.conn.execute("SELECT COUNT(*) c FROM categories").fetchone()["c"]
+        if n and not force:
+            return n
+        rows = catalog.crawl(self.fetcher, pause=0.2)
+        try:
+            return store_categories(self.db.conn, rows)
+        except ValueError:  # сбор по разделу работает и без списка разделов
+            return n
+
+    def category_tree(self) -> list[dict[str, Any]]:
+        rows = self.db.conn.execute("SELECT * FROM categories ORDER BY parent IS NOT NULL, name")
+        tree: list[dict[str, Any]] = []
+        by_parent: dict[str, list] = {}
+        for r in rows:
+            node = {"id": r["id"], "name": r["name"], "slug": r["slug"], "children": []}
+            if r["parent"]:
+                by_parent.setdefault(r["parent"], []).append(node)
+            else:
+                tree.append(node)
+        for node in tree:
+            node["children"] = by_parent.get(node["slug"], [])
+        return [n for n in tree if n["children"] or n["name"]]
+
+    # --- сканирование --------------------------------------------------
+    def scan(self, category_id: int | None, slug: str | None, query: str,
+             city_id: int, pages: int, job: Job, with_avito: bool = True) -> dict[str, Any]:
+        if category_id:
+            self.ensure_categories()
+            row = self.db.conn.execute(
+                "SELECT * FROM categories WHERE id=?", (category_id,)).fetchone()
+            slug = row["slug"] if row else slug
+        cat_name = row["name"] if category_id and row else ""
+        avito_q = {"query": cat_name} if cat_name and not query else {}
+        search = Search(
+            name=f"ui:{category_id or slug or query}",
+            query=query or "",
+            direction="both",
+            must_keywords=[w.lower() for w in query.split()] if query else [],
+            olx=SourceQuery(city_id=city_id, category_id=category_id),
+            avito=SourceQuery(location_id=self.cfg.avito.get("location_id", avito.RUSSIA_ID),
+                              category_id=self.cfg.avito.get("category_id"), extra=avito_q),
+            limit=max(20, min(pages, 10) * 40),
+        )
+        stored = 0
+        job.total = search.limit
+        job.add(f"OLX · {row['name'] if category_id and row else query or slug} · "
+                f"город {city_id} · до {search.limit} объявл.")
+        try:
+            for item in olx.fetch(self.fetcher, search):
+                price_rub = self.fx.to_rub(item.price, item.currency)
+                if self.db.upsert_listing(item.to_row(), norm_text(item.title), price_rub):
+                    stored += 1
+                job.step += 1
+                if job.step % 10 == 0:
+                    job.add(f"собрано {job.step}")
+        except Exception as exc:
+            job.add(f"OLX: ошибка — {exc}")
+        job.add(f"OLX готово: новых {stored}")
+        avito_stats = self.pull_avito(search, job) if with_avito else {}
+        return {"stored": stored, "avito": avito_stats}
+
+    def pull_avito(self, search: Search, job: Job) -> dict[str, Any]:
+        before = self.db.conn.execute("SELECT COUNT(*) c FROM listings WHERE source='avito'").fetchone()["c"]
+        got = 0
+        queries = engine.avito_queries(self.db) or [search.avito.as_params().get("query")]
+        job.add(f"Avito: целевых запросов {len([q for q in queries if q])}")
+        errors: list[str] = []
+        ok_any = False
+        for q in queries or [None]:
+            try:
+                for item in avito.fetch(self.fetcher, engine.with_query(search, q),
+                                        relay=self.relay, channel=self.cfg.avito_channel):
+                    price_rub = self.fx.to_rub(item.price, item.currency)
+                    if self.db.upsert_listing(item.to_row(), norm_text(item.title), price_rub):
+                        got += 1
+                ok_any = True
+            except Exception as exc:
+                errors.append(f"{q or search.query or '—'}: {str(exc)[:90]}")
+                job.add(f"Avito «{q}»: {str(exc)[:90]}")
+        if ok_any:
+            self.avito_ok = True
+            self.avito_note = (f"канал {self.cfg.avito_channel} · relay ok={self.relay.stats['ok']} "
+                               f"fail={self.relay.stats['fail']}")
+        else:
+            self.avito_ok = False
+            self.avito_note = "; ".join(errors)[:200] or "нет ответа"
+            job.add(f"Avito: {self.avito_note} — цена РФ по рыночной надбавке")
+        after = self.db.conn.execute("SELECT COUNT(*) c FROM listings WHERE source='avito'").fetchone()["c"]
+        return {"got": got, "total": after, "grew": after > before}
+
+    # --- действия ------------------------------------------------------
+    def run_async(self, kind: str, fn) -> str:
+        job = Job(kind)
+        jid = uuid.uuid4().hex
+        with self.lock:
+            finished = [k for k, j in self.jobs.items() if j.state != "running"]
+            for key in finished[:-MAX_JOBS]:
+                del self.jobs[key]
+            self.jobs[jid] = job
+
+        def runner() -> None:
+            try:
+                job.result = fn(job) or {}
+                job.state = "done"
+            except Exception as exc:
+                job.error = str(exc)
+                job.state = "error"
+
+        threading.Thread(target=runner, daemon=True).start()
+        return jid
+
+
+def create_app(cfg_path: str) -> FastAPI:
+    app = App(cfg_path)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        with contextlib.suppress(Exception):
+            app.fx.rates()
+        yield
+        app.db.close()
+
+    api = FastAPI(title="lotvizor", lifespan=lifespan)
+
+    @api.middleware("http")
+    async def only_own_page(request: Request, call_next):
+        """Чужой сайт в том же браузере не должен дёргать кнопки программы.
+
+        Простую форму или fetch без заголовков браузер шлёт кросс-доменом без
+        спроса. Страница программы всегда шлёт JSON, а JSON с чужого сайта
+        браузер пропустит только после CORS-проверки, которой у нас нет.
+        """
+        if request.method == "POST" and not request.headers.get("x-lotvizor"):
+            kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+            if kind != "application/json":
+                return JSONResponse({"detail": "только со страницы программы"}, status_code=403)
+        return await call_next(request)
+
+    def db() -> Db:
+        return app.db
+
+    # ---------- статика ----------
+    @api.get("/")
+    def index() -> FileResponse:
+        return FileResponse(WEB / "index.html")
+
+    api.mount("/static", StaticFiles(directory=str(WEB)), name="static")
+
+    # ---------- состояние ----------
+    @api.get("/api/state")
+    def state() -> dict[str, Any]:
+        rates = app.fx.rates()
+        meta = {r["key"]: r["value"] for r in db().conn.execute("SELECT * FROM meta")}
+        codes = {s.currency for s in REGISTRY.values()} | {"USD", "TRY"}
+        return {
+            "home": app.cfg.home,
+            "lang": app.cfg.lang,
+            "rub_per": {c: app.fx.to_rub(1, c) for c in sorted(codes)},
+            "bot": {"ready": bool(app.cfg.tg()),
+                    "running": time.time() - float(meta.get("bot_alive") or 0) < 120},
+            "db": str(app.cfg.db),
+            "version": __version__,
+            "fx": {"rub_uzs": rates["uzs_per_rub"], "usd_uzs": rates["uzs_per_usd"],
+                   "eur_uzs": rates["uzs_per_eur"]},
+            "counts": db().counts(),
+            "avito": {"ok": app.avito_ok, "note": app.avito_note,
+                      "channel": app.cfg.avito_channel,
+                      "relay": {"enabled": app.relay.enabled,
+                                "available": app.relay.available(),
+                                **app.relay.stats}},
+            "proxies": app.cfg.proxies,
+            "econ": app.cfg.econ,
+            "telegram": bool(app.cfg.tg()),
+            "categories_ready": bool(meta.get("categories_at")),
+            "categories_at": int(meta["categories_at"]) if meta.get("categories_at") else 0,
+            "dirs": [str(p) for p in sorted(Path(".").glob("*"))][:0],
+        }
+
+    @api.post("/api/fx")
+    def refresh_fx() -> dict[str, Any]:
+        rates = app.fx.rates(force=True)
+        return {"rub_uzs": rates["uzs_per_rub"]}
+
+    # ---------- разделы ----------
+    @api.get("/api/categories")
+    def categories() -> list[dict[str, Any]]:
+        if not app.db.conn.execute("SELECT COUNT(*) c FROM categories").fetchone()["c"]:
+            return []
+        return app.category_tree()
+
+    @api.post("/api/categories/refresh")
+    def refresh_categories() -> dict[str, Any]:
+        def fn(job: Job) -> dict[str, Any]:
+            rows = catalog.crawl(app.fetcher, pause=0.2,
+                                 on_step=lambda name: job.add(name))
+            return {"categories": store_categories(db().conn, rows)}
+        return {"job": app.run_async("categories", fn)}
+
+    # ---------- площадки и сравнение ----------
+    @api.get("/api/sources")
+    def source_list() -> list[dict[str, Any]]:
+        counts = {r["source"]: r["c"] for r in db().conn.execute(
+            "SELECT source, COUNT(*) c FROM listings GROUP BY source")}
+        return [{"key": s.key, "title": s.title, "country": s.country, "currency": s.currency,
+                 "count": counts.get(s.key, 0), "enabled": s.key in app.cfg.sources}
+                for s in REGISTRY.values()]
+
+    @api.get("/api/cities")
+    def city_list(sources: str = "") -> list[str]:
+        """Подсказки для поля «Город»: как города называются на выбранных площадках."""
+        keys = [k for k in sources.split(",") if k in REGISTRY and REGISTRY[k].city]
+        names = [c.title() for k in keys for c in CITIES.get(k, {}) if c != "спб"]
+        marks = ",".join("?" * len(keys))
+        rows = db().conn.execute(f"SELECT city FROM listings WHERE source IN ({marks}) AND city != '' "
+                                 "GROUP BY city ORDER BY COUNT(*) DESC LIMIT 200", keys)
+        out: dict[str, str] = {}  # «Ташкент» и «ташкент» с разных площадок это один город
+        for name in [*names, *(r["city"] for r in rows)]:
+            out.setdefault(" ".join(name.split()).casefold().replace("ё", "е"), name)
+        return list(out.values())
+
+    @api.post("/api/compare")
+    def compare_prices(payload: CompareIn) -> dict[str, Any]:
+        if not norm_text(payload.query):
+            raise HTTPException(422, "нужны слова для поиска")
+
+        # «iphone 13 до 5 млн сум»: цену в названиях не пишут, ищем без неё, а её отдаём странице
+        home = of_country(app.cfg.home) if app.cfg.home else []
+        default = (REGISTRY[payload.sources[0]].currency if len(payload.sources) == 1
+                   else REGISTRY[home[0]].currency if home else "RUB")
+        own_city = payload.city.strip()  # заполненное поле важнее города из запроса
+        query, price, condition, city = split_filters(payload.query, default, city=not own_city)
+        city = own_city or city
+
+        def fn(job: Job) -> dict[str, Any]:
+            out = compare.run(app.cfg, db(), app.fx, app.fetcher, app.relay, query,
+                              payload.sources, payload.stop, payload.weight, payload.accessories, job.add,
+                              city)
+            if price:
+                out["price"] = {"min": price[0], "max": price[1], "cur": price[2]}
+            if condition:
+                out["condition"] = condition
+            return out
+        return {"job": app.run_async("compare", fn)}
+
+    # ---------- скан ----------
+    @api.post("/api/scan")
+    def scan(payload: ScanIn) -> dict[str, Any]:
+        def fn(job: Job) -> dict[str, Any]:
+            return app.scan(payload.category_id, payload.slug, payload.query,
+                            payload.city_id, payload.pages, job, payload.with_avito)
+        return {"job": app.run_async("scan", fn)}
+
+    @api.get("/api/job/{jid}")
+    def job(jid: str) -> dict[str, Any]:
+        j = app.jobs.get(jid)
+        if not j:
+            raise HTTPException(404, "нет такого задания")
+        return j.as_dict()
+
+    # ---------- выдача ----------
+    @api.get("/api/analysis")
+    def analysis_view(direction: Direction = "olx2avito", category: int | None = None,
+                      q: str = "", min_margin: float = 0.3, min_profit: int = 4000,
+                      limit: int = 60) -> dict[str, Any]:
+        cat = str(category) if category else None
+        data = analysis.build_analysis(app.cfg, db(), app.fx, direction, cat,
+                                       q or None, min_margin, min_profit, limit)
+        statuses = {r["uid"]: r["status"] for r in db().conn.execute("SELECT uid, status FROM deals")}
+        for it in data["items"]:
+            it["buy"]["status"] = statuses.get(it["buy"]["uid"])
+        return data
+
+    @api.get("/api/cheap")
+    def cheap(category: int | None = None, q: str = "", limit: int = 40) -> dict[str, Any]:
+        return analysis.cheap_local(db(), app.fx, str(category) if category else None,
+                                    q or None, limit, app.cfg.match.get("max_age_days"))
+
+    @api.get("/api/listings")
+    def listings(q: str = "", category: int | None = None, sort: str = "price_asc",
+                 limit: int = 40, source: str = "") -> list[dict[str, Any]]:
+        order = {"price_asc": "price_rub ASC", "price_desc": "price_rub DESC",
+                 "fresh": "last_seen DESC"}.get(sort, "price_rub ASC")
+        sql = "SELECT * FROM listings WHERE price_rub IS NOT NULL"
+        args: list[Any] = []
+        if q:  # LIKE в SQLite не знает регистра кириллицы: ищем ещё по нормализованному названию
+            sql += " AND (norm LIKE ? OR title LIKE ?)"
+            args += [f"%{norm_text(q)}%", f"%{q}%"]
+        if source:
+            sql += " AND source=?"
+            args.append(source)
+        if category:
+            sql += " AND category=?"
+            args.append(str(category))
+        sql += f" ORDER BY {order} LIMIT ?"
+        args.append(max(1, min(limit, 200)))
+        return [analysis.listing_dict(r) for r in db().conn.execute(sql, args)]
+
+    @api.get("/api/listing/{uid:path}")
+    def listing(uid: str) -> dict[str, Any]:
+        row = db().get_listing(uid)
+        if not row:
+            raise HTTPException(404, "не найдено")
+        data = analysis.listing_dict(row)
+        window = tuple(app.cfg.match.get("price_window") or (0.4, 3.5))
+        others = [r["source"] for r in db().conn.execute(
+            "SELECT DISTINCT source FROM listings WHERE source<>?", (row["source"],))]
+        cands = [c for src in others for c in db().candidates(src, row["price_rub"], window, since=1)
+                 if not compare.junk(c["title"] or "")]  # «Куплю» и чехлы в «Похожие» не нужны
+        data["history"] = db().price_history(uid)
+        scored = [(match.score(row["title"], c["title"]), c) for c in cands]
+        scored.sort(key=lambda x: x[0], reverse=True)
+        data["comparables"] = [{**analysis.listing_dict(c), "score": s} for s, c in scored if s >= 0.5][:8]
+        return data
+
+    @api.post("/api/listing/{uid:path}/seen")
+    def seen(uid: str) -> dict[str, Any]:
+        db().conn.execute("UPDATE listings SET last_seen=? WHERE uid=?", (int(time.time()), uid))
+        db().conn.commit()
+        return {"ok": True}
+
+    @api.post("/api/listing/{uid:path}/status")
+    def set_status(uid: str, payload: StatusIn) -> dict[str, Any]:
+        if payload.status not in DEAL_STATUSES:
+            raise HTTPException(422, "неизвестный статус")
+        if not db().get_listing(uid):
+            raise HTTPException(404, "не найдено")
+        db().set_deal(uid, payload.status,
+                      buy_rub=payload.price_rub if payload.status == "bought" else None,
+                      sell_rub=payload.price_rub if payload.status == "sold" else None)
+        return {"ok": True, "status": payload.status}
+
+    @api.get("/api/deals")
+    def deals() -> list[dict[str, Any]]:
+        out = []
+        for r in db().deals():
+            row = {**dict(r), "images": analysis._images(r)[:1]}
+            prices = [h["price"] for h in db().price_history(r["uid"]) if h["price"]]
+            row["first_price"] = prices[0] if len(prices) > 1 else None  # было при первом показе: видно, подешевело ли
+            out.append(row)
+        return out
+
+    # ---------- слежение через бота ----------
+    def bot_chat() -> str:
+        tg = app.cfg.tg()
+        if not tg:
+            raise HTTPException(409, "Telegram-бот не подключён")
+        return tg[1]
+
+    @api.get("/api/watch")
+    def watches() -> list[dict[str, Any]]:
+        if not app.cfg.tg():
+            return []
+        rows = db().conn.execute("SELECT * FROM subs WHERE chat_id=? ORDER BY id DESC", (bot_chat(),))
+        return [{"id": r["id"], "query": r["query"], "city": r["city"], "stop": r["stop"], "active": bool(r["active"]),
+                 "sources": sub_sources(r), "price_min": r["price_min"], "price_max": r["price_max"],
+                 "price_cur": r["price_cur"], "condition": r["condition"], "private_only": bool(r["private_only"])}
+                for r in rows]
+
+    @api.post("/api/watch")
+    def watch(payload: WatchIn) -> dict[str, Any]:
+        chat = bot_chat()
+        if not norm_text(payload.query):
+            raise HTTPException(422, "нужны слова для поиска")
+        keys = ",".join(payload.sources)
+        old = db().conn.execute("SELECT id FROM subs WHERE chat_id=? AND query=? AND source=? AND stop=? AND city=?",
+                                (chat, payload.query, keys, payload.stop, payload.city.strip())).fetchone()
+        lo, hi = payload.price_min or None, payload.price_max or None
+        if lo and hi and lo > hi:  # «от 500 до 100» значит «от 100 до 500», так же понимает бот
+            lo, hi = hi, lo
+        if (lo or hi) and not app.fx.to_rub(1, payload.price_cur):
+            raise HTTPException(422, f"не знаю валюту {payload.price_cur}")
+        terms = (lo, hi, payload.price_cur, payload.condition, int(payload.private_only))
+        if old:
+            db().execute("UPDATE subs SET active=1, started=?, primed='' WHERE id=? AND active=0",
+                         (int(time.time()), old["id"]))
+            db().execute("UPDATE subs SET price_min=?, price_max=?, price_cur=?, condition=?, private_only=? WHERE id=?",
+                         (*terms, old["id"]))  # фильтры со страницы новее прежних
+            return {"id": old["id"], "existed": True}
+        cur = db().execute("INSERT INTO subs (chat_id, query, source, stop, city, price_min, price_max, price_cur, condition,"
+                           " private_only, active, started) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)",
+                           (chat, payload.query, keys, payload.stop, payload.city.strip(), *terms, int(time.time())))
+        return {"id": cur.lastrowid, "existed": False}
+
+    @api.delete("/api/watch/{sub_id}")
+    def unwatch(sub_id: int) -> dict[str, Any]:
+        gone = db().execute("DELETE FROM subs WHERE id=? AND chat_id=?", (sub_id, bot_chat())).rowcount
+        if not gone:
+            raise HTTPException(404, "не найдено")
+        db().execute("DELETE FROM sub_seen WHERE sub_id=?", (sub_id,))
+        return {"ok": True}
+
+    @api.post("/api/bot/connect")
+    def connect_bot(payload: TokenIn) -> dict[str, str]:
+        if app.cfg.tg():
+            raise HTTPException(409, "бот уже подключён, сменить его: lotvizor setup")
+        if app.link.get("state") == "wait":
+            raise HTTPException(409, "уже жду нажатия «Старт», открой ссылку")
+        tg = Telegram(payload.token)
+        me = tg.call("getMe")
+        if not me.get("ok"):
+            raise HTTPException(400, "нет связи с Telegram, проверь интернет или VPN" if not me.get("error_code")
+                                else "Telegram не принял токен, скопируй его ещё раз целиком")
+        code = secrets.token_hex(8)
+        link = app.link = {"state": "wait", "url": f"https://t.me/{me['result']['username']}?start={code}"}
+        names = app.cfg.notify.get("telegram") or {}
+
+        def wait() -> None:
+            try:
+                chat = setup_mod.wait_chat(tg, code)
+                if not chat:
+                    app.link = {"state": "timeout"}
+                    return
+                setup_mod.save_env(setup_mod.env_path(app.cfg_path), {
+                    names.get("token_env") or "TG_TOKEN": payload.token, names.get("chat_id_env") or "TG_CHAT": chat})
+                app.link = {"state": "done"}
+                tg.call("sendMessage", {"chat_id": chat, "text": "Готово, бот подключён. Теперь на странице "
+                                        "можно нажимать «Следить», или напиши мне: /new iphone 13 128"})
+            except Exception as exc:
+                app.link = {"state": "error", "error": type(exc).__name__}
+                return
+            run_bot(app.cfg, Db(app.cfg.db), app.fetcher, app.fx)
+        threading.Thread(target=wait, daemon=True).start()
+        return link  # поток мог уже сменить app.link, а странице нужна ссылка
+
+    @api.get("/api/bot/connect")
+    def connect_state() -> dict[str, str]:
+        return app.link
+
+    @api.get("/api/autostart")
+    def autostart_state() -> dict[str, bool]:
+        return {"on": setup_mod.autostart_file().exists()}
+
+    @api.post("/api/autostart")
+    def set_autostart(payload: AutostartIn) -> dict[str, bool]:
+        try:
+            code = setup_mod.autostart(str(app.cfg_path), payload.on, now=False)
+        except OSError as exc:
+            raise HTTPException(500, f"система не разрешила: {exc.strerror}") from exc
+        if code:
+            raise HTTPException(500, "система не приняла автозапуск")
+        return {"on": payload.on}
+
+    @api.post("/api/shutdown")
+    def shutdown(x_lotvizor: Annotated[str | None, Header()] = None) -> dict[str, Any]:
+        if not x_lotvizor:  # свой заголовок чужой сайт прислать не может: CORS закрыт
+            raise HTTPException(403, "только со страницы программы")
+        if app.stop is None:
+            raise HTTPException(409, "эту копию останавливают там, где запустили")
+        app.stop()
+        return {"ok": True}
+
+    # ---------- настройки ----------
+    @api.get("/api/settings")
+    def settings() -> dict[str, Any]:
+        return {"econ": app.cfg.econ, "proxies": app.cfg.proxies,
+                "match": app.cfg.match, "http": app.cfg.http, "routes": app.cfg.routes,
+                "telegram": bool(app.cfg.tg())}
+
+    @api.post("/api/settings")
+    def set_settings(payload: SettingsIn) -> dict[str, Any]:
+        data: dict[str, Any] = {}
+        if payload.econ is not None:
+            data["econ"] = merged(app.cfg.econ, payload.econ)
+        if payload.match is not None:
+            data["match"] = merged(app.cfg.match, payload.match)
+        if payload.routes is not None:
+            data["routes"] = [r.model_dump(by_alias=True) for r in payload.routes]
+        if payload.sources is not None:
+            data["sources"] = payload.sources
+        if payload.home is not None:
+            data["home"] = payload.home
+            # выбранные руками площадки не трогаем, меняем только набор по умолчанию
+            if payload.sources is None and app.cfg.sources in (*DEFAULT_SOURCES, of_country(app.cfg.home)):
+                data["sources"] = of_country(payload.home)
+        if payload.lang is not None:
+            data["lang"] = payload.lang
+        if payload.proxies is not None:
+            http = dict(app.cfg.http)
+            http["proxies"] = [p for p in payload.proxies if p.strip()]
+            data["http"] = http
+        app.save_yaml(data)
+        return {"ok": True, "proxies": app.cfg.proxies}
+
+    @api.post("/api/probe/avito")
+    def probe_avito() -> dict[str, Any]:
+        try:
+            items = list(avito.fetch(app.fetcher, Search(name="probe", query="iPhone", limit=3),
+                                     relay=app.relay, channel=app.cfg.avito_channel))
+            app.avito_ok = True
+            app.avito_note = f"живой Avito: {len(items)} объявл. · канал {app.cfg.avito_channel}"
+            return {"ok": True, "items": [analysis.listing_dict(i.to_row()) for i in items][:3]}
+        except Exception as exc:
+            app.avito_ok = False
+            app.avito_note = str(exc)[:200]
+            return {"ok": False, "error": str(exc)[:300]}
+
+    # ---------- экспорт ----------
+    @api.get("/api/export.csv")
+    def export(direction: Direction = "olx2avito", category: int | None = None,
+               q: str = "", min_margin: float = 0.3, min_profit: int = 4000) -> Response:
+        data = analysis.build_analysis(app.cfg, db(), app.fx, direction,
+                                       str(category) if category else None, q or None,
+                                       min_margin, min_profit, 500)
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(["закупка", "цена_вход", "цена_выход", "маржа", "профит",
+                    "дешевле_рынка", "город", "ссылка_закупки", "ссылка_продажи", "цена_продажи"])
+        for it in data["items"]:
+            w.writerow([csv_safe(it["buy"]["title"]), it["buy"]["price_rub"],
+                        it["sell"].get("price_rub"), f"{it['margin'] * 100:.0f}%",
+                        it["profit_rub"], f"{it['below_local'] * 100:.0f}%",
+                        csv_safe(it["buy"].get("city")), it["buy"].get("url"),
+                        it["sell"].get("url"),
+                        "демо" if it["synthetic"] else "живая"])
+        return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="lotvizor.csv"'})
+
+    api.lotvizor = app  # type: ignore[attr-defined]  # для тестов: подмена fx/источников
+
+    # ---------- служебное ----------
+    @api.get("/api/regions")
+    def regions() -> list[dict[str, Any]]:
+        return getattr(analysis, "REGIONS", [])
+
+    return api
+
+
+def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
+          open_browser: bool = True) -> None:
+    import uvicorn
+
+    if open_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(f"http://{host}:{port}/")).start()
+    api = create_app(cfg_path)
+    if host in ("127.0.0.1", "localhost"):  # чужой домен, направленный на 127.0.0.1, не пройдёт
+        api.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    server = uvicorn.Server(uvicorn.Config(api, host=host, port=port, log_level="warning",
+                                           timeout_graceful_shutdown=3))
+
+    def stop() -> None:
+        server.should_exit = True
+    api.lotvizor.stop = stop  # type: ignore[attr-defined]
+    server.run()
+    if not server.started:
+        raise SystemExit(1)

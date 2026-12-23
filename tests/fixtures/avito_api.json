@@ -1,0 +1,54 @@
+{
+  "status": "ok",
+  "result": {
+    "count": 3,
+    "items": [
+      {
+        "type": "item",
+        "categoryId": 84,
+        "value": {
+          "id": 200001,
+          "title": "iPhone 13 128Gb",
+          "price": "55 000 ₽",
+          "priceDetailed": {"value": 55000},
+          "location": {"name": "Москва"},
+          "url": "/moskva/telefony/iphone_13_128gb_200001",
+          "images": [{"640x480": "https://img.avito.st/1.jpg"}],
+          "description": "Отличное состояние",
+          "time": 1766300000,
+          "condition": "Б/у",
+          "seller": {"name": "Иван"},
+          "isBusiness": false
+        }
+      },
+      {
+        "type": "item",
+        "categoryId": 84,
+        "value": {
+          "id": 200002,
+          "title": "Dyson Airwrap стайлер",
+          "price": "32 000 ₽",
+          "priceDetailed": {"value": 32000},
+          "location": {"name": "Санкт-Петербург"},
+          "url": "/sankt-peterburg/krasota/dyson_airwrap_200002",
+          "images": [],
+          "time": 1766200000
+        }
+      },
+      {
+        "type": "item",
+        "categoryId": 84,
+        "value": {
+          "id": 200003,
+          "title": "Samsung Galaxy S23 256Gb",
+          "price": "38 500 ₽",
+          "priceDetailed": {"value": 38500},
+          "location": {"name": "Казань"},
+          "url": "/kazan/telefony/samsung_s23_200003",
+          "images": [],
+          "time": 1766100000
+        }
+      }
+    ]
+  }
+}

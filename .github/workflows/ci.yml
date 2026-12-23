@@ -1,0 +1,68 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:  # полный прогон вручную: Actions → ci → Run workflow
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python-version: ["3.11", "3.12", "3.13"]
+        # минута macOS в приватном репозитории стоит как десять минут Linux: для PR хватает
+        # Linux и Windows, macOS проверяется после слияния в main и при ручном запуске
+        include: ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"os":"windows-latest","python-version":"3.12"}]'
+          || '[{"os":"windows-latest","python-version":"3.12"},{"os":"macos-latest","python-version":"3.12"}]') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: зависимости
+        run: |
+          python -m pip install -U pip
+          pip install -e ".[dev]"
+      - name: линт
+        run: |
+          ruff check .
+          pyflakes src tests packaging
+          mypy src/lotvizor
+      - name: тесты
+        run: pytest --cov --cov-report=xml
+      - name: установщик и запуск
+        run: |
+          python install.py --no-setup
+          lotvizor config.example.yaml demo
+      - name: служба на Linux-сервере
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: |
+          ./server.sh --no-setup
+          systemctl is-active lotvizor
+          ./server.sh --no-setup
+          sudo journalctl -u lotvizor -n 20 --no-pager
+          sudo systemctl disable --now lotvizor
+      - name: страница в jsdom
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: |
+          cd tests/ui && npm ci --silent && cd ../..
+          python -m tests.ui.serve 8811 &
+          sleep 3
+          node tests/ui/smoke.mjs 8811
+      - name: артефакт покрытия
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          retention-days: 3
+          path: coverage.xml

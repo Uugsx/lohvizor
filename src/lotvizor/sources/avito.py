@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Iterator
+from typing import Any
+
+from bs4 import BeautifulSoup
+
+from ..config import Search
+from ..http_client import Fetcher
+from ..models import Listing
+from ..relay import Relay, RelayError
+
+# Публичный ключ мобильного клиента Avito. Меняется с версиями app —
+# если API отвечает {"status":"badRequest"}, обнови ключ из свежего APK.
+APP_KEY = "af0deccbgcgidddjgnvljitntccdduijhdinfgjgfjir"
+MOBILE_API = "https://m.avito.ru/api/10/items"
+WEB_JSON = "https://www.avito.ru/web/1/main/items"
+WEB_SEARCH = "https://www.avito.ru/{slug}"
+RUSSIA_ID = 621540
+SORT_DATE = 104  # параметр `s`: сначала свежие
+CITIES = {"москва": 637640, "санкт-петербург": 653240, "спб": 653240}
+HEADERS = {
+    "Accept": "application/json, text/html;q=0.9",
+    "User-Agent": ("Avito/128.0 (iPhone; iOS 17.0) Safari/605.1.15"),
+}
+PRICE_RE = re.compile(r"([\d\s\u00a0]+)")
+
+
+def _num(v: Any) -> float | None:
+    if isinstance(v, (int, float)):
+        return float(v) or None
+    if isinstance(v, str):
+        m = PRICE_RE.search(v.replace("\u00a0", " "))
+        if m:
+            n = float(re.sub(r"\s", "", m.group(1)))
+            return n or None
+    return None
+
+
+def _stable_id(href: str) -> str:
+    """ID по ссылке: встроенный hash() меняется между запусками и плодит дубли."""
+    return str(int(hashlib.sha256(href.encode()).hexdigest()[:12], 16) % 10**12)
+
+
+def _biggest(img: dict[str, Any]) -> str:
+    """Самый крупный размер фото: Avito кладёт размеры от мелкого («208x156») к крупному."""
+    def area(key: str) -> int:
+        m = re.fullmatch(r"(\d+)x(\d+)", str(key))
+        return int(m[1]) * int(m[2]) if m else 0
+    sized = [(area(k), v) for k, v in img.items() if isinstance(v, str) and v]
+    return max(sized, key=lambda kv: kv[0])[1] if sized else ""
+
+
+def _item_from_api(value: dict[str, Any]) -> Listing | None:
+    title = (value.get("title") or "").strip()
+    url = value.get("url") or value.get("urlPath") or ""
+    if not title:
+        return None
+    if url.startswith("/"):
+        url = "https://www.avito.ru" + url
+    iid = value.get("id")
+    if iid in (None, ""):  # без id все такие объявления склеились бы в одно «avito:None»
+        m = re.search(r"_(\d+)(?:\?|$)", url)
+        if not m and not url:
+            return None
+        iid = m.group(1) if m else _stable_id(url)
+    loc = value.get("location") or {}
+    city = loc.get("name") if isinstance(loc, dict) else str(loc or "")
+    price_obj = value.get("priceDetailed") or {}
+    price = _num(price_obj.get("value") if isinstance(price_obj, dict) else None) or _num(value.get("price"))
+    images = []
+    for img in value.get("images") or []:
+        if isinstance(img, dict):
+            images.append(_biggest(img))
+        elif isinstance(img, str):
+            images.append(img)
+    return Listing(
+        source="avito", ext_id=str(iid), title=title, url=url, price=price, currency="RUB",
+        city=str(city or ""), region="", category=str(value.get("categoryId") or ""),
+        condition=(value.get("condition") or "") if isinstance(value.get("condition"), str) else "",
+        seller=str((value.get("seller") or {}).get("name") or "") if isinstance(value.get("seller"), dict) else "",
+        is_business=bool(value.get("isBusiness") or value.get("shopId")),
+        description=(value.get("description") or "")[:2000],
+        images=[i for i in images if i][:5],
+        published_at=str(value.get("time") or value.get("sortTimeStamp") or ""),
+        raw={"sortTimeStamp": value.get("sortTimeStamp"),
+             "reserved": bool(value.get("isReserved"))},
+    )
+
+
+def parse_api(payload: dict[str, Any]) -> list[Listing]:
+    res = payload.get("result") if isinstance(payload, dict) else None
+    items = (res or {}).get("items") if isinstance(res, dict) else payload.get("items")
+    if not items and isinstance(payload, dict):
+        items = (payload.get("catalog") or {}).get("items")
+    out: list[Listing] = []
+    for it in items or []:
+        value = it.get("value") if isinstance(it, dict) and "value" in it else it
+        if not isinstance(value, dict):
+            continue
+        lst = _item_from_api(value)
+        if lst:
+            out.append(lst)
+    return out
+
+
+def parse_html(html: str) -> list[Listing]:
+    soup = BeautifulSoup(html, "lxml")
+    out: list[Listing] = []
+    for card in soup.select('div[data-marker="item"]'):
+        a = card.select_one('a[data-marker="item-title"], a[itemprop="url"]')
+        title = (a.get("title") or a.get_text(" ", strip=True)) if a else ""
+        href = a.get("href") if a else ""
+        if not title or not href:
+            continue
+        if href.startswith("/"):
+            href = "https://www.avito.ru" + href
+        m = re.search(r"_(\d+)(?:\?|$)", href)
+        ext_id = card.get("data-item-id") or (m.group(1) if m else _stable_id(href))
+        price_el = card.select_one('[data-marker="item-price"], meta[itemprop="price"]')
+        price = None
+        if price_el is not None:
+            price = _num(price_el.get("content") or price_el.get("data-value") or price_el.get_text(" ", strip=True))
+        geo = card.select_one('[data-marker="item-address"]')
+        date_el = card.select_one('[data-marker="item-date"]')
+        img = card.select_one('img[itemprop="image"], img[data-marker="item-photo"]')
+        out.append(Listing(
+            source="avito", ext_id=str(ext_id), title=title.strip(), url=href,
+            price=price, currency="RUB",
+            city=(geo.get("title") or geo.get_text(" ", strip=True)) if geo else "",
+            condition="", seller="", is_business=False,
+            images=[img.get("src")] if img and img.get("src") else [],
+            published_at=date_el.get_text(" ", strip=True) if date_el else "",
+            raw={},
+        ))
+    return out
+
+
+def _api_params(search: Search) -> dict[str, Any]:
+    sq = search.avito.as_params()
+    params: dict[str, Any] = {"key": APP_KEY, "query": sq.get("query") or search.query, "page": 1,
+                              "limit": max(1, min(search.limit, 50))}
+    for src, dst in (("sort", "s"), ("location_id", "locationId"), ("category_id", "categoryId"),
+                     ("price_min", "priceMin"), ("price_max", "priceMax")):
+        if sq.get(src) is not None:
+            params[dst] = sq[src]
+    return params
+
+
+def _relay_params(search: Search) -> dict[str, Any]:
+    sq = search.avito.as_params()
+    params: dict[str, Any] = {
+        "query": sq.get("query") or search.query,
+        "locationId": sq.get("location_id", RUSSIA_ID),
+        "page": 1,
+        "display": "list",
+        "limit": max(1, min(search.limit, 50)),
+    }
+    for src, dst in (("sort", "s"), ("category_id", "categoryId"), ("price_min", "priceMin"),
+                     ("price_max", "priceMax")):
+        if sq.get(src) is not None:
+            params[dst] = sq[src]
+    return params
+
+
+def fetch_relay(relay: Relay, search: Search) -> list[Listing]:
+    """Основной канал: JSON каталога через translate.goog. Бросает RelayError."""
+    payload = relay.get_json(_relay_params(search))
+    items = parse_api(payload)
+    if not items:
+        raise RelayError("relay: пустой ответ каталога")
+    return items
+
+
+def fetch_direct(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
+    """Прямой канал: mobile API → веб-JSON → HTML. Нужен российский IP/прокси."""
+    sq = search.avito.as_params()
+    query = sq.get("query") or search.query
+    try:
+        payload = fetcher.get_json(MOBILE_API, params=_api_params(search), headers=HEADERS)
+        items = parse_api(payload)
+        if items:
+            yield from items
+            return
+    except Exception:
+        pass
+    try:
+        params = {"query": query, "limit": max(1, min(search.limit, 50)), "page": 1}
+        for src, dst in (("sort", "s"), ("location_id", "locationId"), ("category_id", "categoryId")):
+            if sq.get(src) is not None:
+                params[dst] = sq[src]
+        payload = fetcher.get_json(WEB_JSON, params=params, headers=HEADERS)
+        items = parse_api(payload)
+        if items:
+            yield from items
+            return
+    except Exception:
+        pass
+    html = fetcher.get(WEB_SEARCH.format(slug="rossiya"),
+                       params={"q": query, **({"s": sq["sort"]} if sq.get("sort") else {})}, headers=HEADERS).text
+    yield from parse_html(html)
+
+
+def fetch(fetcher: Fetcher, search: Search, relay: Relay | None = None,
+          channel: str = "auto") -> Iterator[Listing]:
+    """Порядок каналов задаёт `avito.channel`: auto | relay | direct."""
+    order = {"auto": ("relay", "direct"), "relay": ("relay",),
+             "direct": ("direct",)}.get(channel or "auto", ("relay", "direct"))
+    errors: list[str] = []
+    for ch in order:
+        if ch == "relay":
+            if relay is None or not relay.available():
+                errors.append("relay недоступен")
+                continue
+            try:
+                items = fetch_relay(relay, search)
+            except Exception as exc:
+                errors.append(str(exc))
+                continue
+            yield from items
+            return
+        try:
+            items = list(fetch_direct(fetcher, search))
+        except Exception as exc:
+            errors.append(f"direct: {exc}")
+            continue
+        if items:
+            yield from items
+            return
+        errors.append("direct: пусто")
+    raise RuntimeError("; ".join(errors) or "каналы недоступны")

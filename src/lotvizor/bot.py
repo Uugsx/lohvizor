@@ -1,0 +1,1089 @@
+"""Telegram-бот: подписки на свежие объявления, карточки с кнопками, статусы сделок.
+
+Два потока: основной читает команды (long polling), второй обходит площадки.
+Писать продавцу и бронировать бот не умеет намеренно: последний шаг за человеком.
+"""
+from __future__ import annotations
+
+import html
+import os
+import re
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from datetime import datetime
+from typing import Any
+
+import requests
+
+from . import compare
+from .cities import city_id, filters, fits, latin, split_words
+from .config import Config, load
+from .db import Db
+from .engine import best_deal
+from .fx import Fx
+from .http_client import Fetcher
+from .i18n import english_payload
+from .models import Listing
+from .normalize import condition_kind, norm_text, title_has
+from .relay import Relay
+from .sources import REGISTRY, of_country, simple_search, world
+from .sources import fetch as fetch_source
+
+API = "https://api.telegram.org/bot{token}/{method}"
+MAX_TEXT = 4000  # предел Telegram 4096, с запасом
+PAGE = 50            # сколько свежих объявлений смотрим за обход
+MAX_PER_TICK = 10    # не заваливаем чат: остальное придёт следующим обходом
+DROP = 0.97          # снижение цены от 3% считаем новостью
+COPY_LIMIT = 256     # предел Telegram для кнопки копирования
+SCAN_WORKERS = 4     # сколько площадок обходим одновременно
+SEND_GAP = 1.0       # сек между карточками в один чат: Telegram просит не чаще раза в секунду
+DEFAULT_TEXT_EN = "Hello! Is “{title}” still available? I would like to buy it."
+DEFAULT_TEXT = "Здравствуйте! Объявление «{title}» ещё актуально? Готов забрать."
+CURRENCIES = (("UZS", r"сум|sum|uzs|so['‘ʻ’]?m|сўм"), ("KZT", r"тенге|тг|kzt|₸"), ("UAH", r"грн|гривен|uah|₴"),
+              ("PLN", r"zł|злот|pln"), ("RON", r"лей|леев|lei|ron"), ("KGS", r"\bсом|kgs"),
+              ("AMD", r"драм|amd|֏"), ("TJS", r"сомони|tjs"), ("USD", r"\$|доллар|usd|(?<!\w)[уy]\.?\s?[еe]\.?(?!\w)"),
+              ("EUR", r"€|евро|eur"), ("RUB", r"₽|руб|rub"))
+SIGNS = {"RUB": "₽", "UZS": "сум", "EUR": "€", "USD": "$", "KZT": "₸", "UAH": "грн", "PLN": "zł",
+         "RON": "lei", "KGS": "сом", "AMD": "֏", "TJS": "сомони", "GBP": "£"}
+CONDITIONS = {"": "любое", "new": "новое", "used": "б/у"}
+DEAL_NAMES = {"work": "в работе", "bought": "куплено", "sold": "продано", "dropped": "отказ"}
+HELP = (
+    "Слежу за объявлениями по твоим фильтрам.\n\n"
+    "/new iphone 13 128: новая подписка\n"
+    "/new iphone 13 до 5 млн сум: сразу с ценой\n"
+    "/new iphone 13 б/у самарканд: с состоянием и городом\n"
+    "/compare iphone 13 128: сравнить цены по площадкам\n"
+    "/list: подписки и фильтры\n"
+    "/deals: сделки в работе\n"
+    "/text: шаблон сообщения продавцу\n"
+    "/status: когда площадки отвечали в последний раз"
+)
+COMMANDS = [("new", "новая подписка"), ("compare", "сравнить цены"),
+            ("list", "мои подписки"), ("deals", "сделки"),
+            ("text", "шаблон сообщения"), ("status", "состояние площадок")]
+PROMPTS = {
+    "query": "Что искать? Например: iphone 13 128",
+    "price": "Цена: «5000-12000», «до 12 млн сум», «от 5000». «0» снимает фильтр.",
+    "city": "Город или несколько через запятую: «Ташкент, Москва». «0» снимает фильтр.",
+    "stop": "Стоп-слова через запятую: «копия, ремонт, запчасти». «0» снимает фильтр.",
+}
+
+_NUM = re.compile(r"(\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*(млн|mln|million|тыс|ming|минг|[кk])?", re.I)
+_MULT = {"млн": 1e6, "mln": 1e6, "million": 1e6, "тыс": 1e3, "ming": 1e3, "минг": 1e3, "к": 1e3, "k": 1e3}  # ming: тыс. по-узбекски
+_PHONES = (
+    re.compile(r"(?<!\d)\+?998[\s\-()]*\d{2}[\s\-()]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}(?!\d)"),
+    re.compile(r"(?<!\d)(?:\+?7|8)[\s\-(]*[79]\d{2}[\s\-)]*\d{3}[\s\-]*\d{2}[\s\-]*\d{2}(?!\d)"),  # Россия, Казахстан
+    re.compile(r"(?<!\d)\+?996[\s\-()]*\d{3}[\s\-()]*\d{3}[\s\-]*\d{3}(?!\d)"),  # Кыргызстан
+    # на OLX.uz номер часто пишут без +998: «90 123 45 67». Только с разделителями, чтобы не принять цену за номер
+    re.compile(r"(?<![\d+])(?:9\d|33|88|77|50|20|55|71)[\s\-()]+\d{3}[\s\-]+\d{2}[\s\-]+\d{2}(?!\d)"),
+)
+
+
+# --- разбор текста ------------------------------------------------------
+def parse_price(text: str, default_cur: str = "RUB") -> tuple[float | None, float | None, str]:
+    """«5-12 млн сум» -> (5e6, 12e6, UZS). Одно число без «от» считается верхней границей."""
+    low = text.lower()
+    cur = default_cur
+    # «сомони» проверяется раньше «сом», поэтому берём самое длинное совпадение
+    named = [(len(m.group(0)), code) for code, rx in CURRENCIES if (m := re.search(rx, low))]
+    if named:
+        cur = max(named)[1]
+    else:
+        cur = next((c for c in sorted({s.currency for s in REGISTRY.values()}) if c.lower() in low), cur)
+        cur = "GBP" if "£" in low else "JPY" if "円" in low or "¥" in low else cur
+    found = []
+    for m in _NUM.finditer(low):
+        raw = re.sub(r"[\s\u00a0]", "", m.group(1)).replace(",", ".")
+        if not m.group(2) and re.fullmatch(r"\d+\.\d{3}", raw):  # «12.000» это 12 тысяч
+            raw = raw.replace(".", "")
+        found.append((float(raw), m.group(2)))
+    if not found:
+        raise ValueError("не вижу числа")
+    tail = found[-1][1]  # «5-12 млн»: множитель относится к обоим числам
+    nums = [n * _MULT.get(mult or tail or "", 1) for n, mult in found[:2]]
+    if len(nums) == 2:
+        return min(nums), max(nums), cur
+    if not nums[0]:
+        return None, None, cur
+    return (nums[0], None, cur) if re.search(r"\b(от|from|over|min)\b", low) else (None, nums[0], cur)
+
+
+def ago(seconds: float) -> str:
+    """«40 с», «12 мин», «3 ч», «2 дн»: так читать /status проще, чем 7380 секунд."""
+    sec = max(0, int(seconds))
+    for size, unit in ((86400, "дн"), (3600, "ч"), (60, "мин")):
+        if sec >= size:
+            return f"{sec // size} {unit}"
+    return f"{sec} с"
+
+
+def published_ts(value: str) -> float | None:
+    """ISO у OLX, миллисекунды у Avito."""
+    if not value:
+        return None
+    try:
+        num = float(value)
+    except ValueError:
+        try:
+            return datetime.fromisoformat(value).timestamp()
+        except ValueError:
+            return None
+    return num / 1000 if num > 1e11 else num
+
+
+def phones(text: str) -> list[str]:
+    """Телефоны, которые продавец сам написал в описании."""
+    out: list[str] = []
+    for rx in _PHONES:
+        for m in rx.finditer(text or ""):
+            digits = re.sub(r"\D", "", m.group(0))
+            if len(digits) == 11 and digits[0] == "8":
+                digits = "7" + digits[1:]
+            if len(digits) == 9:  # узбекский номер без кода страны
+                digits = "998" + digits
+            if "+" + digits not in out:
+                out.append("+" + digits)
+    return out[:3]
+
+
+_HANDLE = re.compile(r"(?<![\w@./])@([a-z][a-z0-9_]{4,31})(?![\w.@])", re.I)
+
+
+def handles(text: str) -> list[str]:
+    """Telegram продавца из описания: на OLX.uz часто пишут «tg: @user» вместо телефона."""
+    out: list[str] = []
+    for m in _HANDLE.finditer(text or ""):
+        if m[1].lower() not in (h.lower() for h in out):
+            out.append(m[1])
+    return out[:2]
+
+
+def sub_sources(sub: Any) -> list[str]:
+    """Площадки подписки: «both» из первой версии либо ключи через запятую."""
+    if sub["source"] == "both":
+        return ["olx", "avito"]
+    return [k for k in sub["source"].split(",") if k in REGISTRY]
+
+
+def titles(keys: list[str]) -> str:
+    return ", ".join(REGISTRY[k].title for k in keys)
+
+
+def price_to(value: float, src: str, dst: str, fx: Fx) -> float:
+    if src == dst:
+        return value
+    rub, unit = fx.to_rub(value, src), fx.to_rub(1, dst)
+    if not rub or not unit:
+        raise ValueError(f"нет курса {src} или {dst}")
+    return rub / unit
+
+
+def matches(sub: Any, item: Listing, fx: Fx) -> bool:
+    if not title_has(item.title, sub["query"]) or not compare.for_sale(item.title):
+        return False  # «Куплю iphone 13» и муляжи в слежение не шлём
+    if compare.accessory(item.title, sub["query"]):
+        return False  # «Чехол для iPhone 13» тому, кто ищет сам iPhone 13, не нужен
+    if compare.match.generation(sub["query"]) and compare.match.variant(item.title) != compare.match.variant(sub["query"]):
+        return False  # как в сравнении цен: следят за iPhone 13, а не за 13 Pro Max
+    norm = norm_text(item.title)
+    if any(w and w in norm for w in map(norm_text, split_words(sub["stop"]))):
+        return False
+    if sub["price_min"] or sub["price_max"]:
+        rub = fx.to_rub(item.price, item.currency)
+        if not rub:
+            return False
+        price = price_to(rub, "RUB", sub["price_cur"], fx)
+        if price < (sub["price_min"] or 0) or price > (sub["price_max"] or float("inf")):
+            return False
+    if not fits(sub["city"], item):
+        return False
+    # часть площадок не сообщает состояние и тип продавца: неизвестное не отбрасываем
+    kind = condition_kind(item.condition, item.title)
+    if sub["condition"] and kind and kind != sub["condition"]:
+        return False
+    return not (sub["private_only"] and item.is_business)
+
+
+def seller_key(item: Listing) -> str:
+    uid = (item.raw or {}).get("user_id")
+    return f"seller:{item.source}:{uid}" if uid else ""
+
+
+# --- оформление ---------------------------------------------------------
+def plain(text: str) -> str:
+    """OLX отдаёт описание с <br /> и сущностями."""
+    return html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+
+
+def money(value: float | None, cur: str = "RUB") -> str:
+    if not value:
+        return "цена не указана"
+    return f"{value:,.0f}".replace(",", " ") + f" {SIGNS.get(cur, cur)}"
+
+
+def cut(text: str, limit: int) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
+def button(text: str, data: str) -> dict[str, str]:
+    return {"text": text, "callback_data": data}
+
+
+def price_label(sub: Any) -> str:
+    lo, hi, cur = sub["price_min"], sub["price_max"], sub["price_cur"]
+    if lo and hi:
+        return f"{money(lo, cur)} – {money(hi, cur)}"
+    if lo:
+        return f"от {money(lo, cur)}"
+    return f"до {money(hi, cur)}" if hi else "любая"
+
+
+def sub_text(sub: Any) -> str:
+    state = "🟢 работает" if sub["active"] else "⏸ на паузе"
+    lines = [f"<b>{html.escape(sub['query'])}</b> · {state}",
+             f"площадки: {titles(sub_sources(sub)) or 'не выбраны'}",
+             f"цена: {price_label(sub)}",
+             f"город: {html.escape(sub['city'] or 'любой')}",
+             f"состояние: {CONDITIONS[sub['condition']]}",
+             f"продавец: {'только частники' if sub['private_only'] else 'любой'}",
+             f"стоп-слова: {html.escape(sub['stop'] or 'нет')}"]
+    blind = [k for k in sub_sources(sub) if not REGISTRY[k].details]
+    if blind and (sub["condition"] or sub["private_only"]):
+        lines.append(f"<i>{titles(blind)}: состояние и тип продавца известны не всегда, "
+                     "такие объявления тоже придут</i>")
+    everywhere = [k for k in sub_sources(sub) if sub["city"] and not filters(sub["city"], k)]
+    if everywhere:
+        lines.append(f"<i>город не фильтруется: {titles(everywhere)}</i>")
+    return "\n".join(lines)
+
+
+def sub_keyboard(sub: Any) -> dict[str, Any]:
+    def b(text: str, action: str) -> dict[str, str]:
+        return button(text, f"s:{sub['id']}:{action}")
+    return {"inline_keyboard": [
+        [b("⏸ Пауза", "off") if sub["active"] else b("▶️ Запустить", "on")],
+        [b("Запрос", "query"), b("Площадки", "source"), b("Цена", "price")],
+        [b("Город", "city"), b("Состояние", "condition")],
+        [b("Частники", "private"), b("Стоп-слова", "stop")],
+        [b("🗑 Удалить", "del")],
+    ]}
+
+
+def flag(country: str) -> str:
+    return "".join(chr(0x1F1E6 + ord(c) - 65) for c in country)
+
+
+def source_keyboard(sub: Any, country: str = "") -> dict[str, Any]:
+    """Без страны: выбранные площадки и список стран. Со страной: её площадки."""
+    def b(text: str, action: str) -> dict[str, str]:
+        return button(text, f"s:{sub['id']}:{action}")
+    chosen = sub_sources(sub)
+    shown = of_country(country) if country else chosen
+    keys = [b(("✅ " if k in chosen else "") + REGISTRY[k].title, f"src.{k}") for k in shown]
+    rows = [keys[i:i + 2] for i in range(0, len(keys), 2)]
+    if country:
+        rows.append([b("‹ Все страны", "source")])
+    else:
+        flags = [b(f"{flag(c)} {c}", f"cc.{c}") for c in sorted({s.country for s in REGISTRY.values()})]
+        rows += [flags[i:i + 5] for i in range(0, len(flags), 5)]
+    return {"inline_keyboard": [*rows, [b("Готово", "show")]]}
+
+
+def deal_keyboard(uid: str, status: str) -> dict[str, Any] | None:
+    if status == "work":
+        return {"inline_keyboard": [[button("🛒 Куплено", f"buy:{uid}"),
+                                     button("✖️ Отказ", f"drop:{uid}")]]}
+    if status == "bought":
+        return {"inline_keyboard": [[button("💰 Продано", f"sell:{uid}")]]}
+    return None
+
+
+# «$500», «500 долларов», «5 mln so'm»: знак валюты бывает впереди, слово длиннее и с апострофом
+_AMOUNT = (r"(?:[$€₽£]\s*)?\d[\d\s\u00a0.,]*(?:млн|mln|million|тыс|ming|минг|[кk])?\.?\s*"
+           r"(?:[уy]\.\s?[еe]\.?|[^\W\d_]{1,9}(?:['‘ʻ’][^\W\d_]{1,3})?|[$€₽₸₴֏£¥円])?\.?")  # «у.е.» это доллары
+# «5 mln gacha», «5 000 000 gacha»: «до» по-узбекски стоит после суммы. Разряды только по три цифры,
+# иначе в «iphone 13 5 mln gacha» номер модели прилип бы к сумме
+_GACHA = (r"(?:\d{1,3}(?:[\s\u00a0]\d{3})+|\d+)(?:[.,]\d+)?\s*(?:млн|mln|million|тыс|ming|минг|[кk])?\.?\s*"
+          r"(?:[^\W\d_]{1,9}(?:['‘ʻ’][^\W\d_]{1,3})?|[$€₽₸₴֏£¥円])?\.?\s*gacha")
+_PRICE_TAIL = re.compile(
+    rf"\s+((?:до|от|не дороже|дешевле|under|below|up to|from|over)\s*{_AMOUNT}"
+    rf"(?:\s*(?:до|to|-|–)\s*{_AMOUNT})?|{_GACHA})\s*$", re.I)
+
+
+def split_price(text: str, default_cur: str = "RUB") -> tuple[str, tuple[float | None, float | None, str] | None]:
+    """«iphone 13 до 5 млн сум» -> («iphone 13», (None, 5e6, UZS)).
+
+    Цену в конце запроса люди пишут часто, а в названиях объявлений её нет: без разбора
+    такое слежение не нашло бы ничего. Число без «до/от» в конце (модель, год) не трогаем.
+    """
+    m = _PRICE_TAIL.search(text)
+    if m and m.group(1).lower().endswith("gacha"):
+        # «iphone 13 500$ gacha»: «13» это модель, а не разряд суммы «13 500»
+        first = m.group(1).split()[0]
+        if len(first) <= 2 and not compare.match.generation(text[:m.start()]) \
+                and compare.match.generation(f"{text[:m.start()]} {first}"):  # номер модели: 13, 7, 23, не 500
+            m = _PRICE_TAIL.search(text, m.start(1) + len(first))
+    if not m or not norm_text(text[:m.start()]):
+        return text, None
+    tail = m.group(1)
+    words = re.findall(r"[^\W\d_]+(?:['‘ʻ’][^\W\d_]+)?", tail.lower())
+    known = {"до", "от", "не", "дороже", "дешевле", "under", "below", "up", "to", "from", "over",
+             "млн", "mln", "million", "тыс", "к", "k", "gacha", "ming", "минг", "у", "е", "y", "e"}
+    if any(w not in known and not any(re.fullmatch(rx, w) or re.match(rx, w) for _, rx in CURRENCIES) for w in words):
+        return text, None  # «от 2010 camry»: дальше идут слова, это не цена
+    try:
+        lo, hi, cur = parse_price(tail, default_cur)
+    except ValueError:
+        return text, None
+    if lo is None and hi is None:
+        return text, None
+    low = tail.lower()
+    unit = (re.search(r"млн|mln|million|тыс|ming|минг|\d\s*[кk]\b|[$€₽₸₴֏£¥円]", low)
+            or any(re.search(rx, low) for _, rx in CURRENCIES))
+    if not unit and not all(v is None or (v >= 1000 and not 1990 <= v <= 2035) for v in (lo, hi)):
+        return text, None  # «до 5», «from 2023»: без валюты и множителя это скорее модель или год
+    return text[:m.start()].strip(), (lo, hi, cur)
+
+
+# «/new iphone 13 б/у»: состояние в запросе это фильтр, а не слово, которое должно быть в названии
+# английское «new» не берём: «New Balance», «New 3DS» это названия
+_COND_WORD = re.compile(r"(?<!\w)(?:(новый|новая|новое|новые|yangi|янги|запечатанный)"
+                        r"|(used|б/у|бу|б\.у\.?|ishlatilgan|ишлатилган))(?![\w/])", re.I)
+
+
+def split_condition(text: str) -> tuple[str, str]:
+    """«iphone 13 б/у» -> («iphone 13», «used»). Слова состояния вырезаются, если без них запрос не пустой."""
+    found = {"new" if m[1] else "used" for m in _COND_WORD.finditer(text)}
+    rest = re.sub(r"\s{2,}", " ", _COND_WORD.sub(" ", text)).strip(" ,")
+    if len(found) != 1 or not norm_text(rest):
+        return text, ""
+    return rest, found.pop()
+
+
+def split_city(text: str) -> tuple[str, str]:
+    """«iphone 13 самарканд» -> («iphone 13», «самарканд»): город в конце запроса это фильтр.
+
+    Только города, которые знают OLX.uz и Avito, и только последнее слово: «galaxy s23 ташкент».
+    """
+    words = text.split()
+    if len(words) < 2:
+        return text, ""
+    last = words[-1].strip(",.")
+    if city_id(last, "olx") is None and city_id(last, "avito") is None:
+        return text, ""
+    rest = " ".join(words[:-1]).rstrip(",")
+    return (rest, last) if norm_text(rest) else (text, "")
+
+
+def split_filters(text: str, default_cur: str = "RUB", city: bool = True
+                  ) -> tuple[str, tuple[float | None, float | None, str] | None, str, str]:
+    """Запрос -> (название, цена, состояние, город) при любом порядке слов в конце.
+
+    Цена и город узнаются только последними, поэтому сначала убираем состояние, а потом
+    снимаем их с конца по очереди: «iphone 13 до 5 млн сум ташкент б/у».
+    """
+    query, condition = split_condition(text.strip())
+    price, place = None, ""
+    for _ in range(2):  # город за ценой либо цена за городом
+        if city and not place:
+            query, place = split_city(query)
+        if not price:
+            query, price = split_price(query, default_cur)
+    return query, price, condition, place
+
+
+def compare_text(data: dict[str, Any], cash: Callable[[float | None], str] = money) -> str:
+    rows = sorted((m for m in data["markets"] if m["count"]), key=lambda m: m["median_rub"])
+    lines = [f"<b>{html.escape(data['query'])}</b>, обычная цена и сколько объявлений"]
+    lines += [f"{m['title']}: {cash(m['median_rub'])}, от {cash(m['min_rub'])} ({m['count']})" for m in rows]
+    failed = [m["title"] for m in data["markets"] if m["error"]]
+    empty = [m["title"] for m in data["markets"] if not m["count"] and not m["error"]]
+    if empty:
+        lines.append(f"не нашлось: {', '.join(empty)}")
+    if failed:
+        lines.append(f"не ответили: {', '.join(failed)}")
+    good = [x for x in data["links"] if x["deal"]["profit_rub"] > 0][:3]
+    if good:
+        lines.append("\n<b>Где выгодно</b>")
+    for x in good:
+        d = x["deal"]
+        way = html.escape(d["route"]) if d["route"] else "маршрут не задан, доставка примерная"
+        lines.append(f"{REGISTRY[x['buy']].title} → {REGISTRY[x['sell']].title}: "
+                     f"{cash(d['profit_rub'])} ({d['margin'] * 100:.0f}%), {way}"
+                     + (". Слишком выгодно: проверь, что это один и тот же товар" if x.get("doubtful") else ""))
+    if good:
+        lines.append("<i>Цены из объявлений, реальная продажа обычно дешевле</i>")
+    return "\n".join(lines)
+
+
+def split_text(text: str, limit: int = MAX_TEXT) -> list[str]:
+    """Режет текст по строкам на части не длиннее limit. Строку длиннее limit режет по словам."""
+    parts: list[str] = []
+    cur = ""
+    for line in text.split("\n"):
+        while len(line) > limit:  # одна огромная строка: теги в таких строках не встречаются
+            cut_at = line.rfind(" ", 0, limit)
+            cut_at = cut_at if cut_at > 0 else limit
+            if cur:
+                parts.append(cur)
+                cur = ""
+            parts.append(line[:cut_at])
+            line = line[cut_at:].lstrip()
+        if cur and len(cur) + 1 + len(line) > limit:
+            parts.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur or not parts:
+        parts.append(cur)
+    return parts
+
+
+# --- транспорт ----------------------------------------------------------
+class Telegram:
+    """Токен входит в URL, поэтому тексты исключений наружу не отдаём."""
+
+    def __init__(self, token: str) -> None:
+        self._token = token
+
+    def call(self, method: str, payload: dict[str, Any] | None = None,
+             timeout: float = 20) -> dict[str, Any]:
+        for _ in range(2):
+            try:
+                res = requests.post(API.format(token=self._token, method=method),
+                                    json=payload or {}, timeout=timeout).json()
+            except (requests.RequestException, ValueError) as exc:
+                return {"ok": False, "error_code": 0, "description": type(exc).__name__}
+            wait = (res.get("parameters") or {}).get("retry_after")
+            if res.get("ok") or not wait:
+                return res
+            time.sleep(min(float(wait), 60))
+        return res
+
+
+class Bot:
+    def __init__(self, cfg: Config, db: Db, fetcher: Fetcher, fx: Fx, tg: Any,
+                 chats: set[str]) -> None:
+        self.cfg, self.db, self.fetcher, self.fx, self.tg = cfg, db, fetcher, fx, tg
+        self.chats = chats
+        self.relay = Relay(cfg)
+        other = max(60.0, float(cfg.bot.get("other_interval") or 120))
+        self.intervals = dict.fromkeys(REGISTRY, other)
+        self.intervals["olx"] = max(30.0, float(cfg.bot.get("olx_interval") or 60))
+        self.intervals["avito"] = max(60.0, float(cfg.bot.get("avito_interval") or 180))
+        self.cfg_mtime = self.config_mtime()
+        self.last_ok: dict[str, float] = {}
+        self.last_error: dict[str, str] = {}
+        self.comparing = threading.Lock()
+        self.pending: dict[str, tuple[str, str]] = {}  # чат -> (что ждём, для чего)
+        self._send_lock = threading.Lock()
+        self._send_at: dict[str, float] = {}  # чат -> когда можно слать следующую карточку
+        self.send_gap = SEND_GAP
+
+    def config_mtime(self) -> float:
+        try:
+            return self.cfg.path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def reload_config(self) -> None:
+        """Настройки, сохранённые в веб-радаре, действуют без перезапуска бота."""
+        mtime = self.config_mtime()
+        if mtime == self.cfg_mtime:
+            return
+        self.cfg_mtime = mtime
+        cfg = load(self.cfg.path)
+        old, self.cfg, self.fetcher, self.relay = self.cfg, cfg, Fetcher(cfg), Relay(cfg)
+        if old.lang != cfg.lang:
+            self.show_commands()
+
+    def call(self, method: str, payload: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        return self.tg.call(method, english_payload(payload) if self.cfg.lang == "en" else payload, **kw)
+
+    def default_cur(self, keys: list[str]) -> str:
+        """Валюта цены, написанной без валюты: одной площадки или страны пользователя."""
+        return REGISTRY[keys[0]].currency if len(keys) == 1 else self.home_cur()
+
+    def home_cur(self) -> str:
+        keys = of_country(self.cfg.home) if self.cfg.home else []
+        return REGISTRY[keys[0]].currency if keys else "RUB"
+
+    def cash(self, rub: float | None) -> str:
+        """Рубли расчётов в валюте страны пользователя."""
+        cur = self.home_cur()
+        unit = self.fx.to_rub(1, cur)
+        return money(rub / unit, cur) if rub and unit else money(rub)
+
+    def diff(self, rub: float) -> str:
+        return ("-" if rub < 0 else "+") + self.cash(abs(rub)) if rub else "0"
+
+    def show_commands(self) -> None:
+        self.call("setMyCommands", {"commands": [{"command": c, "description": d} for c, d in COMMANDS]})
+
+    def say(self, chat: str, text: str, keyboard: dict | None = None) -> dict[str, Any]:
+        # Telegram не берёт сообщение длиннее 4096 знаков: длинный /status при ошибках на многих
+        # площадках не приходил вовсе. Режем по строкам, кнопки у последней части.
+        parts = split_text(text)
+        res: dict[str, Any] = {}
+        for i, part in enumerate(parts):
+            payload: dict[str, Any] = {"chat_id": chat, "text": part, "parse_mode": "HTML",
+                                       "link_preview_options": {"is_disabled": True}}
+            if keyboard and i == len(parts) - 1:
+                payload["reply_markup"] = keyboard
+            res = self.call("sendMessage", payload)
+            if not res.get("ok"):
+                break
+        return res
+
+    def ask(self, chat: str, field: str, target: str, text: str) -> None:
+        self.pending[chat] = (field, target)
+        self.say(chat, text, {"force_reply": True})
+
+    def sub(self, chat: str, sub_id: str) -> sqlite3.Row | None:
+        return self.db.conn.execute("SELECT * FROM subs WHERE id=? AND chat_id=?",
+                                    (sub_id, chat)).fetchone()
+
+    # --- обход площадок -------------------------------------------------
+    def fetch(self, sub: Any, source: str) -> list[Listing]:
+        cur = REGISTRY[source].currency
+        lo, hi = (price_to(v, sub["price_cur"], cur, self.fx) if v else None
+                  for v in (sub["price_min"], sub["price_max"]))
+        search = simple_search(source, sub["query"], PAGE, lo, hi, city_id(sub["city"], source),
+                               latin(sub["city"]))
+        channel = self.cfg.avito_channel
+        if channel == "auto" and not self.cfg.proxies:
+            channel = "relay"  # без прокси прямой путь только тратит время на отказы
+        try:
+            items = list(fetch_source(source, self.fetcher, search, self.relay, channel))
+        except RuntimeError as exc:
+            if "пустой ответ" in str(exc):  # по редкому запросу объявлений может не быть
+                return []
+            raise
+        return [i for i in items if not (i.raw or {}).get("reserved")]
+
+    def tick(self, source: str) -> int:
+        """Один обход площадки по всем активным подпискам."""
+        sent = 0
+        cache: dict[tuple, list[Listing] | None] = {}
+        for sub in self.db.conn.execute("SELECT * FROM subs WHERE active=1").fetchall():
+            if source not in sub_sources(sub) or sub["chat_id"] not in self.chats:
+                continue
+            key = (norm_text(sub["query"]), sub["price_min"], sub["price_max"], sub["price_cur"],
+                   city_id(sub["city"], source), latin(sub["city"]))
+            if key not in cache:
+                try:
+                    cache[key] = self.fetch(sub, source)
+                except Exception as exc:  # тот же запрос второй подписки повторно не дёргаем
+                    self.last_error[source] = str(exc)[:200]
+                    cache[key] = None
+            if cache[key] is None:
+                continue
+            self.last_ok[source] = time.time()
+            self.last_error.pop(source, None)
+            sent += self.process(sub, source, cache[key])
+        return sent
+
+    def process(self, sub: Any, source: str, items: list[Listing]) -> int:
+        primed = source in sub["primed"].split(",")
+        seen = {r["uid"]: r["price"] for r in self.db.conn.execute(
+            "SELECT uid, price FROM sub_seen WHERE sub_id=?", (sub["id"],))}
+        hidden = {r["key"] for r in self.db.conn.execute(
+            "SELECT key FROM hidden WHERE chat_id=?", (sub["chat_id"],))}
+        sent, stuck = 0, False
+        live = {item.uid for item in items}
+        for item in reversed(items):  # от старых к новым
+            old = seen.get(item.uid)
+            price = item.price or 0
+            if item.uid not in seen:
+                ts = published_ts(item.published_at)
+                notify = primed and (ts is None or ts >= sub["started"])
+            else:
+                notify = bool(old and price and price <= old * DROP)
+                if not notify and price <= (old or 0):
+                    continue  # мелкие колебания копим, иначе плавное снижение не заметим
+            seen[item.uid] = price
+            notify = (notify and f"uid:{item.uid}" not in hidden and seller_key(item) not in hidden
+                      and matches(sub, item, self.fx) and not self.already_sent(sub, item)
+                      and not (old is None and self.reposted(sub, item, live)))
+            if notify:
+                if sent >= MAX_PER_TICK or stuck:
+                    continue
+                if not self.send_listing(sub, item, old):
+                    # нет связи или бот заблокирован в чате: остальные карточки не шлём,
+                    # иначе каждая ждёт свой таймаут; не помечаем, повторим следующим обходом
+                    stuck = True
+                    continue
+                sent += 1
+            self.mark(sub["id"], item, notify)
+        if not primed:
+            self.db.execute("UPDATE subs SET primed=primed || ? WHERE id=? AND started=?",
+                            (source + ",", sub["id"], sub["started"]))
+        return sent
+
+    def already_sent(self, sub: Any, item: Listing) -> bool:
+        """Одно объявление по двум подпискам чата приходит один раз."""
+        return self.db.conn.execute(
+            "SELECT 1 FROM sub_seen x JOIN subs s ON s.id=x.sub_id"
+            " WHERE s.chat_id=? AND x.uid=? AND x.sent=1 AND x.price<=?",
+            (sub["chat_id"], item.uid, item.price or 0)).fetchone() is not None
+
+    def reposted(self, sub: Any, item: Listing, live: set[str]) -> bool:
+        """Продавец снял объявление и выложил заново по той же цене: это не новое.
+
+        Прежнее должно пропасть из выдачи: магазин с десятью одинаковыми телефонами сразу это не повтор.
+        """
+        key = seller_key(item)
+        if not key:
+            return False
+        rows = self.db.conn.execute(
+            "SELECT uid FROM sub_seen WHERE sub_id=? AND seller_key=? AND price=? AND uid<>? AND sent=1",
+            (sub["id"], key, item.price or 0, item.uid)).fetchall()
+        return any(r["uid"] not in live for r in rows)
+
+    def mark(self, sub_id: int, item: Listing, sent: bool) -> None:
+        self.db.execute(
+            "INSERT INTO sub_seen (sub_id, uid, price, sent, seller_key) VALUES (?,?,?,?,?)"
+            " ON CONFLICT(sub_id, uid) DO UPDATE SET price=excluded.price,"
+            " sent=MAX(sent, excluded.sent)",
+            (sub_id, item.uid, item.price or 0, int(sent), seller_key(item)))
+
+    def seller_text(self, chat: str, title: str, source: str = "") -> str:
+        abroad = self.cfg.lang == "en" or source in world.SITES
+        tpl = self.db.get_meta(f"bot_text:{chat}") or (DEFAULT_TEXT_EN if abroad else DEFAULT_TEXT)
+        return tpl.replace("{title}", cut(title, 80))[:COPY_LIMIT]
+
+    def pace(self, chat: str) -> None:
+        """Карточки из параллельных обходов идут в чат по одной в секунду, без ответа 429."""
+        with self._send_lock:
+            now = time.monotonic()
+            slot = max(now, self._send_at.get(chat, 0.0))
+            self._send_at[chat] = slot + self.send_gap
+        if slot > now:
+            time.sleep(slot - now)
+
+    def send_listing(self, sub: Any, item: Listing, old_price: float | None) -> bool:
+        chat = sub["chat_id"]
+        rub = self.fx.to_rub(item.price, item.currency)
+        self.db.upsert_listing(item.to_row(), norm_text(item.title), rub)
+        price = money(item.price, item.currency)
+        if item.currency != self.home_cur() and rub:
+            price += f" (≈ {self.cash(rub)})"
+        lines = [f"{'📉 Цена снижена' if old_price else '🆕'} · {REGISTRY[item.source].title} · "
+                 f"{html.escape(cut(sub['query'], 60))}",
+                 f"<b>{html.escape(cut(item.title, 120))}</b>", f"<b>{html.escape(price)}</b>"]
+        if old_price:
+            lines.append(f"было {html.escape(money(old_price, item.currency))}")
+        kind = "магазин" if item.is_business else ""
+        meta = [item.city, CONDITIONS.get(item.condition, item.condition) if item.condition else "",
+                item.seller, kind]
+        lines.append(html.escape(cut(" · ".join(m for m in meta if m), 150)))
+        found = best_deal(self.cfg, self.db, self.fx, item.title, item.price, item.currency, item.source)
+        if found:
+            deal, sell = found
+            way = f", {html.escape(deal.route)}" if deal.route else ""
+            lines.append(f"маржа {deal.margin * 100:.0f}%, профит {self.cash(deal.profit_rub)}"
+                         f" (продажа {self.cash(deal.sell_rub)}, {REGISTRY[sell['source']].title}{way})"
+                         if deal.profit_rub > 0 else "по похожим объявлениям прибыли нет")
+        lines += [f"📞 {p}" for p in phones(item.description)]
+        lines += [f"✈️ @{h}" for h in handles(item.description)]
+        if item.description:
+            lines += ["", f"<i>{html.escape(cut(plain(item.description), 250))}</i>"]
+        url = item.url.split("?")[0]
+        rows = [[{"text": "🔗 Открыть", "url": url},
+                 {"text": "📋 Текст", "copy_text": {"text": self.seller_text(chat, item.title, item.source)}}],
+                [button("✅ В работу", f"work:{item.uid}"), button("🙈 Скрыть", f"hide:{item.uid}")]]
+        if seller_key(item):
+            rows.append([button("🚫 Скрыть продавца", f"hs:{item.uid}")])
+        keyboard = {"inline_keyboard": rows}
+        text = "\n".join(line for i, line in enumerate(lines) if line or i > 3)
+        self.pace(chat)
+        res: dict[str, Any] = {}
+        if item.images:
+            res = self.call("sendPhoto", {"chat_id": chat, "photo": item.images[0], "caption": text,
+                                             "parse_mode": "HTML", "reply_markup": keyboard})
+        # фото не взялось: шлём текстом. Но без связи (0) или в чате, где бота заблокировали (403),
+        # текст тоже не дойдёт, второй запрос только удвоит ожидание
+        if not res.get("ok") and res.get("error_code") not in (0, 403):
+            res = self.say(chat, text, keyboard)
+        if not res.get("ok"):
+            self.last_error["telegram"] = str(res.get("description"))[:200]
+        # 400 повтором не лечится: помечаем отправленным, чтобы не зациклиться
+        return bool(res.get("ok")) or res.get("error_code") == 400
+
+    # --- команды --------------------------------------------------------
+    def handle(self, upd: dict[str, Any]) -> None:
+        if "callback_query" in upd:
+            cq = upd["callback_query"]
+            msg = cq.get("message") or {}
+            chat = str((msg.get("chat") or {}).get("id") or "")
+            note = self.on_button(chat, msg.get("message_id"), cq.get("data") or "") \
+                if chat in self.chats else "нет доступа"
+            self.call("answerCallbackQuery", {"callback_query_id": cq.get("id"), "text": note or ""})
+            return
+        msg = upd.get("message") or {}
+        text = (msg.get("text") or "").strip()
+        chat = str((msg.get("chat") or {}).get("id") or "")
+        if not text or not chat:
+            return
+        if chat not in self.chats:
+            if text.startswith("/start"):
+                self.say(chat, f"Доступ закрыт. chat_id этого чата: <code>{chat}</code>\n"
+                               "Владельцу: запусти lotvizor setup или добавь его в bot.chat_ids.")
+            return
+        if text.startswith("/"):
+            self.pending.pop(chat, None)
+            cmd, _, arg = text.partition(" ")
+            self.on_command(chat, cmd[1:].split("@")[0].lower(), arg.strip())
+        elif chat in self.pending:
+            self.on_answer(chat, text)
+        else:
+            self.say(chat, HELP)
+
+    def on_command(self, chat: str, cmd: str, arg: str) -> None:
+        if cmd == "new":
+            if arg:
+                self.create(chat, arg)
+            else:
+                self.ask(chat, "new", "", PROMPTS["query"])
+        elif cmd == "compare":
+            if arg:
+                self.start_compare(chat, arg)
+            else:
+                self.ask(chat, "compare", "", PROMPTS["query"])
+        elif cmd == "list":
+            subs = self.db.conn.execute("SELECT * FROM subs WHERE chat_id=? ORDER BY id", (chat,)).fetchall()
+            for sub in subs:
+                self.say(chat, sub_text(sub), sub_keyboard(sub))
+            if not subs:
+                self.say(chat, "Подписок нет. Создай: /new iphone 13 128")
+        elif cmd == "deals":
+            self.show_deals(chat)
+        elif cmd == "text":
+            now = self.db.get_meta(f"bot_text:{chat}") or (DEFAULT_TEXT_EN if self.cfg.lang == "en" else DEFAULT_TEXT)
+            self.ask(chat, "text", "", f"Сейчас: {html.escape(now)}\n\nПришли новый текст, до 180 знаков. "
+                                       "{title} заменится названием.")
+        elif cmd == "status":
+            self.say(chat, self.status_text())
+        else:
+            self.say(chat, HELP)
+
+    def status_text(self) -> str:
+        lines = []
+        used = {k for s in self.db.conn.execute("SELECT source FROM subs WHERE active=1")
+                for k in sub_sources(s)}
+        for src in [k for k in REGISTRY if k in used]:
+            ok = self.last_ok.get(src)
+            when = f"ответила {ago(time.time() - ok)} назад" if ok else "ещё не отвечала"
+            err = self.last_error.get(src)
+            lines.append(f"{REGISTRY[src].title}: {when}, обход раз в {self.intervals[src]:.0f} с"
+                         + (f"\nошибка: {html.escape(err)}" if err else ""))
+        if self.last_error.get("telegram"):
+            lines.append(f"Telegram: {html.escape(self.last_error['telegram'])}")
+        return "\n".join(lines) or "Активных подписок нет."
+
+    def start_compare(self, chat: str, query: str) -> None:
+        if not norm_text(query):
+            self.say(chat, "Нужны слова для поиска, например: /compare iphone 13 128")
+            return
+        if self.comparing.locked():
+            self.say(chat, "Прошлое сравнение ещё идёт, подожди немного.")
+            return
+        keys = [k for k in self.cfg.sources if k in REGISTRY]
+        self.say(chat, f"Сравниваю: {html.escape(titles(keys))}…" if len(keys) <= 5
+                 else f"Сравниваю цены, площадок: {len(keys)}. Это займёт до минуты…")  # 52 названия подряд не читают
+        threading.Thread(target=self.compare, args=(chat, query[:100]), daemon=True).start()
+
+    def compare(self, chat: str, query: str) -> None:
+        with self.comparing:
+            try:
+                keys = [k for k in self.cfg.sources if k in REGISTRY]
+                # «/compare iphone 13 до 5 млн сум»: цены в названиях нет, ищем без неё
+                query, price, condition, city = split_filters(query, self.default_cur(keys))
+                data = compare.run(self.cfg, self.db, self.fx, self.fetcher, self.relay, query, keys, city=city)
+                text = compare_text(data, self.cash)
+                if price:
+                    text += "\n<i>Цену из запроса не учитывал: здесь обычная цена на площадках</i>"
+                if condition:
+                    text += "\n<i>Новое и б/у здесь вместе: состояние из запроса не учитывал</i>"
+                self.say(chat, text)
+            except Exception as exc:
+                self.say(chat, f"Сравнить не вышло: {html.escape(str(exc)[:200])}")
+
+    def create(self, chat: str, query: str) -> None:
+        if not norm_text(query):
+            self.say(chat, "Нужны слова для поиска, например: /new iphone 13 128")
+            return
+        keys = ",".join(k for k in self.cfg.sources if k in REGISTRY) or "both"
+        query, price, condition, city = split_filters(query, self.default_cur(sub_sources({"source": keys})))
+        lo, hi, cur_code = price or (None, None, "RUB")
+        cur = self.db.execute("INSERT INTO subs (chat_id, query, source, price_min, price_max, price_cur, condition,"
+                              " city) VALUES (?,?,?,?,?,?,?,?)",
+                              (chat, query[:100], keys, lo, hi, cur_code, condition, city[:100]))
+        sub = self.sub(chat, str(cur.lastrowid))
+        self.say(chat, sub_text(sub) + "\n\nНастрой фильтры и нажми «Запустить».", sub_keyboard(sub))
+
+    def show_deals(self, chat: str) -> None:
+        rows = [r for r in self.db.deals() if r["status"] != "dropped"]
+        for r in rows[:15]:
+            title = html.escape(cut(r["title"] or r["uid"], 100))
+            link = f'<a href="{html.escape((r["url"] or "").split("?")[0])}">{title}</a>'
+            lines = [link, DEAL_NAMES[r["status"]]]
+            if r["buy_rub"]:
+                lines.append(f"куплено за {self.cash(r['buy_rub'])}")
+            if r["status"] == "sold" and r["buy_rub"] and r["sell_rub"]:
+                lines.append(f"продано за {self.cash(r['sell_rub'])}, разница "
+                             f"{self.diff(r['sell_rub'] - r['buy_rub'])} без учёта доставки и сборов")
+            self.say(chat, "\n".join(lines), deal_keyboard(r["uid"], r["status"]))
+        done = [r["sell_rub"] - r["buy_rub"] for r in rows
+                if r["status"] == "sold" and r["buy_rub"] and r["sell_rub"]]
+        if done:
+            self.say(chat, f"Продано сделок: {len(done)}, общая разница {self.diff(sum(done))}")
+        elif not rows:
+            self.say(chat, "Сделок нет. Нажми «В работу» под объявлением.")
+
+    def update_sub(self, sub_id: int, reset: bool = False, **fields: Any) -> None:
+        """reset: сменилась выдача, первый проход снова молча запоминает текущие объявления."""
+        if reset:
+            fields.update(primed="", started=int(time.time()))
+        names = ", ".join(f"{k}=?" for k in fields)
+        self.db.execute(f"UPDATE subs SET {names} WHERE id=?", (*fields.values(), sub_id))
+
+    def on_answer(self, chat: str, text: str) -> None:
+        field, target = self.pending.pop(chat)
+        clear = text.lower() in ("0", "-", "нет", "no", "none", "any")
+        if field == "new":
+            self.create(chat, text)
+            return
+        if field == "compare":
+            self.start_compare(chat, text)
+            return
+        if field == "text":
+            self.db.set_meta(f"bot_text:{chat}", text[:180])
+            self.say(chat, "Сохранил. В новых карточках будет этот текст.")
+            return
+        if field in ("buy", "sell"):
+            self.close_deal(chat, field, target, text)
+            return
+        sub = self.sub(chat, target)
+        if not sub:
+            self.say(chat, "Этой подписки уже нет.")
+            return
+        if field == "price":
+            default = self.default_cur(sub_sources(sub))
+            try:
+                lo, hi, cur = (None, None, default) if clear else parse_price(text, default)
+            except ValueError:
+                self.ask(chat, field, target, "Не понял цену. " + PROMPTS["price"])
+                return
+            self.update_sub(sub["id"], reset=True, price_min=lo, price_max=hi, price_cur=cur)
+        elif field == "query":
+            if not norm_text(text):
+                self.ask(chat, field, target, PROMPTS["query"])
+                return
+            self.update_sub(sub["id"], reset=True, query=text[:100])
+        elif field == "city":
+            self.update_sub(sub["id"], reset=True, city="" if clear else text[:100])
+        elif field == "stop":
+            self.update_sub(sub["id"], stop="" if clear else text[:300])
+        sub = self.sub(chat, target)
+        self.say(chat, sub_text(sub), sub_keyboard(sub))
+
+    def close_deal(self, chat: str, field: str, uid: str, text: str) -> None:
+        try:
+            lo, hi, cur = parse_price(text, self.home_cur())
+            price = price_to(hi or lo or 0, cur, "RUB", self.fx)
+            if price <= 0:
+                raise ValueError("нулевая цена")
+        except ValueError:
+            self.ask(chat, field, uid, "Не понял сумму. Например: 25000 или 3,5 млн сум")
+            return
+        if field == "buy":
+            self.db.set_deal(uid, "bought", buy_rub=price)
+        else:
+            self.db.set_deal(uid, "sold", sell_rub=price)
+        self.say(chat, f"Записал: {DEAL_NAMES['bought' if field == 'buy' else 'sold']}, {self.cash(price)}. "
+                       "Все сделки: /deals")
+
+    # --- кнопки ---------------------------------------------------------
+    def on_button(self, chat: str, message_id: int | None, data: str) -> str:
+        action, _, arg = data.partition(":")
+        if action == "s":
+            sub_id, _, what = arg.partition(":")
+            return self.on_sub_button(chat, message_id, sub_id, what)
+        if action in ("take", "skip") and arg.isdigit():  # кнопки пар из watch
+            self.db.set_pair_status(int(arg), "taken" if action == "take" else "skipped")
+            return "отмечено"
+        if not self.db.get_listing(arg):
+            return "объявление не найдено"
+        if action == "work":
+            self.db.set_deal(arg, "work")
+            return "В работе. Список: /deals"
+        if action == "drop":
+            self.db.set_deal(arg, "dropped")
+            self.delete(chat, message_id)
+            return "отказ"
+        if action in ("buy", "sell"):
+            self.ask(chat, action, arg, "За сколько купил?" if action == "buy" else "За сколько продал?")
+            return ""
+        if action == "hide":
+            self.hide(chat, f"uid:{arg}")
+            self.delete(chat, message_id)
+            return "скрыто"
+        if action == "hs":
+            row = self.db.conn.execute("SELECT seller_key FROM sub_seen WHERE uid=? AND seller_key<>''",
+                                       (arg,)).fetchone()
+            if not row:
+                return "продавец неизвестен"
+            self.hide(chat, row["seller_key"])
+            self.delete(chat, message_id)
+            return "продавец скрыт"
+        return ""
+
+    def hide(self, chat: str, key: str) -> None:
+        self.db.execute("INSERT OR IGNORE INTO hidden (chat_id, key) VALUES (?,?)", (chat, key))
+
+    def delete(self, chat: str, message_id: int | None) -> None:
+        self.call("deleteMessage", {"chat_id": chat, "message_id": message_id})
+
+    def on_sub_button(self, chat: str, message_id: int | None, sub_id: str, what: str) -> str:
+        sub = self.sub(chat, sub_id)
+        if not sub:
+            return "подписки уже нет"
+        if what in PROMPTS:
+            self.ask(chat, what, sub_id, PROMPTS[what])
+            return ""
+        note = ""
+        if what == "del":
+            self.db.execute("DELETE FROM sub_seen WHERE sub_id=?", (sub["id"],))
+            self.db.execute("DELETE FROM subs WHERE id=?", (sub["id"],))
+            self.delete(chat, message_id)
+            return "удалено"
+        if what == "on":
+            self.update_sub(sub["id"], reset=True, active=1)
+            note = "Запущено: пришлю только новые"
+        elif what == "off":
+            self.update_sub(sub["id"], active=0)
+            note = "на паузе"
+        elif what == "private":
+            self.update_sub(sub["id"], private_only=1 - sub["private_only"])
+        elif what == "condition":
+            order = list(CONDITIONS)
+            self.update_sub(sub["id"], condition=order[(order.index(sub[what]) + 1) % len(order)])
+        elif what.startswith("src."):
+            key, chosen = what[4:], sub_sources(sub)
+            if key not in REGISTRY:
+                return ""
+            if chosen == [key]:
+                return "нужна хотя бы одна площадка"
+            now = [k for k in REGISTRY if (k in chosen) != (k == key)]
+            # уже запомненные площадки не сбрасываем, новая молча запомнит текущую выдачу
+            primed = ",".join(k for k in sub["primed"].split(",") if k in now)
+            self.update_sub(sub["id"], source=",".join(now), primed=primed + "," if primed else "")
+        sub = self.sub(chat, sub_id)
+        if what == "source" or what.startswith(("src.", "cc.")):
+            country = what[3:] if what.startswith("cc.") else REGISTRY[what[4:]].country if what != "source" else ""
+            self.call("editMessageReplyMarkup", {"chat_id": chat, "message_id": message_id,
+                                                    "reply_markup": source_keyboard(sub, country)})
+            return ""
+        self.call("editMessageText", {"chat_id": chat, "message_id": message_id, "text": sub_text(sub),
+                                         "parse_mode": "HTML", "reply_markup": sub_keyboard(sub)})
+        return note
+
+    # --- циклы ----------------------------------------------------------
+    def scan_once(self, source: str) -> None:
+        """Один обход площадки; ошибка не роняет цикл, а попадает в /status."""
+        try:
+            sent = self.tick(source)
+            if sent:
+                print(f"{time.strftime('%H:%M:%S')} {source}: отправлено {sent}")
+        except Exception as exc:  # обход не должен умирать молча
+            self.last_error[source] = f"{type(exc).__name__}: {exc}"[:200]
+            print(f"{time.strftime('%H:%M:%S')} {source}: {self.last_error[source]}")
+
+    def scan_loop(self, stop: threading.Event) -> None:
+        """Площадки обходятся параллельно: медленный Avito через relay не задерживает OLX.
+
+        Одну площадку одновременно обходит только один поток, следующий обход
+        назначается от конца предыдущего.
+        """
+        due = dict.fromkeys(self.intervals, 0.0)
+        running: dict[str, Future] = {}
+        with ThreadPoolExecutor(max_workers=SCAN_WORKERS, thread_name_prefix="scan") as pool:
+            while not stop.is_set():
+                for source, job in list(running.items()):
+                    if job.done():
+                        del running[source]
+                        due[source] = time.monotonic() + self.intervals[source]
+                try:
+                    self.reload_config()
+                except Exception as exc:
+                    print(f"настройки не перечитаны: {type(exc).__name__}: {exc}")
+                now = time.monotonic()
+                wanted = self.wanted_sources()
+                for source in self.intervals:
+                    if source in running or now < due[source]:
+                        continue
+                    if source in wanted:
+                        running[source] = pool.submit(self.scan_once, source)
+                    else:  # подписок на площадку нет: проверим снова через интервал
+                        due[source] = now + self.intervals[source]
+                stop.wait(2)
+            for job in running.values():
+                job.cancel()
+
+    def wanted_sources(self) -> set[str]:
+        """Площадки, на которые есть активные подписки: пустые не ставим в очередь."""
+        out: set[str] = set()
+        for sub in self.db.conn.execute("SELECT * FROM subs WHERE active=1").fetchall():
+            if sub["chat_id"] in self.chats:
+                out.update(sub_sources(sub))
+        return out
+
+    def poll_loop(self) -> int:
+        offset = 0
+        while True:
+            self.db.set_meta("bot_alive", str(int(time.time())))
+            res = self.call("getUpdates", {"timeout": 25, "offset": offset,
+                                              "allowed_updates": ["message", "callback_query"]}, timeout=35)
+            if not res.get("ok"):
+                if res.get("error_code") in (401, 404):
+                    print("Telegram не принял токен: проверь TG_TOKEN")
+                    return 1
+                if res.get("error_code") == 409:
+                    print("getUpdates занят: запущен второй бот с этим токеном")
+                time.sleep(5)
+                continue
+            for upd in res["result"]:
+                offset = upd["update_id"] + 1
+                try:
+                    self.handle(upd)
+                except Exception as exc:
+                    print(f"команда не обработана: {type(exc).__name__}: {exc}")
+
+
+def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
+    tg_cfg = (cfg.notify or {}).get("telegram") or {}
+    token = os.environ.get(tg_cfg.get("token_env") or "TG_TOKEN", "")
+    if not token:
+        print("нет TG_TOKEN: настрой бота командой lotvizor setup")
+        return 2
+    chats = {str(c).strip() for c in cfg.bot.get("chat_ids") or []}
+    chats |= set(split_words(os.environ.get(tg_cfg.get("chat_id_env") or "TG_CHAT", "")))
+    tg = Telegram(token)
+    bot = Bot(cfg, db, fetcher, fx, tg, chats)
+    bot.show_commands()
+    print(f"бот запущен, чатов с доступом: {len(chats)}"
+          + ("" if chats else ". Привязать чат: lotvizor setup"))
+    stop = threading.Event()
+    threading.Thread(target=bot.scan_loop, args=(stop,), daemon=True).start()
+    try:
+        return bot.poll_loop()
+    except KeyboardInterrupt:
+        print("стоп")
+        return 0
+    finally:
+        stop.set()

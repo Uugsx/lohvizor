@@ -1,0 +1,98 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lotvizor"
+version = "1.2.0"
+description = "Цены с 52 досок объявлений в 41 стране: сравнение, фильтры, слежение в Telegram и расчёт перепродажи"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Uugsx" }]
+keywords = ["classifieds", "price-comparison", "arbitrage", "olx", "avito", "telegram-bot", "fastapi"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Framework :: FastAPI",
+  "Typing :: Typed",
+]
+dependencies = [
+  "beautifulsoup4>=4.12",
+  "curl_cffi>=0.7",
+  "fastapi>=0.110",
+  "lxml>=5.0",
+  "pydantic>=2.6",
+  "PyYAML>=6.0",
+  "rapidfuzz>=3.6",
+  "requests>=2.31",
+  "uvicorn>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-cov>=5.0",
+  "httpx2>=0.1",
+  "pyflakes>=3.2",
+  "ruff>=0.6",
+  "mypy>=1.10",
+  "types-requests",
+  "types-PyYAML",
+  "pre-commit>=3.7",
+]
+
+[project.scripts]
+lotvizor = "lotvizor.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Uugsx/lotvizor"
+Issues = "https://github.com/Uugsx/lotvizor/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lotvizor"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"config.example.yaml" = "lotvizor/config.example.yaml"
+
+[tool.hatch.build.targets.sdist]
+include = ["src/lotvizor", "tests", "docs", "README.md", "config.example.yaml"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q --strict-markers"
+markers = ["live: тесты, которым нужен интернет"]
+
+[tool.coverage.run]
+source = ["lotvizor"]
+omit = ["src/lotvizor/web/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RET", "C4", "PT"]
+ignore = [
+  "E501",   # длину строк держим глазами, а не линтером
+  "B008",   # Depends() в дефолтах FastAPI — норма
+  "SIM108", # тернарник не всегда читается лучше
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["PT011", "PT009", "PT027"]  # тесты на unittest-стиле
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+# Ловим то, что точно ломается при запуске: неверные аргументы, несуществующие атрибуты и имена.
+# Коды ниже пока выключены: на sqlite3.Row, BeautifulSoup и Optional они дают ложные срабатывания.
+ignore_missing_imports = true
+platform = "linux"  # одинаковый результат на всех ОС CI: ветки под Windows и macOS проверяем как код под Linux
+disable_error_code = ["arg-type", "union-attr", "list-item", "method-assign", "operator"]

@@ -1,0 +1,450 @@
+const $ = (s, r = document) => r.querySelector(s);
+const el = (t, cls, text) => { const n = document.createElement(t); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+const rub = (v) => v == null ? "—" : Math.round(v).toLocaleString(LOCALE) + " ₽";
+const uzs = (v, cur) => cur === "UZS" ? Math.round(v).toLocaleString(LOCALE) + " сум"
+  : Math.round(v).toLocaleString(LOCALE) + " " + (cur || "");
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+const cssUrl = (v) => "url(" + JSON.stringify(String(v)) + ")";
+const pct = (v) => (v * 100).toFixed(0) + "%";
+
+const state = { dir: "olx2avito", category: null, catName: "", city: 4, cats: [], sources: [], routes: [] };
+const jobTimers = {};
+
+const OFFLINE = "Lotvizor не отвечает: программа выключена или компьютер засыпал. Запусти её снова с ярлыка";
+async function api(path, opts = {}) {
+  let r;
+  try { r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts }); }
+  catch (e) { throw new Error(tr(OFFLINE)); } // вместо непонятного «Failed to fetch»
+  if (!r.ok) {
+    const text = await r.text();
+    let why = text; try { const d = JSON.parse(text).detail; why = typeof d === "string" ? d : JSON.stringify(d); } catch (e) { /* не JSON */ }
+    throw new Error(why.slice(0, 200));
+  }
+  return r.headers.get("content-type")?.includes("json") ? r.json() : r.text();
+}
+
+/* ---------- вкладки ---------- */
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  const v = t.dataset.view;
+  document.querySelectorAll(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
+  if (v === "feed") loadFeed();
+  if (v === "market") loadCats();
+  if (v === "routes") loadRoutes();
+  if (v === "saved") loadSaved();
+}));
+
+/* ---------- состояние ---------- */
+async function refreshState() {
+  try {
+    const s = await api("/api/state");
+    applyState(s);
+    $("#cnt-all").textContent = s.counts.listings ?? 0;
+    $("#cnt-src").textContent = s.counts.sources ?? 0;
+    $("#cnt-pairs").textContent = s.counts.pairs ?? 0;
+    const b = $("#avito-badge");
+    b.classList.toggle("ok", s.avito.ok === true);
+    b.classList.toggle("bad", s.avito.ok === false);
+    const ch = s.avito.channel === "relay" || s.avito.relay?.enabled ? "· relay" : "";
+    b.textContent = s.avito.ok === true ? "Avito: живой " + ch
+      : s.avito.ok === false ? "Avito: блок" : "Avito: не проверен";
+    b.title = s.avito.ok === true ? "канал: " + s.avito.channel + " · сбоев relay: " + (s.avito.relay?.fail ?? 0)
+      : (s.avito.note || "");
+    if (!state.catsError) $("#cats-note").textContent = s.categories_at  // ошибку сбора не затираем
+      ? "дерево от " + new Date(s.categories_at * 1000).toLocaleString(LOCALE) : "дерево не собрано";
+  } catch (e) {
+    console.warn(e);
+    const b = $("#bot-badge"); // программа не отвечает: видно сразу, а не после нажатия кнопки
+    if (e.message === tr(OFFLINE)) { b.textContent = tr("Lotvizor не отвечает"); b.className = "badge bad"; b.title = e.message; }
+  }
+}
+
+/* ---------- сделки ---------- */
+const srcTitle = (key) => state.sources.find((s) => s.key === key)?.title || key;
+const dirTitle = (dir) => dir.split("2").map(srcTitle).join(" → ");
+function setDir(buy, sell) {
+  $("#dir-buy").value = buy; $("#dir-sell").value = sell;
+  state.dir = buy + "2" + sell;
+  if (buy === sell) { $("#deals").innerHTML = '<div class="empty">выбери две разные площадки</div>'; $("#marketline").innerHTML = ""; return; }
+  loadDeals();
+}
+$("#dir-buy").onchange = $("#dir-sell").onchange = () => setDir($("#dir-buy").value, $("#dir-sell").value);
+$("#dir-swap").onclick = () => setDir($("#dir-sell").value, $("#dir-buy").value);
+
+function card(it) {
+  const t = $("#tpl-card").content.firstElementChild.cloneNode(true);
+  const buy = it.buy || {}, sell = it.sell || {};
+  $(".dir-tag", t).textContent = it.direction === "local" ? "рынок УЗ" : dirTitle(it.direction);
+  const sc = $(".score-tag", t);
+  if (it.synthetic) { sc.textContent = "демо-цена: живой пары нет"; sc.classList.add("synth"); }
+  else sc.textContent = "схожесть " + pct(it.score || 0);
+
+  const a = $(".title a", t);
+  a.textContent = buy.title || sell.title || "—";
+  if (/^https?:/.test(buy.url || "")) a.href = buy.url; else a.removeAttribute("href");
+
+  $(".meta", t).textContent = [buy.city || "—", buy.condition, buy.seller].filter(Boolean).join(" · ");
+
+  const prices = $(".prices", t);
+  const pin = el("div", "price in"); pin.innerHTML = rub(buy.price_rub) + "<small>вход · " + esc(uzs(buy.price || buy.price_rub, buy.currency)) + "</small>";
+  const pout = el("div", "price out"); pout.innerHTML = rub(sell.price_rub) + "<small>выход" + (it.synthetic ? " (демо)" : "") + " · " + esc(sell.city || "—") + "</small>";
+  const pm = el("div", "price margin"); pm.innerHTML = pct(it.margin) + "<small>маржа · " + rub(it.profit_rub) + " профит</small>";
+  prices.append(pin, pout, pm);
+
+  const d = it.deal || {};
+  $(".breakdown", t).textContent =
+    "пошлина " + rub(d.duty_rub) + " · доставка " + rub(d.shipping_rub) +
+    " · сборы " + rub(d.fees_rub) + " · резерв " + rub(d.reserve_rub) + (d.route ? " · " + d.route + (d.days ? ", " + d.days + " дн." : "") : "") +
+    (it.below_local > 0.02 ? " · дешевле рынка на " + pct(it.below_local) : "");
+
+  const foot = $(".foot", t);
+  const bWork = el("button", "mini primary", "В работу");
+  const STATUS = { work: "в работе", bought: "куплено", sold: "продано", dropped: "отказ" };
+  if (STATUS[buy.status]) { bWork.textContent = STATUS[buy.status]; bWork.disabled = true; }
+  bWork.onclick = async () => {
+    bWork.disabled = true;
+    try {
+      await api("/api/listing/" + encodeURIComponent(buy.uid) + "/status", { method: "POST", body: JSON.stringify({ status: "work" }) });
+      bWork.textContent = STATUS.work;
+    } catch (e) { bWork.disabled = false; bWork.textContent = "не сохранилось, ещё раз"; }
+  };
+  const bOpen = el("button", "mini ghost", "Открыть");
+  bOpen.onclick = () => buy.url && window.open(buy.url, "_blank", "noopener");
+  const bRef = el("button", "mini ghost", "Похожие");
+  bRef.onclick = () => showComparables(buy.uid, t);
+  foot.append(bWork, bOpen, bRef);
+
+  const th = $(".thumb", t);
+  if ((buy.images || [])[0]) th.style.backgroundImage = cssUrl(buy.images[0]);
+  return t;
+}
+
+async function showComparables(uid, host) {
+  const d = await api("/api/listing/" + encodeURIComponent(uid));
+  const old = host.nextElementSibling;
+  if (old && old.classList.contains("comp")) old.remove();
+  const box = el("div", "card comp");
+  const inside = el("div", "card-main");
+  inside.append(el("h3", "title", "Похожие (" + d.comparables.length + ") на других площадках"));
+  if ((d.history || []).length > 1) inside.append(el("div", "meta", "Цена менялась: " + d.history.map((h) =>
+    uzs(h.price, h.currency) + " (" + new Date(h.ts * 1000).toLocaleDateString(LOCALE) + ")").join(" → ")));
+  if (!d.comparables.length) inside.append(el("div", "meta", "в базе похожих нет, сначала найди товар во вкладке «Поиск»"));
+  d.comparables.forEach((c) => {
+    const line = el("div", "meta");
+    line.textContent = srcTitle(c.source) + ": " + c.title + ", " + rub(c.price_rub) + " · " + (c.city || "—");
+    inside.append(line);
+  });
+  box.append(inside);
+  host.after(box);
+}
+
+async function loadDeals() {
+  const box = $("#deals");
+  box.innerHTML = '<div class="empty">считаю…</div>';
+  const p = new URLSearchParams({
+    direction: state.dir, min_margin: ($("#in-margin").value || 30) / 100,
+    min_profit: $("#in-profit").value || 0, limit: 60,
+  });
+  if (state.category) p.set("category", state.category);
+  const q = $("#in-q")?.value.trim(); if (q) p.set("q", q);
+  try {
+    const d = await api("/api/analysis?" + p);
+    const m = $("#marketline");
+    m.innerHTML = "";
+    const add = (k, v) => { const s = el("span"); s.innerHTML = k + " <b>" + v + "</b>"; m.append(s); };
+    add("рынок:", d.market.count + " объявл.");
+    if (d.median_local) add("медиана местная:", rub(d.median_local));
+    add("проверено:", d.checked); add("проходит пороги:", d.passed);
+    add("живых пар:", d.live);
+    add("макс. маржа:", pct(d.best_margin)); add("суммарный профит:", rub(d.total_profit));
+    box.innerHTML = "";
+    if (!d.items.length) { box.innerHTML = '<div class="empty">нет связок под пороги — снизь маржу или профит, смени раздел/запрос</div>'; return; }
+    d.items.forEach((it) => box.append(card(it)));
+  } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
+}
+
+$("#btn-analyze").onclick = loadDeals;
+$("#btn-csv").onclick = () => {
+  const p = new URLSearchParams({ direction: state.dir, min_margin: ($("#in-margin").value || 30) / 100, min_profit: $("#in-profit").value || 0 });
+  if (state.category) p.set("category", state.category);
+  const q = $("#in-q")?.value.trim(); if (q) p.set("q", q);
+  window.open("/api/export.csv?" + p, "_blank");
+};
+
+/* ---------- разделы ---------- */
+async function loadCats() {
+  const box = $("#cats");
+  if (!state.cats.length) {
+    const cats = await api("/api/categories").catch(() => []);
+    state.cats = cats;
+  }
+  box.innerHTML = "";
+  if (!state.cats.length) {
+    box.innerHTML = '<p class="muted" style="padding:10px">дерево ещё не собрано — нажми «Обновить дерево» (2–4 минуты)</p>';
+    return;
+  }
+  state.cats.forEach((c) => {
+    const g = el("div", "cat-group");
+    const head = el("button", "cat", c.name);
+    head.onclick = () => openCat(c.id, c.name, c.slug);
+    g.append(head);
+    (c.children || []).forEach((s) => {
+      const b = el("button", "cat sub", s.name);
+      b.onclick = () => {
+        box.querySelectorAll(".cat").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+        openCat(s.id, s.name, s.slug);
+      };
+      g.append(b);
+    });
+    box.append(g);
+  });
+}
+
+async function openCat(id, name, slug) {
+  state.category = id; state.catName = name;
+  $("#cat-panel").innerHTML = '<p class="muted">собираю «' + esc(name) + '»…</p>';
+  try {
+    const jid = (await api("/api/scan", { method: "POST", body: JSON.stringify({
+      category_id: id, slug, query: "", city_id: Number($("#in-city").value), pages: Number($("#in-pages").value),
+    }) })).job;
+    await watchJob(jid, (j) => {
+      $("#cat-panel").innerHTML = '<h3>' + esc(name) + '</h3><div class="log">' + j.log.join("\n").replace(/</g, "&lt;") + "</div>";
+    });
+  } catch (e) {
+    $("#cat-panel").innerHTML = '<p class="muted">«' + esc(name) + '» не собрался: ' + esc(e.message) + "</p>";
+    return;
+  }
+  $("#cat-panel").innerHTML = '<div class="toolbar">' +
+    '<button class="primary" id="cat-go">Показать сделки в разделе</button>' +
+    '<button class="ghost" id="cat-market">Рынок раздела</button></div><div id="cat-cards" class="cards"></div>';
+  $("#cat-go").onclick = () => {
+    document.querySelector('.tab[data-view="deals"]').click();
+    loadDeals();
+  };
+  $("#cat-market").onclick = async () => {
+    const d = await api("/api/cheap?category=" + id + "&limit=40");
+    const box = $("#cat-cards");
+    box.innerHTML = "";
+    if (!d.items.length) box.innerHTML = '<div class="empty">пока нечего сравнить — мало объявлений в разделе</div>';
+    d.items.forEach((it) => box.append(card({ ...it, direction: "local", sell: {}, deal: {}, margin: 0 })));
+  };
+  $("#cat-market").click();
+}
+
+$("#btn-refresh-cats").onclick = async () => {
+  $("#cats-note").textContent = "собираю дерево…";
+  state.catsError = "";
+  try {
+    const jid = (await api("/api/categories/refresh", { method: "POST" })).job;
+    await watchJob(jid, (j) => { $("#cats-note").textContent = j.log.slice(-1)[0] || "работаю…"; });
+  } catch (e) { // иначе надпись «собираю» висит вечно
+    state.catsError = "Не собралось: " + e.message;
+    $("#cats-note").textContent = state.catsError;
+    return;
+  }
+  state.cats = [];
+  await loadCats();
+  refreshState();
+};
+
+/* ---------- поиск ---------- */
+$("#btn-scan").onclick = async () => {
+  const q = $("#in-q").value.trim();
+  if (!q) { $("#scan-log").textContent = "впиши запрос"; return; }
+  const log = $("#scan-log"); log.textContent = "";
+  let j;
+  try {
+    const jid = (await api("/api/scan", { method: "POST", body: JSON.stringify({
+      query: q, city_id: Number($("#in-city-q").value), pages: Number($("#in-pages-q").value),
+    }) })).job;
+    j = await watchJob(jid, (st) => { log.textContent = st.log.join("\n"); log.scrollTop = log.scrollHeight; });
+  } catch (e) { log.textContent += (log.textContent ? "\n" : "") + "ОШИБКА: " + e.message; return; }
+  log.textContent = j.log.join("\n");
+  state.category = null;
+  document.querySelector('.tab[data-view="deals"]').click();
+  loadDeals();
+  refreshState();
+};
+
+/* ---------- объявления ---------- */
+async function loadFeed() {
+  const box = $("#feed");
+  box.innerHTML = '<div class="empty">загружаю…</div>';
+  const p = new URLSearchParams({ q: $("#in-feed-q").value.trim(), sort: $("#in-sort").value, source: $("#in-feed-src").value, limit: 60 });
+  if (state.category) p.set("category", state.category);
+  const rows = await api("/api/listings?" + p);
+  box.innerHTML = "";
+  if (!rows.length) { box.innerHTML = '<div class="empty">пусто</div>'; return; }
+  rows.forEach((r) => {
+    const t = $("#tpl-card").content.firstElementChild.cloneNode(true);
+    $(".dir-tag", t).textContent = srcTitle(r.source);
+    $(".score-tag", t).textContent = r.currency || "";
+    const a = $(".title a", t); a.textContent = r.title; if (/^https?:/.test(r.url || "")) a.href = r.url; // не javascript:
+    $(".meta", t).textContent = [r.city, r.condition, r.seller].filter(Boolean).join(" · ");
+    const pin = el("div", "price in");
+    pin.innerHTML = rub(r.price_rub) + "<small>" + esc(uzs(r.price, r.currency)) + "</small>";
+    $(".prices", t).append(pin);
+    const foot = $(".foot", t);
+    const b = el("button", "mini ghost", "Открыть"); b.onclick = () => r.url && window.open(r.url, "_blank");
+    const s = el("button", "mini ghost", "Похожие"); s.onclick = () => showComparables(r.uid, t);
+    foot.append(b, s);
+    if ((r.images || [])[0]) $(".thumb", t).style.backgroundImage = cssUrl(r.images[0]);
+    box.append(t);
+  });
+}
+$("#btn-feed").onclick = loadFeed;
+
+/* ---------- задания ---------- */
+function watchJob(jid, onTick) {
+  return new Promise((res, rej) => {
+    const tick = async () => {
+      try {
+        const j = await api("/api/job/" + jid);
+        onTick && onTick(j);
+        if (j.state === "running") jobTimers[jid] = setTimeout(tick, 900);
+        else { delete jobTimers[jid]; j.state === "error" ? rej(new Error(j.error)) : res(j); }
+      } catch (e) { rej(e); }
+    };
+    tick();
+  });
+}
+
+/* ---------- настройки ---------- */
+async function openSettings() {
+  const s = await api("/api/settings");
+  const e = s.econ || {}, d = e.duty || {};
+  $("#in-proxies").value = (s.proxies || []).join("\n");
+  $("#in-ship").value = e.shipping_rub ?? 0;
+  $("#in-fees").value = (e.fees_pct ?? 0) * 100;
+  $("#in-res").value = (e.reserve_pct ?? 0) * 100;
+  $("#in-lim-rf").value = d.rf?.free_limit_eur ?? 0;
+  $("#in-rate-rf").value = (d.rf?.rate ?? 0) * 100;
+  $("#in-lim-uz").value = d.uz?.free_limit_usd ?? 0;
+  $("#in-rate-uz").value = (d.uz?.rate ?? 0) * 100;
+  $("#in-score").value = (s.match || {}).min_score ?? 0.55;
+  const w = (s.match || {}).price_window || [0.45, 3.2];
+  $("#in-win-lo").value = w[0]; $("#in-win-hi").value = w[1];
+  $("#drawer").classList.add("open");
+}
+$("#btn-settings").onclick = openSettings;
+$("#btn-close-drawer").onclick = () => $("#drawer").classList.remove("open");
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#drawer").classList.remove("open"); });
+
+$("#btn-save").onclick = async () => {
+  const body = {
+    proxies: $("#in-proxies").value.split("\n").map((x) => x.trim()).filter(Boolean),
+    econ: {
+      shipping_rub: Number($("#in-ship").value) || 0,
+      fees_pct: (Number($("#in-fees").value) || 0) / 100,
+      reserve_pct: (Number($("#in-res").value) || 0) / 100,
+      duty: {
+        rf: { free_limit_eur: Number($("#in-lim-rf").value) || 0, rate: (Number($("#in-rate-rf").value) || 0) / 100 },
+        uz: { free_limit_usd: Number($("#in-lim-uz").value) || 0, rate: (Number($("#in-rate-uz").value) || 0) / 100 },
+      },
+    },
+    match: { min_score: Number($("#in-score").value) || 0.55,
+      price_window: [Number($("#in-win-lo").value) || 0.45, Number($("#in-win-hi").value) || 3.2] },
+  };
+  await api("/api/settings", { method: "POST", body: JSON.stringify(body) });
+  $("#save-note").textContent = "сохранено";
+  refreshState();
+};
+
+$("#btn-probe").onclick = async () => {
+  $("#probe-note").textContent = "пробую…";
+  const r = await api("/api/probe/avito", { method: "POST" });
+  $("#probe-note").textContent = r.ok ? "Avito отвечает, объявлений: " + r.items.length : "Avito: " + r.error;
+  refreshState();
+};
+
+/* ---------- площадки и сравнение ---------- */
+
+async function loadSources() {
+  state.sources = await api("/api/sources");
+  state.sources.forEach((s) => {
+    ["#dir-buy", "#dir-sell", "#in-feed-src"].forEach((q) => { const o = el("option", null, s.title); o.value = s.key; $(q).append(o); });
+  });
+}
+
+function table(head, rows) {
+  const wrap = el("div", "tablewrap"), t = el("table"), h = el("tr");
+  head.forEach((x) => h.append(el("th", null, x)));
+  t.append(h);
+  rows.forEach((cells) => {
+    const tr = el("tr");
+    cells.forEach((c) => { const td = el("td", c?.cls || null); td.append(c?.node || String(c?.text ?? c)); if (c?.span) td.colSpan = c.span; tr.append(td); });
+    t.append(tr);
+  });
+  wrap.append(t);
+  return wrap;
+}
+
+/* ---------- маршруты ---------- */
+const ROUTE_FIELDS = [["fixed", "За посылку"], ["per_kg", "За кг"], ["percent", "% от цены", 100], ["min", "Минимум"],
+  ["weight_kg", "Вес по умолчанию, кг"], ["days", "Дней в пути"], ["duty_limit", "Без пошлины до"], ["duty_rate", "Пошлина, %", 100]];
+const CURRENCIES = () => Object.keys(home.rates);
+
+function placeSelect(value) {
+  const s = el("select"), add = (v, t) => { const o = el("option", null, t); o.value = v; s.append(o); };
+  add("*", "любая площадка");
+  [...new Set(state.sources.map((x) => x.country))].forEach((c) => add(c, countryName(c)));
+  state.sources.forEach((x) => add(x.key, "только " + x.title));
+  s.value = value; return s;
+}
+function currencySelect(value) {
+  const s = el("select"); CURRENCIES().forEach((c) => s.append(el("option", null, c))); s.value = value; return s;
+}
+function routeCard(r) {
+  const c = el("article", "card"), g = el("div", "card-main route"); c.append(g);
+  const more = el("details", "more"), mg = el("div", "route"); more.append(el("summary", null, "Пошлина, срок и другое"), mg);
+  const put = (name, title, input, cls, to = g) => { const l = el("label", "fld " + (cls || "")); input.dataset.f = name; l.append(el("span", null, title), input); to.append(l); };
+  const name = el("input"); name.value = r.name || ""; name.placeholder = "Карго Азиз"; name.maxLength = 60;
+  put("name", "Кто возит", name, "wide");
+  put("from", "Откуда", placeSelect(r.from || "UZ")); put("to", "Куда", placeSelect(r.to || "RU"));
+  put("currency", "В какой валюте", currencySelect(r.currency || "RUB"));
+  ROUTE_FIELDS.forEach(([f, title, k]) => { const i = el("input"); i.type = "number"; i.min = 0; i.step = "any"; i.value = +((r[f] || 0) * (k || 1)).toFixed(4); put(f, title, i, "", f === "fixed" || f === "per_kg" ? g : mg); });
+  put("duty_currency", "Валюта лимита", currencySelect(r.duty_currency || "EUR"), "", mg);
+  const on = el("label", "check"), box = el("input"); box.type = "checkbox"; box.checked = r.enabled !== false; box.dataset.f = "enabled"; on.append(box, "учитывать"); mg.append(on); g.append(more);
+  const del = el("button", "mini ghost", "Удалить"); del.onclick = () => { c.remove(); $("#route-note").textContent = "не сохранено"; }; g.append(del);
+  return c;
+}
+async function loadRoutes() {
+  const box = $("#routes");
+  if (box.childElementCount) return; // не затираем несохранённое
+  const s = await api("/api/settings");
+  (s.routes || []).forEach((r) => box.append(routeCard(r)));
+}
+$("#route-add").onclick = () => { $("#routes").append(routeCard({})); $("#routes").lastChild.querySelector("input").focus(); };
+$("#route-save").onclick = async () => {
+  const note = $("#route-note");
+  const routes = [...document.querySelectorAll("#routes .card")].map((c) => {
+    const v = (f) => c.querySelector('[data-f="' + f + '"]');
+    const r = { name: v("name").value.trim(), from: v("from").value, to: v("to").value, currency: v("currency").value,
+      duty_currency: v("duty_currency").value, enabled: v("enabled").checked };
+    ROUTE_FIELDS.forEach(([f, , k]) => { r[f] = (Number(v(f).value) || 0) / (k || 1); });
+    r.days = Math.round(r.days);
+    return r;
+  });
+  if (routes.some((r) => !r.name)) { note.textContent = "впиши, кто возит, в каждом маршруте"; return; }
+  try { await api("/api/settings", { method: "POST", body: JSON.stringify({ routes }) }); note.textContent = "сохранено"; }
+  catch (e) { note.textContent = "не сохранилось: " + e.message; }
+};
+
+/* ---------- города ---------- */
+const CITIES = [[4, "Ташкент"], [161, "Самарканд"], [104, "Бухара"], [94, "Андижан"], [187, "Фергана"], [189, "Коканд"],
+  [114, "Джизак"], [153, "Наманган"], [147, "Навои"], [132, "Карши"], [172, "Термез"], [182, "Гулистан"], [121, "Нукус"], [195, "Ургенч"]];
+function fillCities() {
+  document.querySelectorAll("#in-city, #in-city-q").forEach((sel) => {
+    sel.innerHTML = "";
+    CITIES.forEach(([id, name]) => { const o = el("option", null, name); o.value = id; sel.append(o); });
+    sel.value = String(state.city);
+    sel.onchange = () => { state.city = Number(sel.value); };
+  });
+}
+
+/* ---------- старт ---------- */
+fillCities();
+refreshState();
+loadCats().then(() => {});
+const stateTimer = setInterval(refreshState, 15000);

@@ -1,0 +1,39 @@
+"""Общие фикстуры и подъём пути для запуска тестов без установки пакета."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+SRC = ROOT / "src"
+if SRC.is_dir() and str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+
+@pytest.fixture
+def bot(tmp_path):
+    """Бот на временной базе, без сети и без настоящего Telegram."""
+    from lotvizor.bot import Bot
+    from lotvizor.db import Db
+
+    from .test_bot import CHAT, FakeTg
+    from .test_smoke import StubFx, make_cfg
+
+    cfg = make_cfg(tmp_path)
+    b = Bot(cfg, Db(cfg.db), None, StubFx(), FakeTg(), {CHAT})
+    b.feed = []
+    b.send_gap = 0  # в тестах карточки шлём без паузы
+    b.fetch = lambda sub, source: list(b.feed)
+    yield b
+    b.db.close()
+
+
+@pytest.fixture(autouse=True)
+def russian_console(monkeypatch):
+    """Тексты консоли зависят от языка системы, в CI он английский."""
+    monkeypatch.setenv("LC_ALL", "ru_RU.UTF-8")
