@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parents[1] / "src" / "lotvizor" / "web"
+WEB = Path(__file__).resolve().parents[1] / "src" / "lohvizor" / "web"
 
 
 def test_every_link_is_checked():

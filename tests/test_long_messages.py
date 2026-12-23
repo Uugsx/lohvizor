@@ -1,5 +1,5 @@
 """Длинный ответ бота режется на части: Telegram не берёт сообщение длиннее 4096 знаков."""
-from lotvizor.bot import MAX_TEXT, split_text
+from lohvizor.bot import MAX_TEXT, split_text
 
 from .test_bot import CHAT
 

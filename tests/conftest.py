@@ -18,8 +18,8 @@ if SRC.is_dir() and str(SRC) not in sys.path:
 @pytest.fixture
 def bot(tmp_path):
     """Бот на временной базе, без сети и без настоящего Telegram."""
-    from lotvizor.bot import Bot
-    from lotvizor.db import Db
+    from lohvizor.bot import Bot
+    from lohvizor.db import Db
 
     from .test_bot import CHAT, FakeTg
     from .test_smoke import StubFx, make_cfg
@@ -36,13 +36,13 @@ def bot(tmp_path):
 @pytest.fixture(autouse=True)
 def no_real_window(monkeypatch):
     """Настоящее окно на экране тестам не нужно."""
-    monkeypatch.setenv("LOTVIZOR_BROWSER", "1")
+    monkeypatch.setenv("LOHVIZOR_BROWSER", "1")
 
 
 @pytest.fixture(autouse=True)
 def no_release_check(monkeypatch):
     """GitHub о новой версии тесты не спрашивают."""
-    from lotvizor import __version__, updates
+    from lohvizor import __version__, updates
     monkeypatch.setattr(updates, "latest", lambda: {"version": __version__, "file": "", "page": ""})
 
 

@@ -20,7 +20,7 @@
 sudo apt update && sudo apt install -y git
 ```
 ```bash
-git clone https://github.com/Uugsx/lotvizor && cd lotvizor && ./server.sh
+git clone https://github.com/Uugsx/lohvizor && cd lohvizor && ./server.sh
 ```
 
 Скрипт поставит всё нужное, спросит токен бота, даст ссылку для привязки чата и включит службу,
@@ -45,7 +45,7 @@ ssh -N -L 8766:127.0.0.1:8765 пользователь@адрес-сервера
 
 | Что | Команда |
 | --- | --- |
-| Состояние | `systemctl status lotvizor` |
-| Журнал | `journalctl -u lotvizor -f` |
+| Состояние | `systemctl status lohvizor` |
+| Журнал | `journalctl -u lohvizor -f` |
 | Обновить | `git pull && ./server.sh` |
-| Остановить совсем | `sudo systemctl disable --now lotvizor` |
+| Остановить совсем | `sudo systemctl disable --now lohvizor` |

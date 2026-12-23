@@ -5,14 +5,14 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import bot as bot_mod
-from lotvizor import engine, server
-from lotvizor.bot import Bot, matches, parse_price, phones, published_ts
-from lotvizor.config import Search
-from lotvizor.db import Db, fresh_since
-from lotvizor.models import Listing
-from lotvizor.normalize import title_has
-from lotvizor.sources import avito, olx
+from lohvizor import bot as bot_mod
+from lohvizor import engine, server
+from lohvizor.bot import Bot, matches, parse_price, phones, published_ts
+from lohvizor.config import Search
+from lohvizor.db import Db, fresh_since
+from lohvizor.models import Listing
+from lohvizor.normalize import title_has
+from lohvizor.sources import avito, olx
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx, StubNotifier, make_cfg
@@ -253,7 +253,7 @@ def test_stale_and_gone_listings_are_not_paired(tmp_path, monkeypatch):
 
 def test_web_status(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    app, client = api.lotvizor, TestClient(api)
+    app, client = api.lohvizor, TestClient(api)
     app.fx = StubFx()
     app.db.upsert_listing(lot(1).to_row(), "iphone 13 128g", 19000.0)
     url = "/api/listing/olx%3A1/status"
@@ -270,7 +270,7 @@ def test_english_bot_has_no_russian_left(bot):
     import json
     import re
 
-    from lotvizor import bot as module
+    from lohvizor import bot as module
     bot.cfg.lang, bot.cfg.home = "en", "US"
     running(bot)
     bot.feed = [lot(1)]

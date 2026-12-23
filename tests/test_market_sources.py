@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from lotvizor.sources import ozon, vinted, wildberries
-from lotvizor.sources.bypass import translate_host, unwrap, via_translate
+from lohvizor.sources import ozon, vinted, wildberries
+from lohvizor.sources.bypass import translate_host, unwrap, via_translate
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -102,7 +102,7 @@ def test_vinted_dead_card_is_skipped():
 
 def test_wildberries_dest_survives_empty_sources(monkeypatch):
     """Без extra в адрес уходило бы «None», и площадка отдавала бы пусто."""
-    from lotvizor.config import Search, SourceQuery
+    from lohvizor.config import Search, SourceQuery
 
     urls: list[str] = []
 

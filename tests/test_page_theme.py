@@ -3,7 +3,7 @@ import re
 
 from fastapi.testclient import TestClient
 
-from lotvizor import server
+from lohvizor import server
 
 from .test_server import yaml_cfg
 
@@ -12,7 +12,7 @@ def _page(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
     client = TestClient(api)
     out = client.get("/").text, client.get("/static/style.css").text, client.get("/static/theme.js")
-    api.lotvizor.db.close()
+    api.lohvizor.db.close()
     return out
 
 
@@ -45,12 +45,15 @@ def _contrast(a, b):
 def test_both_themes_are_complete_and_readable(tmp_path):
     css = _page(tmp_path)[1]
     dark, light = _themes(css)
-    assert set(dark) - set(light) == {"fill", "fill2", "on-fill"}
+    assert set(dark) - set(light) == {"tag", "on-tag", "hot", "on-hot"}  # ценник одинаковый в обеих темах
     rules = css[css.index("* { box-sizing"):]
-    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) <= set(dark) | {"radius"}
+    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) <= set(dark) | {"radius", "r2", "wide", "edge", "num", "head", "tabs", "v", "i"}
     for theme in (dark, {**dark, **light}):
         for text in ("text", "soft", "muted", "accent", "ok", "bad", "in"):
             for back in ("bg", "bg2", "panel"):
                 assert _contrast(theme[text], theme[back]) >= 4.5, (text, back)
+        assert _contrast(theme["on-tag"], theme["tag"]) >= 7
+        assert _contrast(theme["on-hot"], theme["hot"]) >= 4.5
+        assert _contrast(theme["on-fill"], theme["fill"]) >= 7
         assert _contrast(theme["ok-text"], theme["ok-bg"]) >= 4.5
         assert _contrast(theme["warn-text"], theme["warn-bg"]) >= 4.5

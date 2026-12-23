@@ -10,7 +10,7 @@ const pct = (v) => (v * 100).toFixed(0) + "%";
 const state = { dir: "olx2avito", category: null, city: 4, sources: [], routes: [] };
 const jobTimers = {};
 
-const OFFLINE = "Lotvizor не отвечает: программа выключена или компьютер засыпал. Запусти её снова с ярлыка";
+const OFFLINE = "Lot(h)vizor не отвечает: программа выключена или компьютер засыпал. Запусти её снова с ярлыка";
 async function api(path, opts = {}) {
   let r;
   try { r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts }); }
@@ -25,10 +25,8 @@ async function api(path, opts = {}) {
 
 /* ---------- вкладки ---------- */
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
-  if (t.id === "tab-resale") { document.querySelector('.tab.sub[data-view="market"]').click(); return; }
-  const sub = t.classList.contains("sub"); $("#subtabs").hidden = !sub; document.body.classList.toggle("pro", sub);
-  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t || (sub && x.id === "tab-resale")));
-  const v = t.dataset.view;
+  const v = t.dataset.view; document.body.classList.toggle("pro", v === "market" || t.classList.contains("sub"));
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
   if (v === "feed") loadFeed();
   if (v === "market") loadCats();
@@ -59,7 +57,7 @@ async function refreshState() {
   } catch (e) {
     console.warn(e);
     const b = $("#bot-badge"); // программа не отвечает: видно сразу, а не после нажатия кнопки
-    if (e.message === tr(OFFLINE)) { b.textContent = tr("Lotvizor не отвечает"); b.className = "badge bad"; b.title = e.message; }
+    if (e.message === tr(OFFLINE)) { b.textContent = tr("Lot(h)vizor не отвечает"); b.className = "badge bad"; b.title = e.message; }
   }
 }
 
@@ -300,6 +298,20 @@ $("#btn-refresh-cats").onclick = async () => { if (await refreshCats(catSource()
 
 let catRun = 0, catPick = null; // выбранный раздел: повторный скан с другим уточнением идёт по нему же
 $("#btn-cat").onclick = () => openCat(catSource());
+/* без нового похода на сайт: что выгодного лежит в уже собранных объявлениях площадки */
+$("#btn-known").onclick = async () => {
+  const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, "Из уже собранного: " + srcTitle(catSource()));
+  box.replaceChildren(title, el("p", "muted", "считаю…"));
+  try {
+    const d = await api("/api/flips?" + new URLSearchParams({ source: catSource(), q: $("#cat-q").value.trim() }));
+    if (run !== catRun) return; // пока считалось, нажали другое
+    box.replaceChildren(title);
+    const gain = inRub(Number($("#cat-gain").value) || 0), worth = d.flips.filter((x) => net(x.deal).profit_rub >= gain);
+    if (worth.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
+    else box.append(el("p", null, d.count ? "Дешевле рынка ничего нет. Впиши товар выше, и я соберу свежие объявления." : "Объявлений с этой площадки ещё нет. Впиши товар выше, и я их соберу."));
+    if ((d.repairs || []).length) box.append(repairBlock([d]));
+  } catch (e) { if (run === catRun) box.replaceChildren(title, el("p", "note", "Не получилось: " + e.message)); }
+};
 $("#cat-q").onkeydown = (e) => { if (e.key === "Enter") openCat(catSource()); };
 async function openCat(key) {
   const q = $("#cat-q").value.trim(), id = catPick?.id || null, name = [catPick?.name, q].filter(Boolean).join(": ");
@@ -375,7 +387,9 @@ async function loadFeed() {
 }
 $("#btn-feed").onclick = loadFeed;
 $("#in-feed-src").onchange = $("#in-sort").onchange = loadFeed;
-$("#btn-open-feed").onclick = () => { $("#drawer").classList.remove("open"); document.querySelector('.tab[data-view="feed"]').click(); };
+["feed", "routes", "sites"].forEach((v) => {
+  $("#btn-open-" + v).onclick = () => { $("#drawer").classList.remove("open"); document.querySelector('.tab[data-view="' + v + '"]').click(); scrollTo(0, 0); };
+});
 
 /* ---------- задания ---------- */
 function watchJob(jid, onTick) {
@@ -458,7 +472,7 @@ async function loadSources() {
   state.sources = await api("/api/sources");
   state.sources.forEach((s) => {
     // в сетевой магазин свою вещь не продать
-    ["#dir-buy", "#scan-buy", "#in-feed-src", ...(s.retail ? [] : ["#dir-sell", "#scan-sell"])].forEach((q) => { const o = el("option", null, s.title); o.value = s.key; $(q).append(o); });
+    ["#dir-buy", "#scan-buy", "#in-feed-src", "#pair-buy", ...(s.retail ? [] : ["#dir-sell", "#scan-sell", "#pair-sell"])].forEach((q) => { const o = el("option", null, s.title); o.value = s.key; $(q).append(o); });
   });
   pickDir(...savedPair(), false);
 }
@@ -550,3 +564,12 @@ function stick() {
   root.setProperty("--head", top + "px"); root.setProperty("--tabs", top + $(".tabs").offsetHeight + "px");
 }
 if (window.ResizeObserver) { const seen = new ResizeObserver(stick); seen.observe($(".top")); seen.observe($(".tabs")); }
+
+$(".logo").dataset.look = 9; $("#mammoth").dataset.look = 4;
+/* глазастый ценник и мамонт смотрят за курсором */
+document.addEventListener("pointermove", (e) => {
+  document.querySelectorAll(".logo, .mammoth").forEach((who) => {
+    const r = who.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2, far = Math.hypot(dx, dy) || 1;
+    if (r.width) $(".pupil", who).style.transform = "translate(" + (dx / far * who.dataset.look).toFixed(1) + "px," + (dy / far * who.dataset.look).toFixed(1) + "px)";
+  });
+}, { passive: true });

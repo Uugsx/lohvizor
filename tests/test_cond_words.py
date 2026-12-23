@@ -1,7 +1,7 @@
 """Состояние из названия: бренды и слова вроде «New Balance» или «for any occasion» не состояние."""
 import pytest
 
-from lotvizor.normalize import condition_kind
+from lohvizor.normalize import condition_kind
 
 
 @pytest.mark.parametrize(("title", "kind"), [

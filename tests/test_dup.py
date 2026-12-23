@@ -1,7 +1,7 @@
 """Копии одного лота по фотографиям: перезалив, второй аккаунт, другая цена."""
-from lotvizor import compare, dup, sources
-from lotvizor.db import Db
-from lotvizor.models import Listing
+from lohvizor import compare, dup, sources
+from lohvizor.db import Db
+from lohvizor.models import Listing
 
 from .test_smoke import StubFx, make_cfg
 

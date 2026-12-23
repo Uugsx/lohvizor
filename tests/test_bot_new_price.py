@@ -1,7 +1,7 @@
 """Цена прямо в запросе: «/new iphone 13 до 5 млн сум» становится фильтром, а не словами поиска."""
 import pytest
 
-from lotvizor.bot import split_price
+from lohvizor.bot import split_price
 
 from .test_bot import CHAT, say
 

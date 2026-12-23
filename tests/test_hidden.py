@@ -2,11 +2,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import compare, hidden, sections, server, sources
-from lotvizor.config import load
-from lotvizor.db import Db
-from lotvizor.models import Listing
-from lotvizor.sources import avito
+from lohvizor import compare, hidden, sections, server, sources
+from lohvizor.config import load
+from lohvizor.db import Db
+from lohvizor.models import Listing
+from lohvizor.sources import avito
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx
@@ -70,7 +70,7 @@ def test_avito_seller(link, who):
 
 def test_page_hides_and_restores(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    web, base = TestClient(api), api.lotvizor
+    web, base = TestClient(api), api.lohvizor
     d = Db(base.cfg.db)
     d.upsert_listing(lot(1, who="a").to_row(), "наушники", 700)
     d.upsert_listing(lot(2, who="a").to_row(), "наушники", 700)

@@ -1,7 +1,7 @@
 """«WTB iPhone 13» и «сотиб оламан» это покупка, а не продажа."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize("title", ["WTB iPhone 13", "Want to buy iPhone 13", "iPhone 13 сотиб оламан",

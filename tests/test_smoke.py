@@ -5,15 +5,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from lotvizor import match
-from lotvizor.config import Config, Search, SourceQuery
-from lotvizor.db import Db
-from lotvizor.econ import evaluate, passes
-from lotvizor.engine import pair_direction
-from lotvizor.fx import Fx
-from lotvizor.normalize import keyword_ok, norm_text, similarity, specs
-from lotvizor.relay import Relay, RelayError
-from lotvizor.sources import avito, olx
+from lohvizor import match
+from lohvizor.config import Config, Search, SourceQuery
+from lohvizor.db import Db
+from lohvizor.econ import evaluate, passes
+from lohvizor.engine import pair_direction
+from lohvizor.fx import Fx
+from lohvizor.normalize import keyword_ok, norm_text, similarity, specs
+from lohvizor.relay import Relay, RelayError
+from lohvizor.sources import avito, olx
 
 FIX = Path(__file__).parent / "fixtures"
 
@@ -226,7 +226,7 @@ class TestRelayCooldown(unittest.TestCase):
 
 
 def olx_item_placeholder():
-    from lotvizor.models import Listing
+    from lohvizor.models import Listing
     return Listing(source="avito", ext_id="1", title="x", url="https://www.avito.ru/1",
                    price=1000.0, currency="RUB")
 
@@ -305,7 +305,7 @@ class TestPipeline(unittest.TestCase):
         for lst in avito.parse_api(json.loads((FIX / "avito_api.json").read_text(encoding="utf-8"))):
             db.upsert_listing(lst.to_row(), norm_text(lst.title), fx.to_rub(lst.price, lst.currency))
 
-        from lotvizor.config import Search
+        from lohvizor.config import Search
         search = Search(name="t", query="iphone",
                         must_keywords=["iphone"], exclude_keywords=["копия"])
         notifier = StubNotifier()

@@ -3,8 +3,8 @@ import sqlite3
 
 import pytest
 
-from lotvizor import bot as bot_mod
-from lotvizor.db import Db
+from lohvizor import bot as bot_mod
+from lohvizor.db import Db
 
 from . import test_watch_input
 from .test_bot import CHAT, lot, press, say
@@ -129,7 +129,7 @@ def test_portal_is_not_judged_as_a_console(bot):
 
 def test_portal_does_not_lower_the_console_sell_price(tmp_path):
     """Две консоли и Portal: без отделения портала медиана падает вдвое и находка «богатеет»."""
-    from lotvizor.hunt import fitting
+    from lohvizor.hunt import fitting
 
     from .test_smoke import StubFx, make_cfg
 

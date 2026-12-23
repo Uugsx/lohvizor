@@ -1,9 +1,9 @@
 """«Айфон 13 Про Макс» по-русски тоже Pro Max: не смешивается с обычным iPhone 13."""
 import pytest
 
-from lotvizor.compare import relevant
-from lotvizor.match import variant
-from lotvizor.normalize import title_has
+from lohvizor.compare import relevant
+from lohvizor.match import variant
+from lohvizor.normalize import title_has
 
 
 @pytest.mark.parametrize(("title", "kind"), [

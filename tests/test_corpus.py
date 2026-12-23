@@ -5,7 +5,7 @@
 """
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 FOUND = [
     "Apple iPhone 13 128GB Midnight", "iPhone 13 128 гб, идеальное состояние", "iPhone 13 128Gb Global version",

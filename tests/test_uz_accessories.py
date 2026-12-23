@@ -1,7 +1,7 @@
 """Чехлы, стёкла и запчасти, написанные на OLX.uz по-узбекски или латиницей, не мешают цене телефона."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query"), [

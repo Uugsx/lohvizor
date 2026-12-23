@@ -8,7 +8,7 @@
   const paint = () => {
     const theme = own || (light.matches ? "light" : "dark");
     document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#f5f6f8" : "#0e1116";
+    document.querySelector('meta[name="theme-color"]').content = theme === "light" ? "#f3f4f3" : "#121316";
   };
   paint();
   light.addEventListener("change", paint);

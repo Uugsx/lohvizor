@@ -36,7 +36,7 @@ def main():
         if not state:
             print(log.read_text(encoding="utf-8") if log.exists() else "журнала нет")
             return 1
-        assert "Lotvizor" in get("/")
+        assert "Lot(h)vizor" in get("/")
         assert "Помощь" in get("/static/en.json")
         assert str(home) in state["db"], state["db"]
         assert len(json.loads(get("/api/sources"))) > 40

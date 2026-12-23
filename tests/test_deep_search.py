@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from lotvizor import compare, match, sources
-from lotvizor.models import Listing
+from lohvizor import compare, match, sources
+from lohvizor.models import Listing
 
 
 @pytest.mark.parametrize("title", [

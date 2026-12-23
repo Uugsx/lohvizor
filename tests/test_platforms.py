@@ -11,16 +11,16 @@ import pytest
 from bs4 import BeautifulSoup, Comment
 from fastapi.testclient import TestClient
 
-from lotvizor import cities, compare, i18n, match, routes, server, sources
-from lotvizor.bot import parse_price, sub_sources
-from lotvizor.config import Search, load
-from lotvizor.db import Db
-from lotvizor.engine import sell_targets
-from lotvizor.fx import Fx
-from lotvizor.models import Listing
-from lotvizor.normalize import title_has
-from lotvizor.sources import kleinanzeigen, lalafo, listam, olx, somon
-from lotvizor.sources.common import day_time, price_text
+from lohvizor import cities, compare, i18n, match, routes, server, sources
+from lohvizor.bot import parse_price, sub_sources
+from lohvizor.config import Search, load
+from lohvizor.db import Db
+from lohvizor.engine import sell_targets
+from lohvizor.fx import Fx
+from lohvizor.models import Listing
+from lohvizor.normalize import title_has
+from lohvizor.sources import kleinanzeigen, lalafo, listam, olx, somon
+from lohvizor.sources.common import day_time, price_text
 
 from .test_bot import CHAT, press, say
 from .test_server import yaml_cfg
@@ -175,9 +175,9 @@ def test_price_history(tmp_path):
 @pytest.fixture
 def web(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
-    yield api.lotvizor, TestClient(api)
-    api.lotvizor.db.close()
+    api.lohvizor.fx = StubFx()
+    yield api.lohvizor, TestClient(api)
+    api.lohvizor.db.close()
 
 
 def test_api_sources_routes_compare(web, monkeypatch):
@@ -256,7 +256,7 @@ def test_home_watch_and_shutdown(web, monkeypatch):
     stopped = []
     app.stop = lambda: stopped.append(1)
     assert client.post("/api/shutdown").status_code == 403
-    assert client.post("/api/shutdown", headers={"X-Lotvizor": "1"}).status_code == 200
+    assert client.post("/api/shutdown", headers={"X-Lohvizor": "1"}).status_code == 200
     assert stopped == [1]
 
 
@@ -505,6 +505,6 @@ def test_shop_without_key_is_marked(web, monkeypatch):
 
 
 def test_empty_shop_list_mentions_key():
-    web = Path(__file__).resolve().parents[1] / "src" / "lotvizor" / "web" / "shops.js"
+    web = Path(__file__).resolve().parents[1] / "src" / "lohvizor" / "web" / "shops.js"
     js = web.read_text(encoding="utf-8")
     assert "keyless" in js and "нужен ключ" in js

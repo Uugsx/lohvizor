@@ -3,9 +3,9 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import server
-from lotvizor.models import Listing
-from lotvizor.normalize import norm_text
+from lohvizor import server
+from lohvizor.models import Listing
+from lohvizor.normalize import norm_text
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx
@@ -14,9 +14,9 @@ from .test_smoke import StubFx
 @pytest.fixture
 def web(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
-    yield api.lotvizor, TestClient(api)
-    api.lotvizor.db.close()
+    api.lohvizor.fx = StubFx()
+    yield api.lohvizor, TestClient(api)
+    api.lohvizor.db.close()
 
 
 def test_listings_search_ignores_cyrillic_case(web):

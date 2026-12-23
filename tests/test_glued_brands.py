@@ -1,7 +1,7 @@
 """«Note20», «Pixel7Pro», «iPad10» слитно разбираются как модель с номером."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query"), [
@@ -19,7 +19,7 @@ def test_notebook_untouched():
 
 
 def test_note20_has_generation():
-    from lotvizor import match
+    from lohvizor import match
 
     assert match.generation("Galaxy Note20 Ultra") == match.generation("Galaxy Note 20 Ultra") == "samsung:20"
     assert not relevant("Galaxy Note20 Ultra", "galaxy note 10", [])

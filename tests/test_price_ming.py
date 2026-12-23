@@ -1,7 +1,7 @@
 """«500 ming so'm» это 500 тысяч сумов: «ming» значит «тысяча» по-узбекски."""
 import pytest
 
-from lotvizor.bot import parse_price, split_price
+from lohvizor.bot import parse_price, split_price
 
 
 @pytest.mark.parametrize(("text", "price"), [

@@ -4,7 +4,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import server
+from lohvizor import server
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx
@@ -15,15 +15,15 @@ FULL = [{"id": i, "name": f"Раздел {i}", "slug": f"r{i}", "parent": None} 
 @pytest.fixture
 def web(tmp_path, monkeypatch):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
+    api.lohvizor.fx = StubFx()
     got = {"rows": FULL}
     monkeypatch.setattr(server.catalog, "crawl", lambda *a, **k: list(got["rows"]))
-    yield api.lotvizor, TestClient(api), got
-    api.lotvizor.db.close()
+    yield api.lohvizor, TestClient(api), got
+    api.lohvizor.db.close()
 
 
 def refresh(client):
-    jid = client.post("/api/categories/refresh", headers={"X-Lotvizor": "1"}).json()["job"]
+    jid = client.post("/api/categories/refresh", headers={"X-Lohvizor": "1"}).json()["job"]
     for _ in range(100):
         j = client.get(f"/api/job/{jid}").json()
         if j["state"] != "running":

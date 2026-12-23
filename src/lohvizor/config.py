@@ -142,12 +142,11 @@ def load(path: str | Path) -> Config:
     p = Path(path).expanduser().resolve()
     raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
     base = p.parent
-    db = Path(raw.get("db") or "data/lotvizor.sqlite3")
+    db = Path(raw.get("db") or "data/lohvizor.sqlite3")
     if not db.is_absolute():
         db = base / db
-    old = db.with_name("arbix.sqlite3")  # база до переименования проекта
-    if not db.exists() and old.exists():
-        db = old
+    if not db.exists():  # база до переименований проекта
+        db = next((old for name in ("lotvizor", "arbix") if (old := db.with_name(f"{name}.sqlite3")).exists()), db)
     searches: list[Search] = []
     for i, s in enumerate(raw.get("searches") or []):
         name = s.get("name") or f"search-{i}"

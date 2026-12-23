@@ -1,8 +1,8 @@
 """Странная разметка площадки не должна ронять разбор всей выдачи."""
 from __future__ import annotations
 
-from lotvizor.sources import kleinanzeigen, world
-from lotvizor.sources.common import day_time
+from lohvizor.sources import kleinanzeigen, world
+from lohvizor.sources.common import day_time
 
 
 def test_kleinanzeigen_json_ld_list():

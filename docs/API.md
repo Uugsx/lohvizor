@@ -1,10 +1,10 @@
 # HTTP API
 
-Сервер поднимается командой `lotvizor config.yaml ui --port 8765` и слушает только
+Сервер поднимается командой `lohvizor config.yaml ui --port 8765` и слушает только
 loopback. Формат — JSON, коды ошибок штатные для FastAPI (`404`, `422`).
 Аутентификации нет. Чтобы чужой сайт в том же браузере не мог нажимать кнопки
 программы, `POST` принимается только с `Content-Type: application/json` или с
-заголовком `X-Lotvizor`, остальное получает `403`.
+заголовком `X-Lohvizor`, остальное получает `403`.
 
 ## Состояние
 
@@ -88,7 +88,7 @@ loopback. Формат — JSON, коды ошибок штатные для Fas
 Перепутанные `price_min` и `price_max` меняются местами, `0` значит «без границы». Если цена задана,
 а валюта незнакомая, ответ `422`.
 `POST /api/bot/connect` (`token`), `GET /api/bot/connect`: подключение бота, `state`:
-`wait` | `done` | `timeout` | `error`. `POST /api/shutdown`: выключить, нужен заголовок `X-Lotvizor`.
+`wait` | `done` | `timeout` | `error`. `POST /api/shutdown`: выключить, нужен заголовок `X-Lohvizor`.
 
 ## Настройки
 
@@ -114,7 +114,7 @@ loopback. Формат — JSON, коды ошибок штатные для Fas
 
 `GET /api/regions` — список регионов для формы скана.
 
-Статика `/` и `/web/*` отдаётся из `src/lotvizor/web`.
+Статика `/` и `/web/*` отдаётся из `src/lohvizor/web`.
 
 ## Ошибки
 

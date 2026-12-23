@@ -18,6 +18,7 @@ UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
 
 
 MAX_RETRY_AFTER = 30.0  # сек: дольше в одном запросе не ждём, лучше сдаться и повторить в следующий обход
+IFACE_V4 = "0.0.0.0"    # принудительный IPv4: curl тогда не пробует неработающий AAAA
 
 
 def retry_after(response: Any) -> float | None:
@@ -100,15 +101,19 @@ class Fetcher:
         if headers:
             hdrs.update(headers)
         last_err = None
+        # сеть на этой машине бывает без рабочего IPv6: первая попытка идёт как есть,
+        # а после сбоя соединения дальше пробуем принудительно по IPv4 — иначе curl виснет на AAAA
+        iface = None
         for attempt in range(retries):
             last = attempt == retries - 1
             proxy = self._next_proxy()
             self._limiter.wait(host)
             try:
                 r = self._session().get(url, params=params, headers=hdrs, timeout=timeout,
-                                        allow_redirects=True, proxy=proxy)
+                                        allow_redirects=True, proxy=proxy, interface=iface)
             except Exception as exc:  # сеть/прокси
                 last_err = exc
+                iface = IFACE_V4
                 if proxy:
                     self._bad[proxy] = time.monotonic() + 60 * (attempt + 1)
                 self._count("fail")

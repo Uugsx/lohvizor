@@ -1,7 +1,7 @@
 """Telegram продавца из описания («tg: @seller») показывается в карточке рядом с телефоном."""
 import pytest
 
-from lotvizor.bot import handles
+from lohvizor.bot import handles
 
 from .test_bot import lot, running
 

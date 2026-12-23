@@ -206,7 +206,7 @@ def cmd_setup(args) -> int:
         if code == 0 and yes("\nЗапускать вместе с системой?", False):
             return autostart(args.config, True)
     except (KeyboardInterrupt, EOFError):
-        echo("\nНастройка прервана, продолжить: lotvizor setup")
+        echo("\nНастройка прервана, продолжить: lohvizor setup")
         return 1
     return code
 
@@ -224,7 +224,7 @@ def cmd_shortcut(args) -> int:
 
 
 def running_state(url: str) -> dict:
-    """Состояние Lotvizor на этом порту. Пусто, если его там нет."""
+    """Состояние Lot(h)vizor на этом порту. Пусто, если его там нет."""
     import requests
 
     try:
@@ -243,7 +243,7 @@ def stop_running(url: str) -> bool:
     import requests
 
     try:
-        requests.post(f"{url}/api/shutdown", headers={"X-Lotvizor": "1"}, timeout=5).raise_for_status()
+        requests.post(f"{url}/api/shutdown", headers={"X-Lohvizor": "1", "X-Lotvizor": "1"}, timeout=5).raise_for_status()
     except requests.RequestException:
         return False
     deadline = time.monotonic() + STOP_TIMEOUT
@@ -279,7 +279,7 @@ def cmd_launch(args) -> int:
                 echo(f"не запустилось, причина в {start_command(args.config)[-1]}")
                 return 1
             time.sleep(0.5)
-    echo(f"Lotvizor работает: {url}\nОкно можно закрыть. Выключить: кнопка «Выключить» на странице.")
+    echo(f"Lot(h)vizor работает: {url}\nОкно можно закрыть. Выключить: кнопка «Выключить» на странице.")
     data = Path(own_db).parent
     if args.check_window:
         return 0 if window.show(url, data, check=True) else 1
@@ -297,7 +297,7 @@ def cmd_start(args) -> int:
 
     url = f"http://{args.host}:{args.port}"
     if already_running(url):  # повторный клик по ярлыку: второй бот и сервер не нужны
-        echo(f"Lotvizor уже работает: {url}")
+        echo(f"Lot(h)vizor уже работает: {url}")
         if not args.no_browser:
             import webbrowser
             webbrowser.open(url)
@@ -310,7 +310,7 @@ def cmd_start(args) -> int:
     if os.environ.get(tg.get("token_env") or "TG_TOKEN"):
         threading.Thread(target=run, args=(cfg, db, fetcher, fx), daemon=True).start()
     else:
-        echo("бот не настроен, работает только веб-радар. Настроить: lotvizor setup")
+        echo("бот не настроен, работает только веб-радар. Настроить: lohvizor setup")
     echo(f"веб-радар: {url} · остановить: Ctrl+C или закрой окно")
     serve(args.config, host=args.host, port=args.port, open_browser=not args.no_browser)
     return 0
@@ -346,8 +346,8 @@ def translate(parser: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="lotvizor", description="поиск, сравнение и отслеживание объявлений")
-    p.add_argument("--version", action="version", version=f"lotvizor {__version__}")
+    p = argparse.ArgumentParser(prog="lohvizor", description="поиск, сравнение и отслеживание объявлений")
+    p.add_argument("--version", action="version", version=f"lohvizor {__version__}")
     p.add_argument("config", nargs="?", default="config.yaml",
                    help="файл настроек (по умолчанию config.yaml)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -408,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     if not given or (len(given) == 1 and given[0].endswith((".yaml", ".yml"))):
         # без команды не ругаемся, а показываем, что можно сделать
         parser.print_help()
-        echo("\nОткрыть программу: lotvizor start")
+        echo("\nОткрыть программу: lohvizor start")
         return 0
     args = parser.parse_args(argv)
     if args.cmd in ("setup", "start", "launch", "bot", "autostart", "shortcut", "ui", "demo") \
@@ -417,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
     if not Path(args.config).expanduser().exists():
         # вместо длинной трассировки Python: где искали и что сделать
         echo(f"Не найден файл настроек {Path(args.config).expanduser().resolve()}.\n"
-             "Запусти программу командой lotvizor start (она создаст настройки) или укажи путь к своему config.yaml.")
+             "Запусти программу командой lohvizor start (она создаст настройки) или укажи путь к своему config.yaml.")
         return 1
     load_env(env_path(args.config))
     return args.func(args)

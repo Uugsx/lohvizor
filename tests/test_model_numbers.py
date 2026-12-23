@@ -1,7 +1,7 @@
 """Модель с цифрой в конце не находится внутри более длинной: «a5» это не «a54»."""
 import pytest
 
-from lotvizor.normalize import title_has
+from lohvizor.normalize import title_has
 
 
 @pytest.mark.parametrize(("title", "query", "found"), [

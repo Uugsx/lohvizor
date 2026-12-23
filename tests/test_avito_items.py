@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from lotvizor.sources import avito
+from lohvizor.sources import avito
 
 
 def test_biggest_photo_is_taken():

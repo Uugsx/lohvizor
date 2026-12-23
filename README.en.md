@@ -1,4 +1,4 @@
-<h1 align="center">Lotvizor</h1>
+<h1 align="center">Lot(h)vizor</h1>
 
 <p align="center">
   <b>Classifieds prices from around the world in one window.</b><br>
@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Uugsx/lotvizor/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Uugsx/lotvizor?label=download&color=ff9f4a"></a>
-  <a href="https://github.com/Uugsx/lotvizor/actions/workflows/ci.yml"><img alt="Checks" src="https://github.com/Uugsx/lotvizor/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Uugsx/lohvizor/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Uugsx/lohvizor?label=download&color=ff9f4a"></a>
+  <a href="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml"><img alt="Checks" src="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-3ecf8e"></a>
 </p>
@@ -39,11 +39,11 @@ There is no shared server and no sign-up.
 ## Install
 
 Download the file for your system from
-**[Releases](https://github.com/Uugsx/lotvizor/releases/latest)**. No Python or terminal needed.
+**[Releases](https://github.com/Uugsx/lohvizor/releases/latest)**. No Python or terminal needed.
 
-- Windows: `Lotvizor-Setup.exe`
-- macOS: `Lotvizor-Apple-Silicon.dmg` or `Lotvizor-Intel.dmg`, drag Lotvizor to Applications
-- Linux: `Lotvizor-x86_64.AppImage`, run `chmod +x` on it first
+- Windows: `Lohvizor-Setup.exe`
+- macOS: `Lohvizor-Apple-Silicon.dmg` or `Lohvizor-Intel.dmg`, drag Lot(h)vizor to Applications
+- Linux: `Lohvizor-x86_64.AppImage`, run `chmod +x` on it first
 
 The app is not signed, so the system warns on first start. Windows: More info → Run anyway.
 macOS: System Settings → Privacy & Security → Open Anyway.
@@ -64,7 +64,7 @@ Then press “Watch” under a search, or send the bot `/new iphone 13 128`. Set
 with `/list`. Never share the token: whoever has it controls your bot. Revoke it with `/revoke`
 in @BotFather.
 
-To keep the bot running, tick “Start Lotvizor with the computer” on the Saved tab. The bot is
+To keep the bot running, tick “Start Lot(h)vizor with the computer” on the Saved tab. The bot is
 silent while the computer is off or asleep.
 
 ## Your own server
@@ -75,7 +75,7 @@ For round-the-clock work on Ubuntu 24.04 or Debian 12 (1 GB of memory is enough)
 sudo apt update && sudo apt install -y git
 ```
 ```bash
-git clone https://github.com/Uugsx/lotvizor && cd lotvizor && LANG=en_US.UTF-8 ./server.sh
+git clone https://github.com/Uugsx/lohvizor && cd lohvizor && LANG=en_US.UTF-8 ./server.sh
 ```
 
 The script asks for the bot token and installs a service that survives reboots. Turn the bot off on
@@ -89,13 +89,13 @@ http://127.0.0.1:8766:
 ssh -N -L 8766:127.0.0.1:8765 user@server-address
 ```
 
-Update: `git pull && ./server.sh`. Log: `journalctl -u lotvizor -f`.
+Update: `git pull && ./server.sh`. Log: `journalctl -u lohvizor -f`.
 
 ## Update and remove
 
 Update: install the new version over the old one. Settings, token and database live separately and are
-kept in `%LOCALAPPDATA%\Lotvizor` (Windows), `~/Library/Application Support/Lotvizor` (macOS) or
-`~/.local/share/lotvizor` (Linux). Remove: untick autostart, press “Turn off”, uninstall the app and
+kept in `%LOCALAPPDATA%\Lohvizor` (Windows), `~/Library/Application Support/Lohvizor` (macOS) or
+`~/.local/share/lohvizor` (Linux). Remove: untick autostart, press “Turn off”, uninstall the app and
 delete that folder if you no longer need the data.
 
 ## Responsibility

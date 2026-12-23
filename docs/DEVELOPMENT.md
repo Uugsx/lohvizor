@@ -1,6 +1,6 @@
 # Разработка
 
-Для тех, кто запускает lotvizor из исходников или правит код. Обычным пользователям хватит
+Для тех, кто запускает lohvizor из исходников или правит код. Обычным пользователям хватит
 [README](../README.md) и [инструкции](INSTALL.md).
 
 ## Окружение
@@ -14,7 +14,7 @@ make ui-test    # страница в jsdom на подставных площа
 
 `make ui-test` поднимает программу с выдуманными объявлениями (`tests/ui/serve.py`) и проходит
 страницу как пользователь: поиск, фильтры, «Показать ещё», «только с фото», недавние запросы,
-кнопку «Следить», все вкладки (и всё внутри «Перепродажи»), английский перевод. Любая ошибка JavaScript или
+кнопку «Следить», все вкладки (и спрятанные в «Настройках»), английский перевод. Любая ошибка JavaScript или
 непереведённая строка валит проверку. CI делает то же на Ubuntu.
 
 Нужен Python 3.11 или новее. Порядок работы, ветки и стиль описаны в [CONTRIBUTING.md](../CONTRIBUTING.md).
@@ -22,16 +22,16 @@ make ui-test    # страница в jsdom на подставных площа
 ## Команды
 
 ```bash
-.venv/bin/lotvizor config.yaml probe avito --query "iPhone 13" --limit 3   # проверить канал Avito
-.venv/bin/lotvizor config.yaml once                                        # разовый прогон поисков из конфига
-.venv/bin/lotvizor config.yaml watch --interval 300                        # то же по кругу
-.venv/bin/lotvizor config.yaml ui --port 8765                              # веб-приложение
-.venv/bin/lotvizor config.yaml bot                                         # Telegram-бот, docs/BOT.md
-.venv/bin/lotvizor config.example.yaml demo                                # конвейер на фикстурах, без сети
+.venv/bin/lohvizor config.yaml probe avito --query "iPhone 13" --limit 3   # проверить канал Avito
+.venv/bin/lohvizor config.yaml once                                        # разовый прогон поисков из конфига
+.venv/bin/lohvizor config.yaml watch --interval 300                        # то же по кругу
+.venv/bin/lohvizor config.yaml ui --port 8765                              # веб-приложение
+.venv/bin/lohvizor config.yaml bot                                         # Telegram-бот, docs/BOT.md
+.venv/bin/lohvizor config.example.yaml demo                                # конвейер на фикстурах, без сети
 ```
 
 Остальные команды: `init`, `report`, `fx`, `start`, `launch`, `stop`, `setup`, `shortcut`,
-`autostart`. Справка: `lotvizor --help`.
+`autostart`. Справка: `lohvizor --help`.
 
 `once` пишет в лог `fetched/stored/pairs/errors` по каждому поиску, `--search имя` ограничивает
 прогон одним поиском. `report` печатает верхние пары из базы.
@@ -54,7 +54,7 @@ searches:
 
 Экономика (`econ`), пороги сопоставления (`match`), таймауты и прокси (`http`) и канал Avito
 (`avito`) настраиваются там же. Токен Telegram берётся из окружения (`TG_TOKEN`, `TG_CHAT`), их
-записывает в `.env` команда `lotvizor setup`, образец в `.env.example`.
+записывает в `.env` команда `lohvizor setup`, образец в `.env.example`.
 
 ## Устройство
 
@@ -76,7 +76,7 @@ searches:
 
 ## Выпуск версии
 
-1. Подними версию в `pyproject.toml` и `src/lotvizor/__init__.py`, допиши `CHANGELOG.md`.
+1. Подними версию в `pyproject.toml` и `src/lohvizor/__init__.py`, допиши `CHANGELOG.md`.
 2. Слей изменения в `main`.
 3. Поставь тег `vX.Y.Z` и отправь его: `git tag v1.2.0 && git push origin v1.2.0`.
 

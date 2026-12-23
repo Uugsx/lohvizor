@@ -1,6 +1,6 @@
 """Бот не перечисляет полсотни площадок, когда начинает сравнение."""
-from lotvizor import sources
-from lotvizor.i18n import english
+from lohvizor import sources
+from lohvizor.i18n import english
 
 from .test_bot import CHAT, say
 

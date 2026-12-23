@@ -6,10 +6,10 @@ import sys
 
 import pytest
 
-from lotvizor import cli, setup
-from lotvizor.bot import Bot
-from lotvizor.config import load
-from lotvizor.db import Db
+from lohvizor import cli, setup
+from lohvizor.bot import Bot
+from lohvizor.config import load
+from lohvizor.db import Db
 
 from .test_bot import FakeTg
 from .test_smoke import StubFx
@@ -71,10 +71,10 @@ def test_wizard_links_only_owner(tmp_path, monkeypatch, capsys):
 
 
 def test_autostart_files():
-    command = ["/путь с пробелом/python", "-m", "lotvizor", "100%.yaml"]
+    command = ["/путь с пробелом/python", "-m", "lohvizor", "100%.yaml"]
     assert plistlib.loads(setup.autostart_body(command, "darwin"))["ProgramArguments"] == command
     unit = setup.autostart_body(command, "linux").decode()
-    assert 'ExecStart="/путь с пробелом/python" "-m" "lotvizor" "100%%.yaml"' in unit
+    assert 'ExecStart="/путь с пробелом/python" "-m" "lohvizor" "100%%.yaml"' in unit
     vbs = setup.autostart_body(command, "win32").decode("utf-16")
     assert '.Run """/путь с пробелом/python"" ""-m""' in vbs
 
@@ -97,23 +97,23 @@ def test_old_database_is_picked_up(tmp_path):
     path = tmp_path / "config.yaml"
     setup.ensure_config(path)
     assert load(path).db.name == "arbix.sqlite3"
-    (tmp_path / "data" / "lotvizor.sqlite3").touch()
-    assert load(path).db.name == "lotvizor.sqlite3"
+    (tmp_path / "data" / "lohvizor.sqlite3").touch()
+    assert load(path).db.name == "lohvizor.sqlite3"
 
 
 def test_shortcut_files(tmp_path):
-    command = ["/моя папка/python", "-m", "lotvizor"]
-    assert 'Exec="/моя папка/python" "-m" "lotvizor"\n' in setup.linux_entry(command, tmp_path / "i.png")
-    app = tmp_path / "Рабочий стол" / "Lotvizor.app"
+    command = ["/моя папка/python", "-m", "lohvizor"]
+    assert 'Exec="/моя папка/python" "-m" "lohvizor"\n' in setup.linux_entry(command, tmp_path / "i.png")
+    app = tmp_path / "Рабочий стол" / "Lot(h)vizor.app"
     app.parent.mkdir()
     old = app.with_suffix(".command")
-    old.write_text("exec python -m lotvizor x start", encoding="utf-8")
+    old.write_text("exec python -m lohvizor x start", encoding="utf-8")
     setup.mac_app(app, command)
     setup.mac_app(app, command)  # повторное создание не падает
     assert not old.exists()
-    assert plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleExecutable"] == "lotvizor"
-    assert "'/моя папка/python' -m lotvizor ||" in (app / "Contents/MacOS/lotvizor").read_text(encoding="utf-8")
-    assert (app / "Contents/Resources/lotvizor.icns").read_bytes()[:4] == b"icns"
+    assert plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleExecutable"] == "lohvizor"
+    assert "'/моя папка/python' -m lohvizor ||" in (app / "Contents/MacOS/lohvizor").read_text(encoding="utf-8")
+    assert (app / "Contents/Resources/lohvizor.icns").read_bytes()[:4] == b"icns"
 
 
 def test_launch_starts_background_once(tmp_path, monkeypatch):

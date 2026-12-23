@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import flip, server, shops
-from lotvizor.db import Db
-from lotvizor.i18n import english
-from lotvizor.models import Listing
-from lotvizor.sources import avito
+from lohvizor import flip, server, shops
+from lohvizor.db import Db
+from lohvizor.i18n import english
+from lohvizor.models import Listing
+from lohvizor.sources import avito
 
 from .test_server import yaml_cfg
 
@@ -153,7 +153,7 @@ def test_empty_word_shows_similar(db):
 
 def test_page_api(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fetcher = Net()
+    api.lohvizor.fetcher = Net()
     web = TestClient(api)
     item = web.post("/api/shops", json={"url": URL}).json()["id"]
     assert web.get("/api/shops").json()["items"][0]["title"] == "Наушники AKG K361"
@@ -161,7 +161,7 @@ def test_page_api(tmp_path):
     assert refused.status_code == 422
     assert "не пускает" in refused.json()["detail"]
     assert web.delete(f"/api/shops/{item}").json() == {"ok": True}
-    api.lotvizor.fetcher.pages[shops.PEPPER + "/new"] = CARD.format(n=1, title="Наушники AKG", price="500")
+    api.lohvizor.fetcher.pages[shops.PEPPER + "/new"] = CARD.format(n=1, title="Наушники AKG", price="500")
     word = web.post("/api/shops/words", json={"words": "наушники akg"}).json()["id"]
     assert len(web.get("/api/shops").json()["words"][0]["found"]) == 1
     web.delete(f"/api/shops/words/{word}")

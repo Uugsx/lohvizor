@@ -4,11 +4,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from lotvizor import compare, flip, life, sites, sources, stock
-from lotvizor.config import load
-from lotvizor.db import Db
-from lotvizor.normalize import norm_text
-from lotvizor.sources import olx
+from lohvizor import compare, flip, life, sites, sources, stock
+from lohvizor.config import load
+from lohvizor.db import Db
+from lohvizor.normalize import norm_text
+from lohvizor.sources import olx
 
 from . import test_watch_input
 from .test_flip import lot, market
@@ -133,7 +133,7 @@ def test_stock_and_sites_api(web, monkeypatch):
     assert web.post("/api/stock", json={"name": "Л", "buy_rub": 0}).status_code == 422
     assert web.post("/api/section", json={"source": "avito"}).status_code == 422
     monkeypatch.setattr(sources, "fetch", lambda key, *a, **k: iter([lot(1)] if key == "olx" else []))
-    db = web.app.lotvizor.db
+    db = web.app.lohvizor.db
     for key in ("olx", "avito", "kijiji"):
         put(db, lot(7, source=key), 100)
     assert {r["source"] for r in web.get("/api/listings?source=olx,avito").json()} == {"olx", "avito"}

@@ -4,8 +4,8 @@ import time
 
 import pytest
 
-from lotvizor.bot import ago
-from lotvizor.i18n import english
+from lohvizor.bot import ago
+from lohvizor.i18n import english
 
 from .test_bot import running
 

@@ -6,15 +6,15 @@ import threading
 import pytest
 import yaml
 
-from lotvizor import server
-from lotvizor.config import load
+from lohvizor import server
+from lohvizor.config import load
 
 from .test_server import yaml_cfg
 
 
 def test_parallel_saves_keep_config_valid(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    app = api.lotvizor
+    app = api.lohvizor
     errors = []
 
     def save(key, value):
@@ -39,10 +39,10 @@ def test_busy_file_is_retried(tmp_path, monkeypatch):
     """На Windows файл, который сейчас читает бот, подменить нельзя: пробуем ещё раз."""
     import os as _os
 
-    from lotvizor import server as srv
+    from lohvizor import server as srv
 
     api = srv.create_app(str(yaml_cfg(tmp_path)))
-    app = api.lotvizor
+    app = api.lohvizor
     real, calls = _os.replace, []
 
     def flaky(src, dst):

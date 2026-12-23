@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from lotvizor import catalog
-from lotvizor import relay as relay_mod
+from lohvizor import catalog
+from lohvizor import relay as relay_mod
 
 HOME = """<a href="/elektronika/">Электроника</a><a href="/tashkent/">Ташкент</a>
 <a href="/pomoshch/">Помощь</a><a href="/dom-i-sad/">Дом и сад</a><a href="/oz/">uz</a>"""

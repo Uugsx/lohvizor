@@ -14,12 +14,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-TITLE = "Lotvizor"
+TITLE = "Lot(h)vizor"
 SIZE, SMALLEST = (1240, 860), (420, 520)
 LOOK_AGAIN = 2.0      # сек между проверками, работает ли программа
 GONE = 3              # столько отказов подряд: программу выключили, окну показывать нечего
 CHECK_TIMEOUT = 60.0  # сборка на чужой машине открывает первое окно небыстро
-BYE = 4.0             # сек, чтобы прочитать «Lotvizor выключен»
+BYE = 4.0             # сек, чтобы прочитать «Lot(h)vizor выключен»
 WEBVIEW2_MAJOR = 86   # первая выпущенная версия движка
 DOTNET_462 = 394802   # номер выпуска .NET 4.6.2 в реестре
 _DOTNET = r"Microsoft\NET Framework Setup\NDP\v4\Full"
@@ -52,8 +52,8 @@ def has_webview2(platform: str = sys.platform) -> bool:
 
 
 def possible(platform: str = sys.platform) -> bool:
-    """LOTVIZOR_BROWSER=1 возвращает прежнее поведение: страница в браузере."""
-    if os.environ.get("LOTVIZOR_BROWSER"):
+    """LOHVIZOR_BROWSER=1 возвращает прежнее поведение: страница в браузере."""
+    if os.environ.get("LOHVIZOR_BROWSER"):
         return False
     return platform == "darwin" or (platform == "win32" and has_webview2())
 

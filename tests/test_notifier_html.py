@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from html.parser import HTMLParser
 
-from lotvizor.econ import Deal
-from lotvizor.notifier import Notifier
+from lohvizor.econ import Deal
+from lohvizor.notifier import Notifier
 
 
 class Strict(HTMLParser):

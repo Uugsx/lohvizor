@@ -36,7 +36,7 @@ README и UI — по-русски. Форматирование `ruff format`, 
 ## Тесты
 
 `pytest` из корня, фикстуры — `tests/fixtures/`, сеть подменяется заглушками
-(`StubFx`, `api.lotvizor`), БД — временная. Юнит не имеет права ходить в интернет
+(`StubFx`, `api.lohvizor`), БД — временная. Юнит не имеет права ходить в интернет
 без маркера `live`. Затронул сопоставление — добавь случай в `MatchTest`;
 затронул формулу — правь `EconTest` вместе с кодом, в одном коммите.
 
@@ -56,7 +56,7 @@ README и UI — по-русски. Форматирование `ruff format`, 
 
 Секреты и токены в коде. Закомментированный код вместо удаления. Зависимость без
 причины. Парсер без фикстуры и без теста. Правку весов сопоставления без
-обновления `MATCHING.md` и без прогона `lotvizor demo`.
+обновления `MATCHING.md` и без прогона `lohvizor demo`.
 
 ## Вопросы
 
@@ -65,8 +65,8 @@ README и UI — по-русски. Форматирование `ruff format`, 
 
 ## Выпуск версии
 
-1. Подними номер в `src/lotvizor/__init__.py` и `pyproject.toml`, опиши изменения в `CHANGELOG.md`.
+1. Подними номер в `src/lohvizor/__init__.py` и `pyproject.toml`, опиши изменения в `CHANGELOG.md`.
 2. Влей в `main` и поставь метку: `git tag v1.2.3 && git push origin v1.2.3`.
 3. `.github/workflows/release.yml` соберёт приложения, проверит их запуск и выложит релиз.
 
-Собрать у себя: `pip install . pyinstaller && pyinstaller packaging/lotvizor.spec`, результат в `dist/`.
+Собрать у себя: `pip install . pyinstaller && pyinstaller packaging/lohvizor.spec`, результат в `dist/`.

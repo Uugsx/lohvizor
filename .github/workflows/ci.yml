@@ -37,21 +37,21 @@ jobs:
         run: |
           ruff check .
           pyflakes src tests packaging
-          mypy src/lotvizor
+          mypy src/lohvizor
       - name: тесты
         run: pytest --cov --cov-report=xml
       - name: установщик и запуск
         run: |
           python install.py --no-setup
-          lotvizor config.example.yaml demo
+          lohvizor config.example.yaml demo
       - name: служба на Linux-сервере
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
           ./server.sh --no-setup
-          systemctl is-active lotvizor
+          systemctl is-active lohvizor
           ./server.sh --no-setup
-          sudo journalctl -u lotvizor -n 20 --no-pager
-          sudo systemctl disable --now lotvizor
+          sudo journalctl -u lohvizor -n 20 --no-pager
+          sudo systemctl disable --now lohvizor
       - name: страница в jsdom
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |

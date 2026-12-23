@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import time
 
-from lotvizor.db import Db
-from lotvizor.models import Listing
+from lohvizor.db import Db
+from lohvizor.models import Listing
 
 
 def test_housekeep_drops_only_stale_and_untouched(tmp_path):

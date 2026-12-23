@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from lotvizor import cli
-from lotvizor.db import Db
-from lotvizor.fx import Fx
+from lohvizor import cli
+from lohvizor.db import Db
+from lohvizor.fx import Fx
 
 
 def broken():

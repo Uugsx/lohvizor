@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from lotvizor.db import Db
+from lohvizor.db import Db
 
 
 def test_fresh_listings_query_uses_index(tmp_path):

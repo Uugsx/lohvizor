@@ -1,7 +1,7 @@
 """«Куплю», «ищу», муляжи и подделки не попадают ни в сравнение цен, ни в слежение."""
 import pytest
 
-from lotvizor.compare import for_sale, relevant
+from lohvizor.compare import for_sale, relevant
 
 from .test_bot import lot, running
 

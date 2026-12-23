@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from lotvizor import compare, sources
-from lotvizor.db import Db
+from lohvizor import compare, sources
+from lohvizor.db import Db
 
 from .test_platforms import lots
 from .test_smoke import StubFx, make_cfg

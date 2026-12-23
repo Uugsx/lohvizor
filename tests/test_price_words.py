@@ -1,7 +1,7 @@
 """Цена в запросе: «$500», «500 долларов», «5 mln so'm», «5 mln gacha»."""
 import pytest
 
-from lotvizor.bot import split_price
+from lohvizor.bot import split_price
 
 
 @pytest.mark.parametrize(("text", "price"), [

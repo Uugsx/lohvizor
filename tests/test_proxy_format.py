@@ -1,7 +1,7 @@
 """Прокси в виде, как их дают продавцы: «host:port:user:pass» или без схемы."""
 import pytest
 
-from lotvizor.config import proxy_url
+from lohvizor.config import proxy_url
 
 
 @pytest.mark.parametrize(("text", "url"), [
@@ -18,7 +18,7 @@ def test_proxy_url(text, url):
 
 
 def test_config_gives_urls(tmp_path):
-    from lotvizor.config import load
+    from lohvizor.config import load
 
     cfg = tmp_path / "config.yaml"
     cfg.write_text("http:\n  proxies:\n    - 1.2.3.4:8080:user:pass\n    - ''\n", encoding="utf-8")

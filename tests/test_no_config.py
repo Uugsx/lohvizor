@@ -1,5 +1,5 @@
 """Без config.yaml команды не падают трассировкой: demo и ui создают настройки, остальные подсказывают."""
-from lotvizor import cli
+from lohvizor import cli
 
 
 def test_report_without_config_explains(tmp_path, monkeypatch, capsys):
@@ -8,7 +8,7 @@ def test_report_without_config_explains(tmp_path, monkeypatch, capsys):
     assert cli.main(["report"]) == 1
     out = capsys.readouterr().out
     assert "Не найден файл настроек" in out
-    assert "lotvizor start" in out
+    assert "lohvizor start" in out
     assert not (tmp_path / "config.yaml").exists()
 
 

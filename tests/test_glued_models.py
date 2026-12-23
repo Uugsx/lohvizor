@@ -1,8 +1,8 @@
 """«iPhone13ProMax» слитно и «S24+» с плюсом понимаются как модель и версия."""
 import pytest
 
-from lotvizor.compare import relevant
-from lotvizor.normalize import norm_text
+from lohvizor.compare import relevant
+from lohvizor.normalize import norm_text
 
 
 @pytest.mark.parametrize(("title", "query", "ok"), [

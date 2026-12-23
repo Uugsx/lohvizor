@@ -100,7 +100,7 @@ async function loadMarkets() {
   catch (e) { marketBusy = false; box.replaceChildren(el("p", "note", "Не получилось: " + e.message)); return; } // вкладку могли открыть ссылкой до загрузки списка площадок
   const all = state.sources.filter((s) => s.shop), own = all.filter((s) => s.country === home.country);
   // магазины своей страны ищут в своей валюте: чужие мешали бы, но если своих нет — показываем все
-  const shops = own.length ? own : all, form = el("form", "own-form"), q = el("input", null), go = el("button", "btn", "Найти");
+  const shops = own.length ? own : all, form = el("form", "own-form"), q = el("input", null), go = el("button", "btn primary", "Найти");
   const note = el("p", "note"), out = el("div");
   note.setAttribute("role", "status");
   q.id = "market-q"; q.maxLength = 100; q.required = true; q.placeholder = "playstation 5";
@@ -147,7 +147,7 @@ async function loadMarkets() {
   });
   // ни один не отмечен — «Найти» сразу отвечает отказом: отмечаем хотя бы первый магазин страны
   if (shops.length && !shops.some((s) => s.enabled)) chips.querySelector("input").checked = true;
-  box.replaceChildren(where, head, form, note, chips, out);
+  head.className = "muted"; box.replaceChildren(...(own.length ? [] : [where]), form, chips, note, out, head);
   out.append(el("p", "muted", "Напиши товар и нажми «Найти»."));
   marketBusy = false;
 }
@@ -155,7 +155,7 @@ function drawMarketList(shops, items, out, keys) {
   if (!items.length) {
     // без ключа магазин отвечает пусто, а не ошибкой: иначе человек ищет поломку у себя
     const mute = (keys || []).filter((k) => (shops.find((s) => s.key === k) || {}).keyless);
-    const why = mute.length === keys?.length && mute.length ? " Этому магазину нужен ключ: впиши EBAY_OAUTH_TOKEN в файл .env рядом с config.yaml и перезапусти программу." : " Магазин мог не пустить: посмотри его состояние на вкладке «Площадки».";
+    const why = mute.length === keys?.length && mute.length ? " Этому магазину нужен ключ: впиши EBAY_OAUTH_TOKEN в файл .env рядом с config.yaml и перезапусти программу." : " Магазин мог не пустить: посмотри его состояние в «Настройках», «Проверить площадки».";
     out.replaceChildren(el("p", "muted", "Пусто." + why)); return;
   }
   out.replaceChildren(...items.map((x) => {

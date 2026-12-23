@@ -9,15 +9,15 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from lotvizor import engine, normalize, server
-from lotvizor.config import Search, SourceQuery
-from lotvizor.db import Db
-from lotvizor.econ import Deal
-from lotvizor.fx import Fx
-from lotvizor.http_client import Fetcher
-from lotvizor.models import Listing
-from lotvizor.notifier import Notifier
-from lotvizor.sources import avito, olx
+from lohvizor import engine, normalize, server
+from lohvizor.config import Search, SourceQuery
+from lohvizor.db import Db
+from lohvizor.econ import Deal
+from lohvizor.fx import Fx
+from lohvizor.http_client import Fetcher
+from lohvizor.models import Listing
+from lohvizor.notifier import Notifier
+from lohvizor.sources import avito, olx
 
 from .test_server import yaml_cfg
 from .test_smoke import NeverNet, NoNet, StubFx, StubNotifier, make_cfg
@@ -32,9 +32,9 @@ def put(db, source, ext_id, title, rub, **kw):
 @pytest.fixture
 def web(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
-    yield api.lotvizor, TestClient(api)
-    api.lotvizor.db.close()
+    api.lohvizor.fx = StubFx()
+    yield api.lohvizor, TestClient(api)
+    api.lohvizor.db.close()
 
 
 def test_proxy_reaches_request(tmp_path):

@@ -816,7 +816,7 @@ class Bot:
         if chat not in self.chats:
             if text.startswith("/start"):
                 self.say(chat, f"Доступ закрыт. chat_id этого чата: <code>{chat}</code>\n"
-                               "Владельцу: запусти lotvizor setup или добавь его в bot.chat_ids.")
+                               "Владельцу: запусти lohvizor setup или добавь его в bot.chat_ids.")
             return
         if text.startswith("/"):
             self.pending.pop(chat, None)
@@ -1225,7 +1225,7 @@ def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
     tg_cfg = (cfg.notify or {}).get("telegram") or {}
     token = os.environ.get(tg_cfg.get("token_env") or "TG_TOKEN", "")
     if not token:
-        print("нет TG_TOKEN: настрой бота командой lotvizor setup")
+        print("нет TG_TOKEN: настрой бота командой lohvizor setup")
         return 2
     chats = {str(c).strip() for c in cfg.bot.get("chat_ids") or []}
     chats |= set(split_words(os.environ.get(tg_cfg.get("chat_id_env") or "TG_CHAT", "")))
@@ -1233,7 +1233,7 @@ def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
     bot = Bot(cfg, db, fetcher, fx, tg, chats)
     bot.show_commands()
     print(f"бот запущен, чатов с доступом: {len(chats)}"
-          + ("" if chats else ". Привязать чат: lotvizor setup"))
+          + ("" if chats else ". Привязать чат: lohvizor setup"))
     stop = threading.Event()
     threading.Thread(target=bot.scan_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=shops.watch, args=(db, fetcher, announcer(cfg), stop), daemon=True).start()

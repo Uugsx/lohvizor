@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import server
+from lohvizor import server
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx
@@ -11,10 +11,10 @@ from .test_smoke import StubFx
 @pytest.fixture
 def web(tmp_path, monkeypatch):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
-    monkeypatch.setattr(type(api.lotvizor.cfg), "tg", lambda self: ("t", "42"))
+    api.lohvizor.fx = StubFx()
+    monkeypatch.setattr(type(api.lohvizor.cfg), "tg", lambda self: ("t", "42"))
     yield TestClient(api)
-    api.lotvizor.db.close()
+    api.lohvizor.db.close()
 
 
 def test_reversed_limits_are_swapped(web):

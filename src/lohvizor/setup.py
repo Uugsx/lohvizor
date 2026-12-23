@@ -18,7 +18,7 @@ from .bot import Telegram
 from .i18n import echo, tr
 
 LINK_TIMEOUT = 300  # сек: сколько ждём нажатия «Старт» в Telegram
-SERVICE = "com.lotvizor.start"
+SERVICE = "com.lohvizor.start"
 
 
 # --- файлы --------------------------------------------------------------
@@ -140,7 +140,7 @@ def setup(config: str, token_env: str = "TG_TOKEN", chat_env: str = "TG_CHAT") -
     if not token:
         got = ask_token()
         if not got:
-            echo("Бот пропущен. Вернуться к нему: lotvizor setup")
+            echo("Бот пропущен. Вернуться к нему: lohvizor setup")
             return 0
         token, name = got
         save_env(env, {token_env: token, chat_env: ""})
@@ -151,7 +151,7 @@ def setup(config: str, token_env: str = "TG_TOKEN", chat_env: str = "TG_CHAT") -
         tg = Telegram(token)
         chat = wait_chat(tg, code)
         if not chat:
-            echo("Не дождался. Запусти ещё раз: lotvizor setup")
+            echo("Не дождался. Запусти ещё раз: lohvizor setup")
             return 1
         save_env(env, {chat_env: chat})
         tg.call("sendMessage", {"chat_id": chat, "text": "Готово, бот привязан к этому чату. "
@@ -172,23 +172,23 @@ def program() -> list[str]:
     """Чем запускать программу: собранным приложением или Python с модулем."""
     if getattr(sys, "frozen", False):
         return [os.environ.get("APPIMAGE") or sys.executable]  # AppImage распакован лишь на время работы
-    return [str(quiet_python()), "-m", "lotvizor"]
+    return [str(quiet_python()), "-m", "lohvizor"]
 
 
 def start_command(config: str) -> list[str]:
     cfg = Path(config).expanduser().resolve()
     return [*program(), str(cfg), "start", "--no-browser",
-            "--log", str(cfg.parent / "data" / "lotvizor.log")]
+            "--log", str(cfg.parent / "data" / "lohvizor.log")]
 
 
 def autostart_file(platform: str = sys.platform) -> Path:
     if platform == "win32":
         base = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
-        return base / "Microsoft/Windows/Start Menu/Programs/Startup/lotvizor.vbs"
+        return base / "Microsoft/Windows/Start Menu/Programs/Startup/lohvizor.vbs"
     if platform == "darwin":
         return Path.home() / "Library/LaunchAgents" / f"{SERVICE}.plist"
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-    return base / "systemd/user/lotvizor.service"
+    return base / "systemd/user/lohvizor.service"
 
 
 def _quoted(command: list[str]) -> str:
@@ -206,7 +206,7 @@ def autostart_body(command: list[str], platform: str = sys.platform) -> bytes:
         return plistlib.dumps({"Label": SERVICE, "ProgramArguments": command,
                                "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}})
     line = _quoted(command).replace("$", "$$")
-    return ("[Unit]\nDescription=lotvizor\nAfter=network-online.target\n\n"
+    return ("[Unit]\nDescription=lohvizor\nAfter=network-online.target\n\n"
             f"[Service]\nExecStart={line}\nRestart=on-failure\nRestartSec=10\n\n"
             "[Install]\nWantedBy=default.target\n").encode()
 
@@ -214,38 +214,38 @@ def autostart_body(command: list[str], platform: str = sys.platform) -> bytes:
 # пути идут через окружение: так в PowerShell не нужно экранировать кавычки и кириллицу
 WINDOWS_LINK = (
     "$s = New-Object -ComObject WScript.Shell; "
-    "$l = $s.CreateShortcut((Join-Path $s.SpecialFolders('Desktop') 'Lotvizor.lnk')); "
+    "$l = $s.CreateShortcut((Join-Path $s.SpecialFolders('Desktop') 'Lot(h)vizor.lnk')); "
     "$l.TargetPath = $env:LV_EXE; $l.Arguments = $env:LV_ARGS; $l.WorkingDirectory = $env:LV_DIR; $l.IconLocation = $env:LV_ICON; $l.Save()")
 
 
 def shortcut_file() -> Path:
     if sys.platform == "darwin":
-        return Path.home() / "Desktop" / "Lotvizor.app"
+        return Path.home() / "Desktop" / "Lot(h)vizor.app"
     base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    return base / "applications" / "lotvizor.desktop"
+    return base / "applications" / "lohvizor.desktop"
 
 
 def mac_app(path: Path, command: list[str]) -> None:
     """Обычная программа для macOS: без терминала, запускает фоновый процесс и выходит."""
     old = path.with_suffix(".command")  # ярлык прошлой версии открывал терминал
-    if old.is_file() and "-m lotvizor" in old.read_text(encoding="utf-8", errors="replace"):
+    if old.is_file() and "-m lohvizor" in old.read_text(encoding="utf-8", errors="replace"):
         old.unlink()
-    exe = path / "Contents/MacOS/lotvizor"
+    exe = path / "Contents/MacOS/lohvizor"
     exe.parent.mkdir(parents=True, exist_ok=True)
     (path / "Contents/Resources").mkdir(exist_ok=True)
-    (path / "Contents/Resources/lotvizor.icns").write_bytes(icon.icns())
+    (path / "Contents/Resources/lohvizor.icns").write_bytes(icon.icns())
     (path / "Contents/Info.plist").write_bytes(plistlib.dumps({
-        "CFBundleName": "Lotvizor", "CFBundleIdentifier": "com.lotvizor.app",
-        "CFBundleExecutable": "lotvizor", "CFBundleIconFile": "lotvizor",
+        "CFBundleName": "Lot(h)vizor", "CFBundleIdentifier": "com.lohvizor.app",
+        "CFBundleExecutable": "lohvizor", "CFBundleIconFile": "lohvizor",
         "CFBundlePackageType": "APPL", "CFBundleShortVersionString": __version__, "LSUIElement": True}))
     exe.write_text(
-        f"#!/bin/sh\n{shlex.join(command)} || osascript -e 'display alert \"Lotvizor не запустился\" "
-        "message \"Подробности в файле data/lotvizor.log в папке программы.\"'\n", encoding="utf-8")
+        f"#!/bin/sh\n{shlex.join(command)} || osascript -e 'display alert \"Lot(h)vizor не запустился\" "
+        "message \"Подробности в файле data/lohvizor.log в папке программы.\"'\n", encoding="utf-8")
     exe.chmod(0o755)
 
 
 def linux_entry(command: list[str], icon_path: Path) -> str:
-    return ("[Desktop Entry]\nType=Application\nName=Lotvizor\nTerminal=false\n"
+    return ("[Desktop Entry]\nType=Application\nName=Lot(h)vizor\nTerminal=false\n"
             f"Icon={icon_path}\nExec={_quoted(command)}\n")
 
 
@@ -257,9 +257,9 @@ def shortcut(config: str) -> int:
     try:
         data.mkdir(parents=True, exist_ok=True)
         if sys.platform == "win32":
-            (data / "lotvizor.ico").write_bytes(icon.ico())
+            (data / "lohvizor.ico").write_bytes(icon.ico())
             env = {**os.environ, "LV_EXE": command[0], "LV_DIR": str(cfg.parent),
-                   "LV_ICON": str(data / "lotvizor.ico"), "LV_ARGS": subprocess.list2cmdline(command[1:])}
+                   "LV_ICON": str(data / "lohvizor.ico"), "LV_ARGS": subprocess.list2cmdline(command[1:])}
             if not _run("powershell", "-NoProfile", "-Command", WINDOWS_LINK, env=env):
                 raise OSError(0, "Windows не разрешила")
         elif sys.platform == "darwin":
@@ -267,13 +267,13 @@ def shortcut(config: str) -> int:
         else:
             path = shortcut_file()
             path.parent.mkdir(parents=True, exist_ok=True)
-            (data / "lotvizor.png").write_bytes(icon.png(256))
-            path.write_text(linux_entry(command, data / "lotvizor.png"), encoding="utf-8")
+            (data / "lohvizor.png").write_bytes(icon.png(256))
+            path.write_text(linux_entry(command, data / "lohvizor.png"), encoding="utf-8")
             path.chmod(0o755)
     except OSError as exc:
         echo(f"Ярлык не создался ({exc.strerror}), запускай start.bat или start.sh")
         return 1
-    echo("Ярлык Lotvizor " + ("есть в меню программ." if sys.platform.startswith("linux")
+    echo("Ярлык Lot(h)vizor " + ("есть в меню программ." if sys.platform.startswith("linux")
                                else "лежит на рабочем столе."))
     return 0
 
@@ -308,7 +308,7 @@ def autostart(config: str, enable: bool, now: bool = True) -> int:
         _run("launchctl", "bootout", f"{domain}/{SERVICE}")
     if not enable:
         if linux:
-            _run("systemctl", "--user", "disable", *at_once, "lotvizor")
+            _run("systemctl", "--user", "disable", *at_once, "lohvizor")
         path.unlink(missing_ok=True)
         echo("Автозапуск выключен.")
         return 0
@@ -319,7 +319,7 @@ def autostart(config: str, enable: bool, now: bool = True) -> int:
     ok = True  # Windows и macOS сами прочитают файл при следующем входе
     if linux:
         ok = _run("systemctl", "--user", "daemon-reload") \
-            and _run("systemctl", "--user", "enable", *at_once, "lotvizor")
+            and _run("systemctl", "--user", "enable", *at_once, "lohvizor")
     elif now:
         ok = _run("wscript.exe", str(path)) if not domain else _run("launchctl", "bootstrap", domain, str(path))
     if not ok:

@@ -2,7 +2,7 @@
 переключение на поиск. Магазины при этом не уезжают в общий список площадок."""
 from pathlib import Path
 
-WEB = Path(__file__).resolve().parents[1] / "src" / "lotvizor" / "web"
+WEB = Path(__file__).resolve().parents[1] / "src" / "lohvizor" / "web"
 
 
 def test_hash_opens_tab_after_boot():

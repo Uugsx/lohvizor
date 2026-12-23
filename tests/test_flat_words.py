@@ -1,7 +1,7 @@
 """Квартиры: «2 xonali kvartira» и «2-комн. квартира» находятся по «2 комнатная квартира»."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query"), [

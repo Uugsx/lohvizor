@@ -3,8 +3,8 @@ requires = ["hatchling>=1.25"]
 build-backend = "hatchling.build"
 
 [project]
-name = "lotvizor"
-version = "1.4.0"
+name = "lohvizor"
+version = "1.5.0"
 description = "Цены с 52 досок объявлений в 41 стране: сравнение, фильтры, слежение в Telegram и расчёт перепродажи"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -46,20 +46,20 @@ dev = [
 ]
 
 [project.scripts]
-lotvizor = "lotvizor.cli:main"
+lohvizor = "lohvizor.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Uugsx/lotvizor"
-Issues = "https://github.com/Uugsx/lotvizor/issues"
+Homepage = "https://github.com/Uugsx/lohvizor"
+Issues = "https://github.com/Uugsx/lohvizor/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/lotvizor"]
+packages = ["src/lohvizor"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"config.example.yaml" = "lotvizor/config.example.yaml"
+"config.example.yaml" = "lohvizor/config.example.yaml"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/lotvizor", "tests", "docs", "README.md", "config.example.yaml"]
+include = ["src/lohvizor", "tests", "docs", "README.md", "config.example.yaml"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"
@@ -69,8 +69,8 @@ addopts = "-q --strict-markers"
 markers = ["live: тесты, которым нужен интернет"]
 
 [tool.coverage.run]
-source = ["lotvizor"]
-omit = ["src/lotvizor/web/*"]
+source = ["lohvizor"]
+omit = ["src/lohvizor/web/*"]
 
 [tool.ruff]
 line-length = 100

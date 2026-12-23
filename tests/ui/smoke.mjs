@@ -20,6 +20,7 @@ async function open(lang) {
       w.localStorage.setItem("lang", lang);
       w.matchMedia = (q) => ({ matches: q.includes("light"), addEventListener() {} });  // система со светлой темой
       w.HTMLElement.prototype.scrollIntoView = () => {};
+      w.scrollTo = () => {};
       w.URL.createObjectURL = () => "blob:x";
       w.URL.revokeObjectURL = () => {};
     },
@@ -37,12 +38,42 @@ async function search({ w, d }, query) {
   for (let i = 0; i < 120 && $("#home-go").disabled; i++) await sleep(250);
 }
 
+// каждое дело мамонта запускается, нарисовано и сказано на языке страницы; куча остаётся и убирается
+async function pet(w, d) {
+  const $ = (s) => d.querySelector(s), names = Object.keys(w.pet.acts), said = new Set();
+  $("#mammoth").click();
+  check(!$("#pet-menu").hidden && $("#pet-menu").querySelectorAll("button").length === 4, "нет ухода за мамонтом");
+  check(names.length >= 50, "мало дел у мамонта: " + names.length);
+  for (const name of names) {
+    const a = w.pet.acts[name];
+    w.pet.play(name);
+    check(!a.by || $("#mammoth .stuff").childElementCount, "нет предметов: " + name);
+    check(!a.worn || $("#mammoth .worn").childElementCount, "ничего не надел: " + name);
+    check(a.by || a.worn || a.move || a.pose, "дело без движения: " + name);
+    await sleep(5); said.add($("#joke").textContent);
+  }
+  w.pet.halt();
+  check(!$("#mammoth .stuff, #mammoth .worn"), "предметы не убрались");
+  const before = w.pet.life.piles;
+  w.pet.acts.poop.done();
+  check(d.querySelectorAll(".pile").length === before + 1, "кучи нет");
+  $(".pile").click();
+  check(d.querySelectorAll(".pile").length === before && w.pet.life.cleaned >= 1, "куча не убралась");
+  return said;
+}
+
 async function russian() {
   const page = await open("ru");
   const { w, d } = page, $ = (s) => d.querySelector(s), all = (s) => [...d.querySelectorAll(s)];
   check(d.documentElement.dataset.theme === "light", "тема не взята из системы");
   await sleep(500);
   check(!$("#update").hidden && /99\.1/.test($("#update").textContent) && /releases\/download/.test($("#update a").href), "нет строки о новой версии");
+  const joke = $("#joke").textContent;
+  $("#mammoth").click();
+  check($("#joke").textContent && $("#joke").textContent !== joke, "мамонт не шутит");
+  for (let i = 0; i < 6; i++) $("#mammoth").click();
+  check(d.querySelectorAll(".herd svg").length === 9, "стадо не вышло");
+  await pet(w, d);
   $("#theme").value = "dark";
   $("#theme").dispatchEvent(new w.Event("change"));
   check(d.documentElement.dataset.theme === "dark" && w.localStorage.getItem("theme") === "dark", "тема не переключилась");
@@ -239,6 +270,7 @@ async function english() {
   const { w, d } = page;
   d.querySelectorAll(".board input").forEach((i) => { i.checked = ["olx", "avito"].includes(i.value); });
   await search(page, "iphone 13 128");
+  (await pet(w, d)).forEach((t) => { if (/[а-яё]/i.test(t)) problems.push("мамонт не переведён: " + t); });
   await fetch(new URL("/api/stock", base), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Lamp", buy_rub: 1000, extra_rub: 200 }) });
   for (const view of ["stock", "sites", "market", "deals", "saved"]) { d.querySelector(`.tab[data-view="${view}"]`).click(); await sleep(700); }
   const left = new Set();
@@ -261,7 +293,8 @@ async function tabs() {
   check($("#dir-buy").value === "avito" && $("#dir-sell").value === "avito" && !w.localStorage.getItem("route"), "«Между площадками» не взяла площадку своей страны");
   check(![...$("#dir-sell").options, ...$("#cat-source").options].some((o) => o.value === "ozon"), "продать предлагают в сетевой магазин");
   $("#tab-resale").click();
-  check(!$("#subtabs").hidden && $("#view-market").classList.contains("active"), "«Перепродажа» не открыла скан раздела");
+  check($("#subtabs").hidden && $("#view-market").classList.contains("active"), "«Что перепродать» не открыла скан раздела");
+  check(["#btn-open-routes", "#btn-open-sites", "#btn-open-feed", "#home-margin", "#pair-buy", "#pair-sell"].every((x) => $(x)), "пропали кнопки или условия из старого меню");
   for (const tab of d.querySelectorAll(".tab[data-view]")) {
     tab.click();
     await sleep(1200);

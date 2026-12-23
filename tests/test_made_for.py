@@ -1,7 +1,7 @@
 """«Насадка для Dyson Airwrap», «Ремешок для Apple Watch»: вещь «для» товара не сам товар."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query", "keep"), [

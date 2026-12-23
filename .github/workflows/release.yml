@@ -5,7 +5,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: ["packaging/**", ".github/workflows/release.yml", "pyproject.toml", "src/lotvizor/app.py", "src/lotvizor/setup.py", "src/lotvizor/cli.py"]
+    paths: ["packaging/**", ".github/workflows/release.yml", "pyproject.toml", "src/lohvizor/app.py", "src/lohvizor/setup.py", "src/lohvizor/cli.py"]
   workflow_dispatch:
 
 permissions:
@@ -19,10 +19,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: windows-2022, file: Lotvizor-Setup.exe}
-          - {os: macos-15, file: Lotvizor-Apple-Silicon.dmg}
-          - {os: macos-15-intel, file: Lotvizor-Intel.dmg}
-          - {os: ubuntu-22.04, file: Lotvizor-x86_64.AppImage}
+          - {os: windows-2022, file: Lohvizor-Setup.exe}
+          - {os: macos-15, file: Lohvizor-Apple-Silicon.dmg}
+          - {os: macos-15-intel, file: Lohvizor-Intel.dmg}
+          - {os: ubuntu-22.04, file: Lohvizor-x86_64.AppImage}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,30 +31,30 @@ jobs:
       - name: сборка
         run: |
           pip install . "pyinstaller==6.22.3"
-          pyinstaller --noconfirm packaging/lotvizor.spec
+          pyinstaller --noconfirm packaging/lohvizor.spec
       - name: версия совпадает с меткой
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
-        run: test "$GITHUB_REF_NAME" = "v$(python -c 'import lotvizor; print(lotvizor.__version__)')"
+        run: test "$GITHUB_REF_NAME" = "v$(python -c 'import lohvizor; print(lohvizor.__version__)')"
       - name: Windows
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $v = python -c "import lotvizor; print(lotvizor.__version__)"
+          $v = python -c "import lohvizor; print(lohvizor.__version__)"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$v" packaging\windows.iss
           if ($LASTEXITCODE) { exit 1 }
-          Start-Process -Wait dist\Lotvizor-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES"
-          python packaging\smoke.py "$env:LOCALAPPDATA\Programs\Lotvizor\Lotvizor.exe"
+          Start-Process -Wait dist\Lohvizor-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES"
+          python packaging\smoke.py "$env:LOCALAPPDATA\Programs\Lohvizor\Lohvizor.exe"
           if ($LASTEXITCODE) { exit 1 }
-          Start-Process -Wait "$env:LOCALAPPDATA\Programs\Lotvizor\unins000.exe" -ArgumentList "/VERYSILENT"
-          if (Test-Path "$env:LOCALAPPDATA\Programs\Lotvizor\Lotvizor.exe") { exit 1 }
+          Start-Process -Wait "$env:LOCALAPPDATA\Programs\Lohvizor\unins000.exe" -ArgumentList "/VERYSILENT"
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Lohvizor\Lohvizor.exe") { exit 1 }
       - name: macOS
         if: runner.os == 'macOS'
         run: |
-          codesign --verify --deep --strict dist/Lotvizor.app
-          python packaging/smoke.py dist/Lotvizor.app/Contents/MacOS/Lotvizor
-          mkdir build/dmg && cp -R dist/Lotvizor.app build/dmg/ && ln -s /Applications build/dmg/Applications
-          hdiutil create -volname Lotvizor -srcfolder build/dmg -format UDZO -ov "dist/${{ matrix.file }}"
+          codesign --verify --deep --strict "dist/Lot(h)vizor.app"
+          python packaging/smoke.py "dist/Lot(h)vizor.app/Contents/MacOS/Lohvizor"
+          mkdir build/dmg && cp -R "dist/Lot(h)vizor.app" build/dmg/ && ln -s /Applications build/dmg/Applications
+          hdiutil create -volname "Lot(h)vizor" -srcfolder build/dmg -format UDZO -ov "dist/${{ matrix.file }}"
       - name: Linux
         if: runner.os == 'Linux'
         run: |
@@ -64,7 +64,7 @@ jobs:
           chmod +x "$HOME/bin/appimagetool"
           export APPIMAGE_EXTRACT_AND_RUN=1
           packaging/linux.sh
-          python packaging/smoke.py dist/Lotvizor-x86_64.AppImage
+          python packaging/smoke.py dist/Lohvizor-x86_64.AppImage
       # в PR достаточно проверки запуска, файлы нужны только соседнему шагу с релизом
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
@@ -91,4 +91,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd files && sha256sum * > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Lotvizor ${GITHUB_REF_NAME#v}" --notes-file packaging/notes.md
+          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Lot(h)vizor ${GITHUB_REF_NAME#v}" --notes-file packaging/notes.md

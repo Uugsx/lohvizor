@@ -7,8 +7,8 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from lotvizor import server
-from lotvizor.models import Listing
+from lohvizor import server
+from lohvizor.models import Listing
 
 from .test_smoke import StubFx
 
@@ -39,7 +39,7 @@ class ServerTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
         api = server.create_app(str(yaml_cfg(self.tmp)))
-        self.app = api.lotvizor
+        self.app = api.lohvizor
         self.app.fx = StubFx()
         self.client = TestClient(api)
 
@@ -60,7 +60,7 @@ class ServerTest(unittest.TestCase):
     def test_index_and_state(self):
         page = self.client.get("/")
         self.assertEqual(page.status_code, 200)
-        self.assertIn("lotvizor", page.text)
+        self.assertIn("Lot(h)vizor", page.text)
         st = self.client.get("/api/state").json()
         self.assertIn("fx", st)
         self.assertEqual(st["counts"]["olx"], 0)

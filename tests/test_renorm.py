@@ -1,6 +1,6 @@
 """Новая версия разбирает названия иначе: сохранённые объявления пересчитываются, и поиск по базе их находит."""
-from lotvizor.db import Db
-from lotvizor.models import Listing
+from lohvizor.db import Db
+from lohvizor.models import Listing
 
 
 def test_old_norm_refreshed(tmp_path):

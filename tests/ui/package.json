@@ -1,8 +1,8 @@
 {
-  "name": "lotvizor-ui-test",
+  "name": "lohvizor-ui-test",
   "private": true,
   "type": "module",
-  "description": "Проверка страницы lotvizor в jsdom",
+  "description": "Проверка страницы lohvizor в jsdom",
   "scripts": { "smoke": "node smoke.mjs" },
   "devDependencies": { "jsdom": "^26.1.0" }
 }

@@ -1,8 +1,8 @@
 """Линейки Redmi Note и Galaxy Note, MacBook на разных чипах не смешиваются с соседними моделями."""
 import pytest
 
-from lotvizor import match
-from lotvizor.compare import relevant
+from lohvizor import match
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query"), [

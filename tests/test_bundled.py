@@ -1,7 +1,7 @@
 """Телефон с чехлом в придачу или «без ремонта» остаётся в сравнении, сам чехол нет."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "keep"), [

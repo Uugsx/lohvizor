@@ -1,7 +1,7 @@
 """FE, Lite и Tab это другие версии: S23 FE и планшет Galaxy Tab S8 не смешиваются с S23 и S8."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query", "keep"), [

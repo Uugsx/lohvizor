@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import relay as relay_mod
-from lotvizor import server
-from lotvizor.models import Listing
-from lotvizor.normalize import norm_text
+from lohvizor import relay as relay_mod
+from lohvizor import server
+from lohvizor.models import Listing
+from lohvizor.normalize import norm_text
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx
@@ -26,8 +26,8 @@ def test_relay_does_not_sleep_after_last_try(monkeypatch):
 
 def test_city_hints_without_case_duplicates(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
-    db = api.lotvizor.db
+    api.lohvizor.fx = StubFx()
+    db = api.lohvizor.db
     for i, city in enumerate(("ташкент", "Самарканд", "самарканд", "САМАРКАНД")):
         item = Listing(source="olx", ext_id=str(i), title="x", url="u", price=1, currency="UZS", city=city)
         db.upsert_listing(item.to_row(), norm_text(item.title), 1)
@@ -45,13 +45,13 @@ def test_connect_returns_link_even_if_chat_answers_at_once(tmp_path, monkeypatch
 
     from fastapi.testclient import TestClient
 
-    from lotvizor import server as srv
+    from lohvizor import server as srv
 
     from .test_server import yaml_cfg
     from .test_smoke import StubFx
 
     api = srv.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
+    api.lohvizor.fx = StubFx()
     monkeypatch.setenv("TG_TOKEN", "")
     monkeypatch.setenv("TG_CHAT", "")
 
@@ -72,4 +72,4 @@ def test_connect_returns_link_even_if_chat_answers_at_once(tmp_path, monkeypatch
     monkeypatch.setattr(srv.threading, "Thread", Now)
     res = TestClient(api).post("/api/bot/connect", json={"token": "123456:" + "a" * 30}).json()
     assert res["url"].startswith("https://t.me/my_bot?start=")
-    api.lotvizor.db.close()
+    api.lohvizor.db.close()

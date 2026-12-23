@@ -1,7 +1,7 @@
 """«apple iphone 13» находит и «iPhone 13» без «Apple»: производителя продавцы часто не пишут."""
 import pytest
 
-from lotvizor.normalize import title_has
+from lohvizor.normalize import title_has
 
 
 @pytest.mark.parametrize(("title", "query"), [

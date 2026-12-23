@@ -1,7 +1,7 @@
 """«ps5» находит PlayStation 5, но не PlayStation 4."""
 import pytest
 
-from lotvizor.normalize import title_has
+from lohvizor.normalize import title_has
 
 
 @pytest.mark.parametrize(("title", "ps5", "ps4"), [
@@ -21,7 +21,7 @@ def test_playstation_number(title, ps5, ps4):
 
 
 def test_ps4_and_ps5_are_different_generations():
-    from lotvizor.match import generation, score
+    from lohvizor.match import generation, score
 
     assert generation("Sony PS5 Digital") == "playstation:5"
     assert generation("PlayStation 4 Pro") == "playstation:4"
@@ -29,7 +29,7 @@ def test_ps4_and_ps5_are_different_generations():
 
 
 def test_ps_plus_is_a_subscription_not_a_model():
-    from lotvizor.match import variant
+    from lohvizor.match import variant
 
     assert variant("PS5 + PS Plus Extra") == frozenset()
     assert variant("iPhone 14 Plus") == {"plus"}

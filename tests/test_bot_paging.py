@@ -1,6 +1,6 @@
 """Остановка на знакомых объявлениях не должна прятать снижения цен и новое."""
-from lotvizor import bot as bot_mod
-from lotvizor.sources import olx
+from lohvizor import bot as bot_mod
+from lohvizor.sources import olx
 
 from .test_bot import lot, running, say
 

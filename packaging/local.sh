@@ -6,10 +6,10 @@ set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
-APP=dist/Lotvizor.app
-TARGET="/Applications/Lotvizor.app"
+APP="dist/Lot(h)vizor.app"
+TARGET="/Applications/Lot(h)vizor.app"
 PORT=8765
-OLD="dist/old/Lotvizor-$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$TARGET/Contents/Info.plist" 2>/dev/null || echo нет).app"
+OLD="dist/old/Lohvizor-$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$TARGET/Contents/Info.plist" 2>/dev/null || echo нет).app"
 
 [ "$(uname -s)" = Darwin ] || { echo "скрипт для macOS: на других системах смотри release.yml"; exit 1; }
 [ -x .venv/bin/python ] || { echo "нет .venv: сделай make dev"; exit 1; }
@@ -17,17 +17,17 @@ OLD="dist/old/Lotvizor-$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionS
 # 1. сборка
 .venv/bin/pip install -q "pyinstaller==6.22.3"
 rm -rf build "$APP"
-.venv/bin/pyinstaller --noconfirm packaging/lotvizor.spec
+.venv/bin/pyinstaller --noconfirm packaging/lohvizor.spec
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist")
 echo "собрано: $APP $VERSION"
 
 # 2. проверки: подпись, запуск на чистом профиле, остановка
 codesign --verify --deep --strict "$APP"
-.venv/bin/python packaging/smoke.py "$APP/Contents/MacOS/Lotvizor"
+.venv/bin/python packaging/smoke.py "$APP/Contents/MacOS/Lohvizor"
 
 # 3. замена. Сначала гасим установленную, иначе порт занят и копия идёт поверх живого
-if [ -x "$TARGET/Contents/MacOS/Lotvizor" ]; then
-  "$TARGET/Contents/MacOS/Lotvizor" stop --port "$PORT" 2>/dev/null || true
+if [ -x "$TARGET/Contents/MacOS/Lohvizor" ]; then
+  "$TARGET/Contents/MacOS/Lohvizor" stop --port "$PORT" 2>/dev/null || true
   for _ in $(seq 1 30); do lsof -ti "tcp:$PORT" >/dev/null || break; sleep 0.5; done
   mkdir -p dist/old
   rm -rf "${OLD:?}"

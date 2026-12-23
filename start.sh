@@ -2,7 +2,7 @@
 # Первый запуск ставит и настраивает, следующие запускают в фоне.
 set -eu
 cd "$(dirname "$0")"
-if [ ! -x .venv/bin/lotvizor ]; then
+if [ ! -x .venv/bin/lohvizor ]; then
   # python3 бывает старым (Ubuntu 22.04: 3.10), а рядом стоит python3.11 или новее
   PY=""
   for name in python3.14 python3.13 python3.12 python3.11 python3; do
@@ -15,4 +15,4 @@ if [ ! -x .venv/bin/lotvizor ]; then
   fi
   "$PY" install.py
 fi
-exec .venv/bin/python -m lotvizor launch "$@"
+exec .venv/bin/python -m lohvizor launch "$@"

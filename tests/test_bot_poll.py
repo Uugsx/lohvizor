@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import pytest
 
-from lotvizor.bot import Bot
-from lotvizor.db import Db
+from lohvizor.bot import Bot
+from lohvizor.db import Db
 
 from .test_bot import CHAT
 from .test_smoke import StubFx, make_cfg

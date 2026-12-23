@@ -1,7 +1,7 @@
 """Состояние по-узбекски: «yangidek» и «ideal holatda» это б/у, «Yangiyo'l» и «Yangihayot» это места."""
 import pytest
 
-from lotvizor.normalize import condition_kind
+from lohvizor.normalize import condition_kind
 
 
 @pytest.mark.parametrize(("title", "kind"), [

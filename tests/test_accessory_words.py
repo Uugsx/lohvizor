@@ -1,7 +1,7 @@
 """Слова аксессуаров ищутся с начала слова: «Global version» и «в стоке» не чехол."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query", "keep"), [

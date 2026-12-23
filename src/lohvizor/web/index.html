@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#0e1116">
-<title>lotvizor: объявления и цены</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ff9f4a'/%3E%3Cpath d='M11 8h4v12h7v4H11z' fill='%2317120a'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#121316">
+<title>Lot(h)vizor: объявления и цены</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='17 22 86 122'%3E%3Cpath d='M34 22h52l17 18v104H17V40z' fill='%23dd2c1a'/%3E%3Ccircle cx='60' cy='33' r='5' fill='%2315140c'/%3E%3Cg class='eye'%3E%3Ccircle cx='60' cy='78' r='25' fill='%23fff'/%3E%3Cg class='pupil'%3E%3Ccircle cx='60' cy='83' r='11' fill='%2315140c'/%3E%3C/g%3E%3Cpath d='M34 68V50h52v18z' fill='%23dd2c1a'/%3E%3Cpath d='M34 68h52' stroke='%2315140c' stroke-width='5'/%3E%3C/g%3E%3C/svg%3E">
 <script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="top">
   <div class="brand">
-    <span class="logo">L</span>
+    <svg class="logo" viewBox="17 22 86 122" aria-hidden="true"><path d="M34 22h52l17 18v104H17V40z" fill="#dd2c1a"/><circle cx="60" cy="33" r="5" fill="#15140c"/><g class="eye"><circle cx="60" cy="78" r="25" fill="#fff"/><g class="pupil"><circle cx="60" cy="83" r="11" fill="#15140c"/></g><path d="M34 68V50h52v18z" fill="#dd2c1a"/><path d="M34 68h52" stroke="#15140c" stroke-width="5"/></g></svg>
     <div>
-      <h1>Lotvizor</h1>
-      <p>цены на объявления по всему миру</p>
+      <h1>Lot(h)vizor</h1>
+      <p>bez loha i zhizn' ploha</p>
     </div>
   </div>
   <div class="stats adv">
@@ -31,7 +31,7 @@
       <div class="rates-box"><label class="where"><span>Показывать цены в</span><select id="home-cur"></select></label><table id="rates-table"></table><p class="muted">По данным ЦБ Узбекистана, из них считаются все цены.</p></div></details>
     <label class="where"><span>Моя страна</span>
       <select id="home-country" aria-label="Моя страна"><option value="">выбери</option></select></label>
-    <button id="btn-settings" class="ghost adv">Настройки</button>
+    <button id="btn-settings" class="ghost">Настройки</button>
     <select id="theme" aria-label="Тема"><option value="">Тема: авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
     <select id="lang" aria-label="Language"><option value="ru">RU</option><option value="en">EN</option></select>
     <button id="btn-off" class="ghost">Выключить</button>
@@ -42,14 +42,14 @@
 
 <nav class="tabs">
   <button class="tab active" data-view="home">Поиск</button>
-  <button class="tab" id="tab-resale">Перепродажа</button>
+  <button class="tab" id="tab-resale" data-view="market">Что перепродать</button>
   <button class="tab" data-view="saved">Сохранённое</button>
   <button class="tab" data-view="shops">Слежение</button>
   <button class="tab" data-view="stock">Мой склад</button>
   <button class="tab" data-view="help">Помощь</button>
 </nav>
-<nav class="tabs subtabs" id="subtabs" hidden>
-  <button class="tab sub" data-view="market">Скан раздела</button>
+<!-- в меню их нет: открываются из «Настроек» и по старым ссылкам вида #markets -->
+<nav id="subtabs" hidden>
   <button class="tab sub" data-view="deals">Между площадками</button>
   <button class="tab sub" data-view="markets">Магазины</button>
   <button class="tab sub" data-view="feed" hidden>Собранные объявления</button>
@@ -62,8 +62,10 @@
   <!-- ПОИСК -->
   <section id="view-home" class="view active">
     <form id="home-form" class="hero">
-      <label for="home-q" class="hero-title">Что ищем?</label>
+      <div class="shout">
+      <div class="hero-top"><label for="home-q" class="hero-title">Что ищем?</label><div class="pet-say"><p id="joke" aria-live="polite">Bez loha i zhizn' ploha</p><div id="pet-menu" role="group" aria-label="Уход за мамонтом" hidden></div></div></div>
       <div class="hero-row">
+        <button type="button" class="mammoth" id="mammoth" aria-label="Мамонт, нажми и он пошутит"><svg viewBox="0 -6 206 148" aria-hidden="true"><path class="tail" d="M20 78q-14 12 -9 34" fill="none" stroke="#4a2612" stroke-width="6" stroke-linecap="round"/><g class="leg b"><path d="M52 96h23v44h-23z" fill="#4a2612"/><path d="M56 140v-5M63 140v-5M70 140v-5" stroke="#f3e3c0" stroke-width="3"/></g><g class="leg a"><path d="M112 96h23v44h-23z" fill="#4a2612"/><path d="M116 140v-5M123 140v-5M130 140v-5" stroke="#f3e3c0" stroke-width="3"/></g><path d="M16 104C12 62 40 40 80 42 90 20 116 8 138 16c22 6 34 26 34 50v24l-22 14z" fill="#6b3a1e"/><path d="M16 98l8 22 9-12 8 16 10-14 9 16 10-14 10 16 9-16 10 14 9-16 10 12 9-16 10 10 8-20z" fill="#6b3a1e"/><g class="leg a"><path d="M32 96h23v44h-23z" fill="#6b3a1e"/><path d="M36 140v-5M43 140v-5M50 140v-5" stroke="#f3e3c0" stroke-width="3"/></g><g class="leg b"><path d="M92 96h23v44h-23z" fill="#6b3a1e"/><path d="M96 140v-5M103 140v-5M110 140v-5" stroke="#f3e3c0" stroke-width="3"/></g><path d="M116 16l-2-14 9 8 5-10 6 11 10-7-3 16z" fill="#4a2612"/><path class="ear" d="M112 48c-16 0-20 30-6 40 12 2 20-14 18-32z" fill="#4a2612"/><g class="trunk"><path d="M164 72c10 18 6 40 0 54-3 9-14 9-15 0" fill="none" stroke="#6b3a1e" stroke-width="15" stroke-linecap="round"/><path d="M162 92h14M161 106h13" stroke="#4a2612" stroke-width="2.5"/></g><path d="M148 88c6 22 30 28 46 4" fill="none" stroke="#fff3d6" stroke-width="8" stroke-linecap="round"/><g class="price-tag"><path d="M188 98v14" stroke="#15140c" stroke-width="2"/><path d="M182 110h12l5 5v24h-22v-24z" fill="#dd2c1a"/><circle cx="188" cy="116" r="2" fill="#15140c"/><path d="M181 125h14v9h-14z" fill="#fff"/><path d="M184 127v5M188 127v5M192 127v5" stroke="#15140c" stroke-width="1.6"/></g><circle cx="145" cy="58" r="10" fill="#fff"/><g class="pupil"><circle cx="146" cy="61" r="4.5" fill="#15140c"/></g><path d="M133 57V46h24v11z" fill="#6b3a1e"/><path d="M133 57h24" stroke="#15140c" stroke-width="3"/><g class="lid"><circle cx="145" cy="58" r="12" fill="#6b3a1e"/><path d="M137 60q8 6 16 0" fill="none" stroke="#15140c" stroke-width="3" stroke-linecap="round"/></g></svg></button>
         <input id="home-q" autocomplete="off" maxlength="100" placeholder="Например, iPhone 13 128">
         <button class="primary" id="home-go">Найти</button>
       </div>
@@ -76,11 +78,17 @@
         <button type="button" data-mode="resell" aria-pressed="false">Перепродать в другой стране</button>
       </div>
       <p class="muted" id="mode-note"></p>
+      </div>
       <p class="note" id="country-hint" hidden></p>
       <label class="fld" id="city-box"><span>Город, если важен</span><input id="home-city" list="city-list" maxlength="100" autocomplete="off" placeholder="вся страна"><datalist id="city-list"></datalist></label>
+      <div class="towns" id="pair-terms" hidden>
+        <label class="fld"><span>Купить на</span><select id="pair-buy"><option value="">любая площадка</option></select></label>
+        <label class="fld"><span>Продать на</span><select id="pair-sell"><option value="">любая площадка</option></select></label>
+      </div>
       <div class="towns" id="flip-terms" hidden>
-        <label class="fld"><span>Бюджет до</span><input id="home-budget" type="number" min="0" step="any" placeholder="любой"></label>
+        <label class="fld" id="budget-box"><span>Бюджет до</span><input id="home-budget" type="number" min="0" step="any" placeholder="любой"></label>
         <label class="fld"><span>Прибыль от</span><input id="home-gain" type="number" min="0" step="any" placeholder="любая"></label>
+        <label class="fld"><span>Маржа от, %</span><input id="home-margin" type="number" min="0" step="any" placeholder="любая"></label>
       </div>
       <fieldset><legend>Где искать</legend><div class="chips" id="boards"></div>
         <details class="more" id="boards-all"><summary>Другие страны</summary><div class="chips" id="boards-more"></div></details>
@@ -116,6 +124,7 @@
 
   <!-- ПЛОЩАДКИ -->
   <section id="view-sites" class="view">
+    <h2>Какие площадки отвечают</h2>
     <p class="muted scan-note">Какие сайты сейчас отвечают. Состояние обновляется после каждого поиска, а кнопка проверяет площадки твоей страны или все сразу.</p>
     <div class="toolbar"><button id="btn-sites" class="primary">Проверить мои</button><button id="btn-sites-all" class="ghost">Проверить все</button><span class="hint" id="sites-note" role="status"></span></div>
     <div id="sites"></div>
@@ -133,7 +142,7 @@
       <li>Город берётся из поиска, а цена, состояние и продавец из фильтров над объявлениями. Поменять их потом можно в боте: отправь ему /list.</li>
     </ol>
     <h2>Чтобы бот работал сам</h2>
-    <p>Во вкладке «Сохранённое» поставь галочку «Включать Lotvizor вместе с компьютером». Окно держать открытым не нужно. Пока компьютер выключен или спит, бот молчит.</p>
+    <p>Во вкладке «Сохранённое» поставь галочку «Включать Lot(h)vizor вместе с компьютером». Окно держать открытым не нужно. Пока компьютер выключен или спит, бот молчит.</p>
     <p>Нужно круглосуточно? Поставь программу на компьютер, который не выключается, или на свой Linux-сервер. Инструкция: файл docs/SERVER.md на странице проекта в GitHub. Держи бота включённым только в одном месте.</p>
     <h2>Как считается перепродажа</h2>
     <p>Сначала видна чистая разница между ценой покупки и продажи. Доставку, пошлину, размещение и запас на торг включают галочки над результатом, суммы можно вписать свои. «Перепродать у себя» сравнивает объявление с похожими б/у в том же городе, а если их мало, то по всей стране. Ставки пошлин проверяй сам: они меняются.</p>
@@ -188,6 +197,7 @@
       <label class="fld"><span>Прибыль от</span>
         <input id="cat-gain" type="number" min="0" step="any" placeholder="любая"></label>
       <button id="btn-cat" class="primary">Сканировать</button>
+      <button id="btn-known" type="button" class="ghost">Из уже собранного</button>
       <button id="btn-refresh-cats" class="ghost">Обновить разделы</button>
       <span class="hint" id="cats-note"></span>
     </div>
@@ -246,6 +256,14 @@
       <button id="btn-close-drawer" class="ghost" title="Закрыть" aria-label="Закрыть">✕</button>
     </div>
     <div class="drawer-body">
+      <h3>Моя доставка</h3>
+      <p class="muted">Цены твоего карго, водителя или почты. По ним считается перепродажа в другой стране.</p>
+      <button id="btn-open-routes" class="ghost">Вписать цены доставки</button>
+
+      <h3>Площадки</h3>
+      <p class="muted">Какие сайты сейчас отвечают, а какие нет.</p>
+      <button id="btn-open-sites" class="ghost">Проверить площадки</button>
+
       <h3>Собранные объявления</h3>
       <p class="muted">Всё, что программа скачала при поисках и сканах. По ним она считает обычные цены.</p>
       <button id="btn-open-feed" class="ghost">Открыть список</button>
@@ -302,5 +320,6 @@
 <script src="/static/app.js"></script>
 <script src="/static/home.js"></script>
 <script src="/static/shops.js"></script>
+<script src="/static/pet.js"></script>
 </body>
 </html>

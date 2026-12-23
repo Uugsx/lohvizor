@@ -3,11 +3,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from lotvizor import compare, flags, goods, hunt, sections, sources
-from lotvizor.config import load
-from lotvizor.db import Db
-from lotvizor.models import Listing
-from lotvizor.sources import avito
+from lohvizor import compare, flags, goods, hunt, sections, sources
+from lohvizor.config import load
+from lohvizor.db import Db
+from lohvizor.models import Listing
+from lohvizor.sources import avito
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx

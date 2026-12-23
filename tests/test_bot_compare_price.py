@@ -1,5 +1,5 @@
 """«/compare iphone 13 до 5 млн сум»: цена отрезается от запроса, иначе площадки не находят ничего."""
-from lotvizor import sources
+from lohvizor import sources
 
 from .test_bot import CHAT
 from .test_platforms import lots

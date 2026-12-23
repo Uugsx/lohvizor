@@ -1,7 +1,7 @@
 """Бренды и модели по-русски находят латинские названия и наоборот."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query"), [

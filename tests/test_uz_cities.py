@@ -1,7 +1,7 @@
 """Город по-узбекски латиницей («Toshkent», «Samarqand») и «Питер», «Мск» понимаются."""
 import pytest
 
-from lotvizor import cities
+from lohvizor import cities
 
 
 @pytest.mark.parametrize(("city", "source", "same_as"), [
@@ -20,7 +20,7 @@ def test_city_names(city, source, same_as):
 
 def test_latin_city_finds_cyrillic_listing():
     """«Almaty» находит объявление из «Алматы»: площадки Казахстана пишут город кириллицей."""
-    from lotvizor.models import Listing
+    from lohvizor.models import Listing
 
     def lot(city):
         return Listing(source="olx_kz", ext_id="1", title="x", url="u", price=1, currency="KZT", city=city)
@@ -40,7 +40,7 @@ def test_latin_city_finds_cyrillic_listing():
     ("Варшава", "Kraków", "olx_pl", False),
 ])
 def test_same_city_in_other_languages(want, place, source, fits):
-    from lotvizor.models import Listing
+    from lohvizor.models import Listing
 
     item = Listing(source=source, ext_id="1", title="x", url="u", price=1, currency="EUR", city=place)
     assert cities.fits(want, item) is fits

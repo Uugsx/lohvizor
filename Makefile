@@ -22,7 +22,7 @@ config: config.example.yaml  ## создать локальный config.yaml
 lint: dev  ## ruff, pyflakes и mypy
 	$(BIN)/ruff check .
 	$(BIN)/pyflakes src tests
-	$(BIN)/mypy src/lotvizor
+	$(BIN)/mypy src/lohvizor
 
 fmt: dev  ## форматирование и автофиксы
 	$(BIN)/ruff format .
@@ -42,16 +42,16 @@ ui-test: dev  ## страница в jsdom с подставными площа�
 check: lint test  ## то же, что гоняет CI
 
 run: dev config  ## разовый прогон по config.yaml
-	$(BIN)/lotvizor config.yaml once
+	$(BIN)/lohvizor config.yaml once
 
 ui: dev config  ## веб-приложение на 127.0.0.1:8765
-	$(BIN)/lotvizor config.yaml ui --no-browser --port 8765
+	$(BIN)/lohvizor config.yaml ui --no-browser --port 8765
 
 bot: dev config  ## Telegram-бот, токен из .env
-	$(BIN)/lotvizor config.yaml bot
+	$(BIN)/lohvizor config.yaml bot
 
 demo: dev  ## конвейер на фикстурах, без сети
-	$(BIN)/lotvizor config.example.yaml demo
+	$(BIN)/lohvizor config.example.yaml demo
 
 clean:  ## снести окружение и кэши
 	rm -rf $(VENV) .pytest_cache .ruff_cache .coverage

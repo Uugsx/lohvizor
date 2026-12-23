@@ -1,4 +1,4 @@
-<h1 align="center">Lotvizor</h1>
+<h1 align="center">Lot(h)vizor</h1>
 
 <p align="center">
   <b>Цены с досок объявлений всего мира в одном окне.</b><br>
@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Uugsx/lotvizor/releases/latest"><img alt="Скачать" src="https://img.shields.io/github/v/release/Uugsx/lotvizor?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=ff9f4a"></a>
-  <a href="https://github.com/Uugsx/lotvizor/actions/workflows/ci.yml"><img alt="Проверки" src="https://github.com/Uugsx/lotvizor/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Uugsx/lohvizor/releases/latest"><img alt="Скачать" src="https://img.shields.io/github/v/release/Uugsx/lohvizor?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=ff9f4a"></a>
+  <a href="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml"><img alt="Проверки" src="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-3ecf8e"></a>
 </p>
@@ -30,11 +30,11 @@ Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj и други
 - **Фильтры по найденному.** Цена от и до, новое или б/у, частник или магазин, площадка, только с фото, порядок.
 - **Подсказки.** Отметка «дешевле обычного на 15%» и предупреждение, если цена подозрительно низкая.
 - **Слежение в Telegram.** Бот пишет о новых объявлениях и снижении цены. Условия берутся из фильтров страницы.
-- **Перепродажа.** Сравнение стран с твоими маршрутами доставки, пошлиной и расходами ([docs/ROUTES.md](docs/ROUTES.md)).
+- **Перепродажа.** Внутри своего города, между площадками и между странами, с твоими маршрутами доставки, пошлиной и расходами ([docs/ROUTES.md](docs/ROUTES.md)).
 - **Сохранённое.** Отложенные объявления с фото и изменением цены, учёт «купил» и «продал».
 - **Выгрузка.** Отфильтрованные объявления скачиваются таблицей для Excel или Numbers.
 - **Фильтры прямо в запросе.** «iphone 13 б/у до 5 млн сум самарканд» на странице и то же после `/new` в боте сразу ставят цену, состояние и город.
-- **Магазины сети.** Ozon, Wildberries, Vinted и eBay отдельной подвкладкой и группой в фильтре: у них нет
+- **Магазины сети.** Ozon, Wildberries, Vinted и eBay отдельной группой в фильтре: у них нет
   города, часть закрыта для чужих стран, поэтому ищутся своим путём ([docs/BYPASS.md](docs/BYPASS.md)).
   Показываются магазины выбранной страны. eBay работает по официальному API и без ключа отвечает пусто —
   подпись «нужен ключ» напоминает, что его надо вписать в окружение.
@@ -45,15 +45,15 @@ Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj и други
 
 ## Установка
 
-Скачай файл для своей системы на странице **[Releases](https://github.com/Uugsx/lotvizor/releases/latest)**.
+Скачай файл для своей системы на странице **[Releases](https://github.com/Uugsx/lohvizor/releases/latest)**.
 Python и терминал не нужны.
 
 | Система | Файл |
 | --- | --- |
-| Windows 10, 11 | `Lotvizor-Setup.exe` |
-| macOS, Apple M1 и новее | `Lotvizor-Apple-Silicon.dmg` |
-| macOS, Intel | `Lotvizor-Intel.dmg` |
-| Linux x86_64 | `Lotvizor-x86_64.AppImage`, перед запуском `chmod +x` |
+| Windows 10, 11 | `Lohvizor-Setup.exe` |
+| macOS, Apple M1 и новее | `Lohvizor-Apple-Silicon.dmg` |
+| macOS, Intel | `Lohvizor-Intel.dmg` |
+| Linux x86_64 | `Lohvizor-x86_64.AppImage`, перед запуском `chmod +x` |
 
 Приложение не подписано платным сертификатом, поэтому при первом запуске система предупредит.
 Windows: «Подробнее» → «Выполнить в любом случае». macOS: Системные настройки → Конфиденциальность
@@ -76,7 +76,7 @@ Windows: «Подробнее» → «Выполнить в любом случ�
 можно поменять командой `/list`. Токен никому не показывай: у кого токен, у того и бот. Отозвать
 его можно командой `/revoke` в @BotFather. Все команды: [docs/BOT.md](docs/BOT.md).
 
-Чтобы бот работал сам, поставь галочку «Включать Lotvizor вместе с компьютером» во вкладке
+Чтобы бот работал сам, поставь галочку «Включать Lot(h)vizor вместе с компьютером» во вкладке
 «Сохранённое». Пока компьютер выключен или спит, бот молчит.
 
 ## Круглосуточно на своём сервере
@@ -85,7 +85,7 @@ Windows: «Подробнее» → «Выполнить в любом случ�
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/Uugsx/lotvizor && cd lotvizor && ./server.sh
+git clone https://github.com/Uugsx/lohvizor && cd lohvizor && ./server.sh
 ```
 
 Скрипт спросит токен бота и поставит службу, которая переживает перезагрузку. Бот работает только
@@ -95,8 +95,8 @@ git clone https://github.com/Uugsx/lotvizor && cd lotvizor && ./server.sh
 
 О новой версии программа сообщает сама: в окне и в Telegram, со ссылкой на файл. Раз в сутки она спрашивает у GitHub
 только номер последнего выпуска, отключается это в «Сохранённом». Новая версия ставится поверх старой. Настройки, токен и база лежат отдельно и сохраняются:
-`%LOCALAPPDATA%\Lotvizor` (Windows), `~/Library/Application Support/Lotvizor` (macOS),
-`~/.local/share/lotvizor` (Linux). Чтобы удалить, сними галочку автозапуска, нажми «Выключить»,
+`%LOCALAPPDATA%\Lohvizor` (Windows), `~/Library/Application Support/Lohvizor` (macOS),
+`~/.local/share/lohvizor` (Linux). Чтобы удалить, сними галочку автозапуска, нажми «Выключить»,
 удали приложение и эту папку.
 
 Собрать и поставить свежую версию себе: `packaging/local.sh` (macOS). Скрипт собирает то же, что

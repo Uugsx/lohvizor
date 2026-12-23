@@ -1,5 +1,5 @@
 import sys
 
-from lotvizor.app import main
+from lohvizor.app import main
 
 sys.exit(main())

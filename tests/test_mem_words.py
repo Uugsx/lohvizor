@@ -1,7 +1,7 @@
 """«128gb» в запросе находит и объявления, где объём написан без «гб»."""
 import pytest
 
-from lotvizor.normalize import title_has
+from lohvizor.normalize import title_has
 
 
 @pytest.mark.parametrize(("title", "query", "found"), [

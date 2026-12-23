@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from lotvizor import match, normalize
+from lohvizor import match, normalize
 
 
 def test_cached_parts_are_immutable_and_stable():

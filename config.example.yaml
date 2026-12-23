@@ -1,7 +1,7 @@
 # Копируй в config.yaml и правь под себя.
-# lotvizor config.yaml init && lotvizor config.yaml once
+# lohvizor config.yaml init && lohvizor config.yaml once
 
-db: data/lotvizor.sqlite3
+db: data/lohvizor.sqlite3
 
 http:
   timeout: 25
@@ -55,7 +55,7 @@ routes: []
 # - {name: Карго, from: UZ, to: RU, currency: USD, per_kg: 6, min: 5, weight_kg: 0.5, days: 7,
 #    duty_limit: 200, duty_currency: EUR, duty_rate: 0.15}
 
-bot:                           # lotvizor config.yaml bot, см. docs/BOT.md
+bot:                           # lohvizor config.yaml bot, см. docs/BOT.md
   olx_interval: 60             # сек между обходами, минимум 30
   other_interval: 120          # остальные площадки, минимум 60
   avito_interval: 180          # минимум 60: канал relay режет частые запросы

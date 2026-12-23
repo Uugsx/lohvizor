@@ -6,8 +6,8 @@ from itertools import permutations
 
 import pytest
 
-from lotvizor import compare, server
-from lotvizor.bot import split_filters
+from lohvizor import compare, server
+from lohvizor.bot import split_filters
 
 from .test_bot import CHAT
 from .test_server import yaml_cfg
@@ -58,7 +58,7 @@ def test_compare_command_drops_filters_from_name(bot, monkeypatch):
 def test_save_keeps_file_mode(tmp_path, mode):
     path = yaml_cfg(tmp_path)
     path.chmod(mode)
-    app = server.create_app(str(path)).lotvizor
+    app = server.create_app(str(path)).lohvizor
     app.save_yaml({"lang": "ru"})
     assert path.stat().st_mode & 0o777 == mode
     app.db.close()

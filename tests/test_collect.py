@@ -4,8 +4,8 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import server
-from lotvizor.models import Listing
+from lohvizor import server
+from lohvizor.models import Listing
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx
@@ -15,8 +15,8 @@ from .test_smoke import StubFx
 def web(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "Fx", lambda *a, **k: StubFx())
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    yield api.lotvizor, TestClient(api)
-    api.lotvizor.db.close()
+    yield api.lohvizor, TestClient(api)
+    api.lohvizor.db.close()
 
 
 def _wait(client, payload):

@@ -5,8 +5,8 @@ import sys
 
 import pytest
 
-from lotvizor import __version__, app, cli, setup
-from lotvizor.config import load
+from lohvizor import __version__, app, cli, setup
+from lohvizor.config import load
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def test_migrate_copies_settings_token_and_base(places):
     con.execute("CREATE TABLE t (x)")
     con.execute("INSERT INTO t VALUES (5)")
     con.commit()  # соединение открыто: так выглядит работающая старая копия
-    link.write_text(f"#!/bin/sh\n'/x/python' -m lotvizor '{old / 'config.yaml'}' launch\n", encoding="utf-8")
+    link.write_text(f"#!/bin/sh\n'/x/python' -m lohvizor '{old / 'config.yaml'}' launch\n", encoding="utf-8")
     assert app.migrate(new)
     assert load(new).home == "UZ"
     with sqlite3.connect(load(new).db) as copy:
@@ -57,11 +57,11 @@ def test_nothing_to_migrate(places):
 
 def test_frozen_program_runs_itself(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", "/opt/Lotvizor")
+    monkeypatch.setattr(sys, "executable", "/opt/Lohvizor")
     monkeypatch.delenv("APPIMAGE", raising=False)
-    assert setup.program() == ["/opt/Lotvizor"]
-    monkeypatch.setenv("APPIMAGE", "/home/me/Lotvizor.AppImage")
-    assert setup.start_command("c.yaml")[0] == "/home/me/Lotvizor.AppImage"
+    assert setup.program() == ["/opt/Lohvizor"]
+    monkeypatch.setenv("APPIMAGE", "/home/me/Lohvizor.AppImage")
+    assert setup.start_command("c.yaml")[0] == "/home/me/Lohvizor.AppImage"
 
 
 @pytest.mark.parametrize(("state", "restart"), [("same", False), ("old", True), ("other", True)])
@@ -81,7 +81,7 @@ def test_launch_replaces_old_copy(tmp_path, monkeypatch, state, restart):
 
 def test_launch_prefers_own_window(tmp_path, monkeypatch):
     """Окно открылось: браузер не трогаем."""
-    from lotvizor import window
+    from lohvizor import window
     config = tmp_path / "config.yaml"
     config.write_text("{}", encoding="utf-8")
     log = []
@@ -93,12 +93,12 @@ def test_launch_prefers_own_window(tmp_path, monkeypatch):
 
 
 def test_window_only_where_it_works(monkeypatch):
-    from lotvizor import window
-    monkeypatch.delenv("LOTVIZOR_BROWSER", raising=False)
+    from lohvizor import window
+    monkeypatch.delenv("LOHVIZOR_BROWSER", raising=False)
     assert window.possible("darwin") and not window.possible("linux")
     monkeypatch.setattr(window, "has_webview2", lambda: False)
     assert not window.possible("win32")  # старый движок страницу не покажет
-    monkeypatch.setenv("LOTVIZOR_BROWSER", "1")
+    monkeypatch.setenv("LOHVIZOR_BROWSER", "1")
     assert not window.possible("darwin")
 
 
@@ -106,7 +106,7 @@ def test_window_closes_after_program_stops(monkeypatch):
     """Один сбой связи окно не закрывает, выключенная программа закрывает."""
     import threading
 
-    from lotvizor import window
+    from lohvizor import window
     answers, log = [False, True, False, False, False], []
     monkeypatch.setattr(window, "LOOK_AGAIN", 0)
     monkeypatch.setattr(window, "BYE", 0)
@@ -146,19 +146,19 @@ def test_watch_survives_failed_run_and_stops_cleanly(tmp_path, monkeypatch, caps
 
 
 def test_no_command_shows_help(capsys):
-    """«lotvizor» и «lotvizor config.yaml» без команды показывают список команд, а не ошибку."""
-    from lotvizor import cli
+    """«lohvizor» и «lohvizor config.yaml» без команды показывают список команд, а не ошибку."""
+    from lohvizor import cli
 
     for argv in ([], ["config.yaml"]):
         assert cli.main(argv) == 0
         out = capsys.readouterr().out
         assert "start" in out
-        assert "lotvizor start" in out
+        assert "lohvizor start" in out
 
 
 def test_help_in_english_on_english_system(monkeypatch, capsys):
     """На английской системе --help по-английски: подсказки переводятся, как и остальной вывод."""
-    from lotvizor import cli, i18n
+    from lohvizor import cli, i18n
 
     monkeypatch.setattr(i18n, "system_lang", lambda: "en")
     with pytest.raises(SystemExit):
@@ -174,7 +174,7 @@ def test_windows_engine_is_checked_like_the_library_does(monkeypatch, release, e
     from contextlib import nullcontext
     from types import SimpleNamespace
 
-    from lotvizor import window
+    from lohvizor import window
 
     def value(path, name):
         found = release if name == "Release" else engine if "WOW6432Node" in path else None

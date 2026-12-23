@@ -1,7 +1,7 @@
 """Телефон продавца из описания: узбекский без +998, казахстанский и кыргызский."""
 import pytest
 
-from lotvizor.bot import phones
+from lohvizor.bot import phones
 
 
 @pytest.mark.parametrize(("text", "found"), [

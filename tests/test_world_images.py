@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from lotvizor.sources import world
+from lohvizor.sources import world
 
 
 @pytest.mark.parametrize(("value", "want"), [

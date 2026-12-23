@@ -1,7 +1,7 @@
 """«/new iphone 13 б/у»: состояние из запроса становится фильтром, а не словом поиска."""
 import pytest
 
-from lotvizor.bot import split_condition
+from lohvizor.bot import split_condition
 
 from .test_bot import say
 

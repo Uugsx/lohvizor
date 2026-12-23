@@ -1,7 +1,7 @@
 """Одно объявление дважды в выдаче (поднятое или выложенное заново) считается один раз."""
-from lotvizor import compare, sources
-from lotvizor.db import Db
-from lotvizor.models import Listing
+from lohvizor import compare, sources
+from lohvizor.db import Db
+from lohvizor.models import Listing
 
 from .test_smoke import StubFx, make_cfg
 

@@ -1,11 +1,11 @@
 """Пары перепродажи не строятся из «Куплю», муляжей, чехлов и «на запчасти»: это выдуманная выгода."""
 import json
 
-from lotvizor.config import Search
-from lotvizor.db import Db
-from lotvizor.engine import pair_direction
-from lotvizor.normalize import norm_text
-from lotvizor.sources import avito, olx
+from lohvizor.config import Search
+from lohvizor.db import Db
+from lohvizor.engine import pair_direction
+from lohvizor.normalize import norm_text
+from lohvizor.sources import avito, olx
 
 from .test_smoke import FIX, StubFx, StubNotifier, make_cfg
 
@@ -44,7 +44,7 @@ def test_broken_makes_no_pair(tmp_path):
 
 
 def test_cheap_list_skips_junk(tmp_path):
-    from lotvizor.analysis import cheap_local
+    from lohvizor.analysis import cheap_local
 
     cfg, db, fx = load(tmp_path, lambda t: "Куплю " + t)
     uids = [i["buy"]["uid"] for i in cheap_local(db, fx, None, None)["items"]]

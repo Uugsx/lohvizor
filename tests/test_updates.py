@@ -3,8 +3,8 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-from lotvizor import server, updates
-from lotvizor.db import Db
+from lohvizor import server, updates
+from lohvizor.db import Db
 
 from .test_server import yaml_cfg
 
@@ -25,10 +25,10 @@ def test_versions_compare_as_numbers():
 
 
 def test_file_for_each_system():
-    assert updates.file_name("win32") == "Lotvizor-Setup.exe"
-    assert updates.file_name("darwin", "arm64") == "Lotvizor-Apple-Silicon.dmg"
-    assert updates.file_name("darwin", "x86_64") == "Lotvizor-Intel.dmg"
-    assert updates.file_name("linux") == "Lotvizor-x86_64.AppImage"
+    assert updates.file_name("win32") == "Lohvizor-Setup.exe"
+    assert updates.file_name("darwin", "arm64") == "Lohvizor-Apple-Silicon.dmg"
+    assert updates.file_name("darwin", "x86_64") == "Lohvizor-Intel.dmg"
+    assert updates.file_name("linux") == "Lohvizor-x86_64.AppImage"
 
 
 def answer(monkeypatch, link):
@@ -84,5 +84,5 @@ def test_off_and_skip(tmp_path, monkeypatch):
     assert client.post("/api/update", json={"on": True}).json()["version"] == "99.0.1"
     assert client.post("/api/update", json={"skip": "99.0.1"}).json()["hidden"] is True
     said = []
-    assert not updates.tick(api.lotvizor.db, said.append)
-    api.lotvizor.db.close()
+    assert not updates.tick(api.lohvizor.db, said.append)
+    api.lohvizor.db.close()

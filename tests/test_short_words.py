@@ -1,7 +1,7 @@
 """Короткие слова запроса ищутся целиком: «s» в «xbox series s» не находится внутри «series»."""
 import pytest
 
-from lotvizor.normalize import title_has
+from lohvizor.normalize import title_has
 
 
 @pytest.mark.parametrize(("title", "query", "found"), [

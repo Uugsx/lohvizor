@@ -56,34 +56,34 @@ Avito начинаются отказы, на OLX держится и 1.0. Вн�
 
 ## Прогоны
 
-Разово: `lotvizor config.yaml once`. Поиски можно ограничить: `--search iphone-13`.
+Разово: `lohvizor config.yaml once`. Поиски можно ограничить: `--search iphone-13`.
 
-Цикл: `lotvizor config.yaml watch --interval 300`. Цикл вечный, останавливается по
+Цикл: `lohvizor config.yaml watch --interval 300`. Цикл вечный, останавливается по
 Ctrl+C, каждая итерация пишет строку в stdout и в `runs`.
 
-Демо без сети: `lotvizor config.example.yaml demo` — прогоняет конвейер на
+Демо без сети: `lohvizor config.example.yaml demo` — прогоняет конвейер на
 фикстурах, видно формат сделок.
 
 ## Служба
 
-`lotvizor autostart on` запускает веб-радар и бота вместе с системой, `off` отключает:
+`lohvizor autostart on` запускает веб-радар и бота вместе с системой, `off` отключает:
 launchd на macOS, systemd пользователя на Linux, папка автозагрузки на Windows. Лог в
-`data/lotvizor.log`. Отдельный цикл `watch` ставится под свой supervisor.
+`data/lohvizor.log`. Отдельный цикл `watch` ставится под свой supervisor.
 
-Веб-приложение: `lotvizor config.yaml ui --port 8765`, лог
-`/tmp/lotvizor_ui.log`. Морда без аутентификации — наружу не выставлять без
+Веб-приложение: `lohvizor config.yaml ui --port 8765`, лог
+`/tmp/lohvizor_ui.log`. Морда без аутентификации — наружу не выставлять без
 обратного прокси.
 
 ## Диагностика
 
-`lotvizor config.yaml probe avito --query "iPhone 13" --limit 3` — что реально
+`lohvizor config.yaml probe avito --query "iPhone 13" --limit 3` — что реально
 приходит с канала, с URL и ценой.
 
 `GET /api/state` — `avito.ok`, текущий канал, счётчики relay, блокировки,
 курсы. `avito.ok: null` значит, что Avito ещё не дёргали в этом процессе,
 `false` — канал не отдал ничего, причина в `avito.note`.
 
-`lotvizor config.yaml fx` — курсы, которыми считается экономика. Кэш курсов
+`lohvizor config.yaml fx` — курсы, которыми считается экономика. Кэш курсов
 обновляется по `fx.cache_ttl`, при недоступности CBU берётся
 `fx.fallback_rub_uzs`.
 
@@ -100,7 +100,7 @@ launchd на macOS, systemd пользователя на Linux, папка ав
 объявления, которых не видели 180 дней (`KEEP_DAYS`), их история цен,
 необработанные пары к ним и журнал прогонов старше 180 дней. Сохранённое и пары,
 с которыми уже работали, остаются. Файл после чистки не сжимается: место
-возвращает `sqlite3 data/lotvizor.sqlite3 VACUUM` при выключенной программе.
+возвращает `sqlite3 data/lohvizor.sqlite3 VACUUM` при выключенной программе.
 
 ## Зависимости
 

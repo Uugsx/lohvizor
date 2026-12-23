@@ -53,7 +53,7 @@ NOT_FOR_SALE = ("wanted", "куплю", "скупка", "скупаю", "вык�
                 # Craigslist и Kijiji: «WTB»; узбекская кириллица и казахский: «куплю». «looking for» не берём: «looking for quick sale»
                 "wtb ", "want to buy", "сотиб оламан", "сатып аламын", "сатып алам ")
 
-DEADLINE = 60      # сек: дольше не ждём одну площадку, показываем то, что уже пришло
+DEADLINE = 90      # сек: дольше не ждём площадку, показываем то, что уже пришло. Три попытки по 25 с должны улечься
 
 
 _ALPHABET = re.compile(r"[a-zа-яёα-ωà-ÿąćęłńśźżăâîșț]", re.I)
@@ -220,6 +220,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             rows[key]["partial"] = True
             return []
 
+    cut: dict[str, str] = {}  # площадка оборвалась на середине: показываем собранное, но говорим об этом
+
     def pull(key: str) -> list[Listing]:
         city = town(key)
         native = cities.city_id(city, key)
@@ -232,8 +234,25 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         if channel == "auto" and not cfg.proxies:
             channel = "relay"
         offers = sources.fetch(key, fetcher, search, relay=relay, channel=channel)
+
+        def tail(got: list[Listing]) -> list[Listing]:
+            """Дешёвые объявления отдельным заходом: если он не удался, оставляем то, что уже собрали."""
+            try:
+                return got + cheap(key, native, city, channel)
+            except Exception as exc:
+                if not got:
+                    raise
+                cut[key] = str(exc) or type(exc).__name__
+                return got
+
         if not paged:
-            return [*offers, *cheap(key, native, city, channel)]
+            got: list[Listing] = []
+            try:
+                for item in offers:
+                    got.append(item)
+            except Exception as exc:  # первая страница оборвалась: отдаём собранное до обрыва
+                cut[key] = str(exc) or type(exc).__name__
+            return tail(got)
         found: list[Listing] = []
         good, stop_at = 0, time.monotonic() + DEEP_SECONDS
         try:
@@ -245,7 +264,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         except Exception:
             if not found:
                 raise  # следующая страница не открылась: показываем то, что уже есть
-        return found + cheap(key, native, city, channel)
+            cut[key] = "оборвалась на середине"
+        return tail(found)
 
     markets: list[dict[str, Any]] = []
     rows: dict[str, dict[str, Any]] = {}
@@ -302,13 +322,28 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         try:
             found = job.result()
         except Exception as exc:
-            rows[key]["error"] = str(exc)[:200] or type(exc).__name__
             rows[key]["closed"] = sites.closed(key, str(exc))
+            # товары с этой площадки уже собраны: страницу досмотрели не всю, но показывать есть что
+            if rows[key]["count"]:
+                rows[key]["partial"] = True
+                note(f"{title}: ответила не до конца")
+                return
+            rows[key]["error"] = str(exc)[:200] or type(exc).__name__
             sites.note(db, key, 0, str(exc) or type(exc).__name__)
             recall(key)
             note(f"{title}: не ответила")
             return
         take(key, found)
+        reason = cut.pop(key, "")
+        if reason and found:
+            rows[key]["partial"] = True
+            note(f"{title}: ответила не до конца")
+        elif reason:  # оборвалась, ничего не отдав: это молчание, а не «досмотрела не всё»
+            rows[key]["error"] = reason[:200]
+            sites.note(db, key, 0, reason[:200])
+            recall(key)
+            note(f"{title}: не ответила")
+            return
         sites.note(db, key, len(found))
         note(f"{title}: ответила")
 
@@ -327,6 +362,9 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 continue
             if job.done():
                 settle(key, job)
+            elif rows[key]["count"]:
+                rows[key]["partial"] = True
+                note(f"{sources.REGISTRY[key].title}: ответила не до конца")
             else:
                 rows[key]["error"] = f"не ответила за {round(deadline)} с"
                 sites.note(db, key, 0, rows[key]["error"])

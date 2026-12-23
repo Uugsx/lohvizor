@@ -1,8 +1,8 @@
 """Перепродажа у себя: выручка по похожим, расходы вычитаются, только если пользователь их включил."""
 import pytest
 
-from lotvizor import bot, compare, econ, flip, server, sources
-from lotvizor.models import Listing
+from lohvizor import bot, compare, econ, flip, server, sources
+from lohvizor.models import Listing
 
 from .test_smoke import StubFx
 
@@ -58,7 +58,7 @@ def test_evaluate_counts_chosen(count, left):
 def test_town_for_each_country(tmp_path, monkeypatch):
     from .test_server import yaml_cfg
     monkeypatch.setattr(server, "Fx", lambda *a, **k: StubFx())
-    app = server.create_app(str(yaml_cfg(tmp_path))).lotvizor
+    app = server.create_app(str(yaml_cfg(tmp_path))).lohvizor
     asked = {}
 
     def fetch(key, fetcher, search, **kw):
@@ -131,7 +131,7 @@ def test_cheap_listings_do_not_lower_the_sell_price():
 
 def test_accessory_of_exact_model_is_still_cut():
     """«Геймпад PlayStation 5» той же модели, что и приставка, но в её рынок не входит."""
-    from lotvizor import compare
+    from lohvizor import compare
     consoles = [(lot(n), 40_000 + n) for n in range(8)]
     games = [(lot(100 + n), 2_500 + n) for n in range(12)]
     bargain = (lot(200), 15_000)
@@ -154,9 +154,9 @@ def test_city_is_named_only_when_price_is_from_it():
 
 
 def test_shop_has_no_resale(tmp_path, monkeypatch):
-    from lotvizor import compare, sources
-    from lotvizor.db import Db
-    from lotvizor.models import Listing
+    from lohvizor import compare, sources
+    from lohvizor.db import Db
+    from lohvizor.models import Listing
 
     from .test_smoke import StubFx, make_cfg
     cfg = make_cfg(tmp_path)

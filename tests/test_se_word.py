@@ -1,8 +1,8 @@
 """«Se vende iPhone 13» (Vinted.es) и «se bilder» (Blocket) это не iPhone SE."""
 import pytest
 
-from lotvizor import match
-from lotvizor.compare import relevant
+from lohvizor import match
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize("title", ["Se vende iPhone 13 128GB", "Säljes iPhone 13, se bilder"])

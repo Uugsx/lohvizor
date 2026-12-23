@@ -1,7 +1,7 @@
 """«у.е.» (условные единицы) на OLX.uz это доллары, так пишут цены машин."""
 import pytest
 
-from lotvizor.bot import parse_price, split_price
+from lohvizor.bot import parse_price, split_price
 
 
 @pytest.mark.parametrize(("text", "query", "price"), [

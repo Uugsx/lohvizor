@@ -1,8 +1,8 @@
 """AirPods 2, AirPods 3 и AirPods Pro 2 это разные товары: поколение и линейка различаются."""
 import pytest
 
-from lotvizor import match
-from lotvizor.compare import relevant
+from lohvizor import match
+from lohvizor.compare import relevant
 
 
 def test_airpods_generation():

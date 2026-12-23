@@ -18,8 +18,8 @@ import requests
 from . import __version__
 from .db import Db
 
-LATEST = "https://api.github.com/repos/Uugsx/lotvizor/releases/latest"
-PAGE = "https://github.com/Uugsx/lotvizor/releases"
+LATEST = "https://api.github.com/repos/Uugsx/lohvizor/releases/latest"
+PAGE = "https://github.com/Uugsx/lohvizor/releases"
 AGAIN = 86400       # спрашиваем раз в сутки
 AFTER_FAIL = 3600   # не ответили: через час, а не при каждом открытии страницы
 TICK = 1800
@@ -35,15 +35,15 @@ def number(text: str) -> tuple[int, ...]:
 def file_name(system: str = sys.platform, machine: str | None = None) -> str:
     """Имя файла выпуска для этой системы."""
     if system == "win32":
-        return "Lotvizor-Setup.exe"
+        return "Lohvizor-Setup.exe"
     if system == "darwin":
-        return "Lotvizor-Apple-Silicon.dmg" if (machine or platform.machine()) == "arm64" else "Lotvizor-Intel.dmg"
-    return "Lotvizor-x86_64.AppImage"
+        return "Lohvizor-Apple-Silicon.dmg" if (machine or platform.machine()) == "arm64" else "Lohvizor-Intel.dmg"
+    return "Lohvizor-x86_64.AppImage"
 
 
 def latest() -> dict[str, str]:
     """Последний выпуск: номер и ссылка на файл. Ссылкам не с нашей страницы не верим."""
-    r = requests.get(LATEST, timeout=TIMEOUT, headers={"Accept": "application/vnd.github+json", "User-Agent": "Lotvizor"})
+    r = requests.get(LATEST, timeout=TIMEOUT, headers={"Accept": "application/vnd.github+json", "User-Agent": "Lohvizor"})
     r.raise_for_status()
     data = r.json()
     tag = str(data.get("tag_name") or "")
@@ -82,7 +82,7 @@ def tick(db: Db, say: Callable[[str], None]) -> bool:
     now = state(db)
     if not now["version"] or now["hidden"] or db.get_meta("update_told") == now["version"]:
         return False
-    say(f"Вышла новая версия Lotvizor: {now['version']}\nСкачать: {now['file']}\nПоставь поверх старой, настройки и база сохранятся.")
+    say(f"Вышла новая версия Lot(h)vizor: {now['version']}\nСкачать: {now['file']}\nПоставь поверх старой, настройки и база сохранятся.")
     db.set_meta("update_told", now["version"])
     return True
 

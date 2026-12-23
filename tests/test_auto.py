@@ -1,7 +1,7 @@
 """Средние доставка и пошлина, когда пользователь не вписал свои."""
 import pytest
 
-from lotvizor import auto, routes
+from lohvizor import auto, routes
 
 from .test_smoke import StubFx
 

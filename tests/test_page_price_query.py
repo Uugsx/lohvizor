@@ -3,7 +3,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from lotvizor import server, sources
+from lohvizor import server, sources
 
 from .test_platforms import lots
 from .test_server import yaml_cfg
@@ -22,7 +22,7 @@ def run(client, query):
 
 def test_price_in_page_search(tmp_path, monkeypatch):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
+    api.lohvizor.fx = StubFx()
     asked = []
 
     def fetch(key, fetcher, search, **kw):
@@ -38,4 +38,4 @@ def test_price_in_page_search(tmp_path, monkeypatch):
     assert job["result"]["markets"][0]["count"] == 3
     assert job["result"]["price"] == {"min": None, "max": 5e6, "cur": "UZS"}
     assert "price" not in run(client, "iphone 13 128")["result"]
-    api.lotvizor.db.close()
+    api.lohvizor.db.close()

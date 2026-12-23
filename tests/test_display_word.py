@@ -1,7 +1,7 @@
 """«Retina Display» это сам MacBook, а «Display für iPhone 13» и «дисплей» к телефону это запчасть."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query", "keep"), [

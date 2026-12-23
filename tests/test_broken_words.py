@@ -1,7 +1,7 @@
 """Сломанное «на запчасти» на разных языках не тянет обычную цену рабочего товара вниз."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize("title", [

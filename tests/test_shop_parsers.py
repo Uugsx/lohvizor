@@ -1,5 +1,5 @@
 """Магазины по России через читалку: разбор живой разметки, мусор и дубли не попадают в выдачу."""
-from lotvizor.sources import dns, mvideo
+from lohvizor.sources import dns, mvideo
 
 # реальная разметка читалки: подпись картинки, ссылка на лот, рейтинг, цена отдельной строкой
 DNS = """[![Image 19: SSD Samsung 990 PRO 2TB MZ-V9P2T0BW](https://c.dns-shop.ru/a.webp)![Image 20: SSD Samsung 990 PRO 2TB](https://c.dns-shop.ru/b.webp)](https://www.dns-shop.ru/product/9f1a2b3c4d5e/samsung/)
@@ -61,7 +61,7 @@ def test_mvideo_skips_card_without_price():
 
 
 def test_new_shops_are_registered_as_russian():
-    from lotvizor.sources import REGISTRY
+    from lohvizor.sources import REGISTRY
 
     for key in ("dns", "mvideo"):
         assert REGISTRY[key].shop
@@ -95,7 +95,7 @@ def test_wildberries_and_ozon_stock():
     import json
     from pathlib import Path
 
-    from lotvizor.sources import ozon, wildberries
+    from lohvizor.sources import ozon, wildberries
     fix = Path(__file__).parent / "fixtures"
     data = json.loads((fix / "wildberries.json").read_text(encoding="utf-8"))
     data["products"][0]["totalQuantity"] = 0

@@ -1,7 +1,7 @@
 """Galaxy это Samsung: продавцы пишут то одно, то другое, то оба слова."""
 import pytest
 
-from lotvizor.compare import relevant
+from lohvizor.compare import relevant
 
 
 @pytest.mark.parametrize(("title", "query"), [

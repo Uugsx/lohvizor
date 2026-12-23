@@ -492,7 +492,7 @@ def create_app(cfg_path: str) -> FastAPI:
         yield
         app.db.close()
 
-    api = FastAPI(title="lotvizor", lifespan=lifespan)
+    api = FastAPI(title="lohvizor", lifespan=lifespan)
 
     @api.middleware("http")
     async def only_own_page(request: Request, call_next):
@@ -502,7 +502,7 @@ def create_app(cfg_path: str) -> FastAPI:
         спроса. Страница программы всегда шлёт JSON, а JSON с чужого сайта
         браузер пропустит только после CORS-проверки, которой у нас нет.
         """
-        if request.method == "POST" and not request.headers.get("x-lotvizor"):
+        if request.method == "POST" and not request.headers.get("x-lohvizor"):
             kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
             if kind != "application/json":
                 return JSONResponse({"detail": "только со страницы программы"}, status_code=403)
@@ -921,7 +921,7 @@ def create_app(cfg_path: str) -> FastAPI:
     @api.post("/api/bot/connect")
     def connect_bot(payload: TokenIn) -> dict[str, str]:
         if app.cfg.tg():
-            raise HTTPException(409, "бот уже подключён, сменить его: lotvizor setup")
+            raise HTTPException(409, "бот уже подключён, сменить его: lohvizor setup")
         if app.link.get("state") == "wait":
             raise HTTPException(409, "уже жду нажатия «Старт», открой ссылку")
         tg = Telegram(payload.token)
@@ -983,8 +983,8 @@ def create_app(cfg_path: str) -> FastAPI:
         return updates.state(db(), ask=bool(payload.on))
 
     @api.post("/api/shutdown")
-    def shutdown(x_lotvizor: Annotated[str | None, Header()] = None) -> dict[str, Any]:
-        if not x_lotvizor:  # свой заголовок чужой сайт прислать не может: CORS закрыт
+    def shutdown(x_lohvizor: Annotated[str | None, Header()] = None) -> dict[str, Any]:
+        if not x_lohvizor:  # свой заголовок чужой сайт прислать не может: CORS закрыт
             raise HTTPException(403, "только со страницы программы")
         if app.stop is None:
             raise HTTPException(409, "эту копию останавливают там, где запустили")
@@ -1058,9 +1058,9 @@ def create_app(cfg_path: str) -> FastAPI:
                         it["sell"].get("url"),
                         "демо" if it["synthetic"] else "живая"])
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="lotvizor.csv"'})
+                        headers={"Content-Disposition": 'attachment; filename="lohvizor.csv"'})
 
-    api.lotvizor = app  # type: ignore[attr-defined]  # для тестов: подмена fx/источников
+    api.lohvizor = app  # type: ignore[attr-defined]  # для тестов: подмена fx/источников
 
     # ---------- служебное ----------
     @api.get("/api/regions")
@@ -1084,10 +1084,10 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
 
     def stop() -> None:
         server.should_exit = True
-    api.lotvizor.stop = stop  # type: ignore[attr-defined]
+    api.lohvizor.stop = stop  # type: ignore[attr-defined]
     done = threading.Event()
-    threading.Thread(target=life.watch, args=(api.lotvizor.db, api.lotvizor.fetcher, done), daemon=True).start()  # type: ignore[attr-defined]
-    lot = api.lotvizor  # type: ignore[attr-defined]
+    threading.Thread(target=life.watch, args=(api.lohvizor.db, api.lohvizor.fetcher, done), daemon=True).start()  # type: ignore[attr-defined]
+    lot = api.lohvizor  # type: ignore[attr-defined]
     threading.Thread(target=shops.watch, args=(lot.db, lot.fetcher, announcer(lot.cfg), done), daemon=True).start()
     server.run()
     done.set()

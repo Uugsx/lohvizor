@@ -1,4 +1,4 @@
-"""Установка lotvizor: python install.py. Работает на Windows, Linux и macOS."""
+"""Установка lohvizor: python install.py. Работает на Windows, Linux и macOS."""
 import locale
 import os
 import subprocess
@@ -40,7 +40,7 @@ def main():
         return 1
     if "--no-setup" in sys.argv:
         return 0
-    subprocess.call([str(PYTHON), "-m", "lotvizor", "shortcut"], cwd=str(ROOT))
+    subprocess.call([str(PYTHON), "-m", "lohvizor", "shortcut"], cwd=str(ROOT))
     say("Готово. Telegram-бота можно подключить на странице программы.",
         "Done. You can connect the Telegram bot on the program page.")
     return 0

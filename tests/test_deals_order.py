@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import server
+from lohvizor import server
 
 from .test_regressions import put
 from .test_server import yaml_cfg
@@ -14,9 +14,9 @@ from .test_smoke import StubFx
 @pytest.fixture
 def web(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
-    yield api.lotvizor, TestClient(api)
-    api.lotvizor.db.close()
+    api.lohvizor.fx = StubFx()
+    yield api.lohvizor, TestClient(api)
+    api.lohvizor.db.close()
 
 
 def test_live_pairs_come_first(web):

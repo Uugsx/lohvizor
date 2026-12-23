@@ -1,7 +1,7 @@
 """Описание объявления: настоящие фразы продавцов, в том числе те, что похожи на поломку, но ею не являются."""
 import pytest
 
-from lotvizor import flags, flip
+from lohvizor import flags, flip
 
 from .test_flip import lot, market
 

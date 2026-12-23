@@ -13,8 +13,8 @@ from pathlib import Path
 
 import uvicorn
 
-from lotvizor import server, sources, updates
-from lotvizor.models import Listing
+from lohvizor import server, sources, updates
+from lohvizor.models import Listing
 
 from ..test_server import yaml_cfg
 from ..test_smoke import StubFx

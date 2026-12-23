@@ -1,7 +1,7 @@
 """«/new iphone 13 самарканд»: город в конце запроса становится фильтром города."""
 import pytest
 
-from lotvizor.bot import split_city
+from lohvizor.bot import split_city
 
 from .test_bot import say
 

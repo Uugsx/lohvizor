@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from lotvizor import analysis, match, server
+from lohvizor import analysis, match, server
 
 from .test_server import yaml_cfg
 from .test_smoke import StubFx
@@ -17,7 +17,7 @@ def web(tmp_path, monkeypatch):
     monkeypatch.setenv("TG_TOKEN", "123:abc")
     monkeypatch.setenv("TG_CHAT", "42")
     api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lotvizor.fx = StubFx()
+    api.lohvizor.fx = StubFx()
     return TestClient(api)
 
 
