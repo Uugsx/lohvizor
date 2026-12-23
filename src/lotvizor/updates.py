@@ -1,0 +1,95 @@
+"""Вышла ли новая версия. Сама программа ничего не ставит: сообщает и даёт ссылку на файл.
+
+У GitHub спрашиваем только номер последнего выпуска. О пользователе ничего не отправляем.
+"""
+from __future__ import annotations
+
+import json
+import platform
+import re
+import sys
+import threading
+import time
+from collections.abc import Callable
+from typing import Any
+
+import requests
+
+from . import __version__
+from .db import Db
+
+LATEST = "https://api.github.com/repos/Uugsx/lotvizor/releases/latest"
+PAGE = "https://github.com/Uugsx/lotvizor/releases"
+AGAIN = 86400       # спрашиваем раз в сутки
+AFTER_FAIL = 3600   # не ответили: через час, а не при каждом открытии страницы
+TICK = 1800
+TIMEOUT = 8
+
+
+def number(text: str) -> tuple[int, ...]:
+    """«v1.4.0» → (1, 4, 0). Пусто, если это не номер версии."""
+    m = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})", text.strip())
+    return tuple(int(x) for x in m[1].split(".")) if m else ()
+
+
+def file_name(system: str = sys.platform, machine: str | None = None) -> str:
+    """Имя файла выпуска для этой системы."""
+    if system == "win32":
+        return "Lotvizor-Setup.exe"
+    if system == "darwin":
+        return "Lotvizor-Apple-Silicon.dmg" if (machine or platform.machine()) == "arm64" else "Lotvizor-Intel.dmg"
+    return "Lotvizor-x86_64.AppImage"
+
+
+def latest() -> dict[str, str]:
+    """Последний выпуск: номер и ссылка на файл. Ссылкам не с нашей страницы не верим."""
+    r = requests.get(LATEST, timeout=TIMEOUT, headers={"Accept": "application/vnd.github+json", "User-Agent": "Lotvizor"})
+    r.raise_for_status()
+    data = r.json()
+    tag = str(data.get("tag_name") or "")
+    if not number(tag):
+        raise ValueError(f"непонятный номер версии: {tag[:40]!r}")
+    want = file_name()
+    link = next((str(a.get("browser_download_url") or "") for a in data.get("assets") or [] if a.get("name") == want), "")
+    page = f"{PAGE}/tag/{tag}"
+    return {"version": tag.lstrip("v"), "file": link if link.startswith(PAGE + "/download/") else page, "page": page}
+
+
+def enabled(db: Db) -> bool:
+    return db.get_meta("update_off") != "1"
+
+
+def state(db: Db, ask: bool = True) -> dict[str, Any]:
+    """Что показать странице. ask: спросить GitHub, если давно не спрашивали."""
+    on = enabled(db)
+    known = json.loads(db.get_meta("update") or "{}")
+    now = time.time()
+    if on and ask and not 0 <= now - known.get("asked", 0) < known.get("wait", 0):
+        try:
+            known = {**latest(), "asked": now, "wait": AGAIN}
+        except (requests.RequestException, ValueError, AttributeError) as exc:  # нет сети: не повод мешать человеку
+            print(f"новую версию проверить не удалось: {type(exc).__name__}")
+            known = {**known, "asked": now, "wait": AFTER_FAIL}
+        db.set_meta("update", json.dumps(known))
+    fresh = on and number(known.get("version", "")) > number(__version__)
+    return {"on": on, "current": __version__, "version": known.get("version", "") if fresh else "",
+            "file": known.get("file", "") if fresh else "", "page": known.get("page", "") if fresh else "",
+            "hidden": fresh and db.get_meta("update_skip") == known["version"]}
+
+
+def tick(db: Db, say: Callable[[str], None]) -> bool:
+    """Написать в Telegram о новой версии, об одной и той же только раз."""
+    now = state(db)
+    if not now["version"] or now["hidden"] or db.get_meta("update_told") == now["version"]:
+        return False
+    say(f"Вышла новая версия Lotvizor: {now['version']}\nСкачать: {now['file']}\nПоставь поверх старой, настройки и база сохранятся.")
+    db.set_meta("update_told", now["version"])
+    return True
+
+
+def watch(db: Db, say: Callable[[str], None], stop: threading.Event) -> None:
+    while not stop.wait(TICK):
+        try:
+            tick(db, say)
+        except Exception as exc:  # проверка версии не должна ронять бота
+            print(f"о новой версии не сообщил: {type(exc).__name__}: {exc}")

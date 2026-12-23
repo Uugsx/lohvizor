@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterable
 from typing import Any
 
-from . import flags, goods
+from . import auto, compare, flags, goods
 from .analysis import median
 from .econ import counted, rates
 from .models import Listing
@@ -78,8 +78,27 @@ def trust(like: int, exact: bool, prices: list[float], doubtful: bool, warned: b
     return "low" if doubtful or len(why) > 2 else "medium" if why else "high", why
 
 
-def estimate(item: Listing, buy_rub: float, market: Items, econ: dict[str, Any], broken: bool = False) -> dict[str, Any] | None:
-    """Оценка по похожим объявлениям. None, если похожих мало или сам товар сломан."""
+def market_prices(market: Items) -> list[float]:
+    """Цены товара на рынке: новое в коробке и магазины не берём, перепроданное за новое не возьмут."""
+    ok = [rub for x, rub in market if condition_kind(x.condition, x.title) != "new" and not x.is_business]
+    if len(ok) < MIN_LIKE:
+        ok = [rub for _, rub in market]
+    return sorted(ok)
+
+
+def market_sell(market: Items, need: int = MIN_LIKE) -> float | None:
+    """Цена продажи товара целиком, одинаковая на все его объявления: середина рынка.
+    Четверть не годится: дешёвые объявления самого товара её и составляют, и находки перестают быть находками."""
+    prices = market_prices(market)
+    if len(prices) < need:
+        return None
+    return median(prices) or 0
+
+
+def estimate(item: Listing, buy_rub: float, market: Items, econ: dict[str, Any], broken: bool = False,
+             sell: float | None = None) -> dict[str, Any] | None:
+    """Оценка по похожим объявлениям. None, если похожих мало или сам товар сломан.
+    sell: цена продажи, посчитанная на весь товар (market_sell). Без неё считаем по окружению объявления."""
     seen = flags.public(item.title, item.description)
     if not broken and any(f["level"] == "bad" for f in seen):
         return None
@@ -101,23 +120,30 @@ def estimate(item: Listing, buy_rub: float, market: Items, econ: dict[str, Any],
             like = rest
     town = norm_text(item.city)
     near = [p for p in like if town and norm_text(p[0].city) == town]
-    if len(near) >= MIN_LIKE:
+    # цена на весь товар посчитана по всей стране: «по городу» пишем, только если весь рынок и есть этот город
+    if len(near) >= MIN_LIKE and (sell is None or len(near) == len(like)):
         like, scope = near, "city"
     if len(like) < MIN_LIKE:
         return None
     prices = sorted(rub for _, rub in like)
     # память не названа или таких мало: считаем по дешёвой четверти, а не по середине
-    sell = (median(prices) or 0) if exact else prices[len(prices) // 4]
+    price = sell if sell is not None else (median(prices) or 0) if exact else prices[len(prices) // 4]
     use = counted(econ, ())  # пока расходы не выбраны, это чистая разница цен
     fees_pct, reserve_pct = rates(econ)
-    fees = sell * fees_pct if "fees" in use else 0.0
-    reserve = sell * reserve_pct if "reserve" in use else 0.0
-    profit = sell - buy_rub - fees - reserve
-    doubtful = buy_rub < sell * DOUBT
+    fees = price * fees_pct if "fees" in use else 0.0
+    reserve = price * reserve_pct if "reserve" in use else 0.0
+    # везти к себе и отправлять покупателю тоже стоит денег: своя цифра, иначе средняя по стране.
+    # Если считается по своему городу, отправлять некуда — доставки нет
+    usual = auto.local(item.source) if scope == "country" else 0.0
+    ship = (float(econ.get("shipping_rub") or 0) or usual) if "shipping" in use else 0.0
+    profit = price - buy_rub - ship - fees - reserve
+    doubtful = buy_rub < price * DOUBT
     level, why = trust(len(like), exact, prices, doubtful, bool(seen))
     if (item.raw or {}).get("mark") == USUAL:  # площадка видит больше сделок, чем мы: раз она против, оценка не надёжная
         level, why = ("medium" if level == "high" else level), [*why, "site"]
-    return {"buy_rub": round(buy_rub), "sell_rub": round(sell), "fees_rub": round(fees), "reserve_rub": round(reserve),
+    return {"buy_rub": round(buy_rub), "sell_rub": round(price), "shipping_rub": round(ship),
+            "usual_shipping": round(usual), "fees_rub": round(fees),
+            "reserve_rub": round(reserve),
             "profit_rub": round(profit), "margin": round(profit / buy_rub, 4) if buy_rub else 0.0,
             "like": len(like), "scope": scope, "city": item.city if scope == "city" else "",
             "exact": exact, "doubtful": doubtful, "trust": level, "why": why}
@@ -129,12 +155,30 @@ def same_seller(a: Listing, b: Listing) -> bool:
     return one == two if one and two else bool(a.seller) and a.seller == b.seller
 
 
+def item_key(item: Listing) -> tuple[Any, str]:
+    """Товар и память: по этому ключу у всех его объявлений одна цена продажи."""
+    return goods.key(item.title), memory(item.title) or ""
+
+
+def sell_map(items: Iterable[tuple[Listing, float]], pool: Items) -> dict[tuple[Any, str], float | None]:
+    """Цена продажи на каждый товар рынка. Иначе две карточки одной модели советуют разные цены."""
+    out: dict[tuple[Any, str], float | None] = {}
+    for item, _ in items:
+        key = item_key(item)
+        if key not in out:
+            # аксессуары и приманки сюда же попадают: режем по цене до середины, но не в ущерб числу похожих
+            group = [p for p in pool if item_key(p[0]) == key]
+            cut = compare.drop_outliers(group)
+            out[key] = market_sell(cut, 3) if len(cut) >= 3 else market_sell(group)
+    return out
+
+
 def verdict(item: Listing, rub: float, pool: Items, near: Items | None = None) -> dict[str, Any]:
     """Почему объявление попало или не попало в находки. pool уже без сломанных и копий.
     near: все похожие до отсева по цене. Их цены покажем, если для оценки похожих мало."""
     if flags.bad(item.title, item.description):
         return {"why": "flag"}
-    deal = estimate(item, rub, pool, {})
+    deal = estimate(item, rub, pool, {}, sell=sell_map([(item, rub)], pool).get(item_key(item)))  # та же цена, что и в find
     if not deal:
         return {"why": "few", "prices": sorted(round(p) for x, p in (pool if near is None else near) if x.uid != item.uid)[:5]}
     if rub < deal["sell_rub"] * STUB:
@@ -146,9 +190,10 @@ def verdict(item: Listing, rub: float, pool: Items, near: Items | None = None) -
 def find(items: Items, econ: dict[str, Any], market: Iterable[tuple[Listing, float]] | None = None) -> list[tuple[Listing, dict[str, Any]]]:
     """Объявления, которые есть смысл купить и продать дороже. Ненадёжные оценки идут последними."""
     pool = sound(items if market is None else market)
+    sells = sell_map(items, pool)
     out = []
     for item, rub in items:
-        deal = estimate(item, rub, pool, econ)
+        deal = estimate(item, rub, pool, econ, sell=sells.get(item_key(item)))
         if deal and deal["profit_rub"] > 0 and deal["margin"] >= MIN_MARGIN:
             out.append((item, deal))
     out.sort(key=lambda x: (x[1]["trust"] == "low", -x[1]["profit_rub"]))

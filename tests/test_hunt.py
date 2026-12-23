@@ -110,3 +110,36 @@ def test_old_base_gets_the_column(tmp_path):
         db = Db(path)
         assert db.conn.execute("SELECT query, gain FROM subs").fetchone()["gain"] is None
         db.close()
+
+
+def test_portal_is_not_judged_as_a_console(bot):
+    """«playstation 5»: Portal — планшет, а не консоль, его цена рынок консолей не сбивает."""
+    bot.feed = [
+        lot(1, title="PlayStation 5 Slim 1TB, как новый", price=2_300_000, raw={"user_id": 1}, age=99999),
+        lot(2, title="PlayStation 5 PS5 Portal Remote Player", price=900_000, raw={"user_id": 2}, age=99999),
+        *(lot(100 + n, title=f"PlayStation 5 Slim {n}", price=3_000_000 + n * 5_000, raw={"user_id": 9}, age=99999)
+          for n in range(8)),
+    ]
+    hunt(bot, query="playstation 5", gain="500 тыс сум")
+    bot.tick("olx")
+    got = urls(bot)
+    assert "1" in got  # консоль дешевле рынка — находка
+    assert "2" not in got  # Portal дешёвый всегда, но это другой товар
+
+
+def test_portal_does_not_lower_the_console_sell_price(tmp_path):
+    """Две консоли и Portal: без отделения портала медиана падает вдвое и находка «богатеет»."""
+    from lotvizor.hunt import fitting
+
+    from .test_smoke import StubFx, make_cfg
+
+    cfg = make_cfg(tmp_path)
+    db = Db(cfg.db)
+    lots = [lot(1, title="PlayStation 5 Slim", price=6_500_000, raw={"user_id": 1}, age=99999),
+            *(lot(10 + n, title=f"PlayStation 5 Slim {n}", price=9_000_000 + n * 100_000,
+                  raw={"user_id": 9}, age=99999) for n in range(6)),
+            lot(4, title="PlayStation 5 PS5 Portal Remote Player", price=3_000_000, raw={"user_id": 4}, age=99999)]
+    out = fitting(cfg, db, StubFx(), "olx", list(lots), "playstation 5", [], 0.0, lambda x: True)
+    assert 55_000 < out["olx:1"]["sell_rub"] < 62_000  # портал цену консоли не тянет: 9 000 000 сум
+    assert "olx:4" not in out  # портал стоит ровно столько же, сколько его собственный рынок
+    db.close()

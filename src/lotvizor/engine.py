@@ -154,7 +154,7 @@ def pair_direction(cfg: Config, db: Db, fx: Fx, notifier: Notifier, search: Sear
             continue  # «Куплю», муляж, чехол или «на запчасти» не покупка для перепродажи
         cands = [
             {"uid": r["uid"], "title": r["title"], "price": r["price"],
-             "currency": r["currency"]}
+             "currency": r["currency"], "price_rub": r["price_rub"]}
             for r in db.candidates(sell_src, buy_row["price_rub"], window, since=since)
             if not junk(r["title"] or "", search.query)
         ]

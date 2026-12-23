@@ -116,6 +116,21 @@ class ServerTest(unittest.TestCase):
         self.assertIn("закупка", csv.text)
         self.assertIn("iPhone 13", csv.text)
 
+    def test_seller_facts_count_copies_and_cities(self):
+        """Перекупщика видно по десяткам городов и по тем же фото в других объявлениях."""
+        for i in range(6):
+            self.app.db.upsert_listing(Listing(source="olx", ext_id=f"9{i}", title="iPhone 13 128", url=f"https://olx.ua/{i}",
+                                               price=1000.0, currency="UAH", city=f"city{i}", seller="Вася",
+                                               images=[f"https://cdn.olx.ua/photos/phone_{i}.jpg"]).to_row(), "iphone 13 128", 2400.0)
+        detail = self.client.get("/api/listing/olx:90").json()
+        facts = detail["seller_facts"]
+        self.assertEqual((facts["count"], facts["towns"], facts["dealer"]), (5, 5, True))
+        self.assertFalse(facts["business"])
+        copy = Listing(source="olx", ext_id="99", title="iPhone 13 128", url="https://olx.ua/99", price=1100.0,
+                       currency="UAH", city="city0", seller="Вася", images=["https://cdn.olx.ua/photos/phone_0.jpg"])
+        self.app.db.upsert_listing(copy.to_row(), "iphone 13 128", 2600.0)
+        self.assertEqual(self.client.get("/api/listing/olx:90").json()["seller_facts"]["same_photo"], 1)
+
     def test_listing_detail_and_settings(self):
         for it in OLX_ITEMS:
             self.app.db.upsert_listing(it.to_row(), it.title.lower(),
@@ -124,6 +139,7 @@ class ServerTest(unittest.TestCase):
         detail = self.client.get(f"/api/listing/{uid}").json()
         self.assertEqual(detail["source"], "olx")
         self.assertEqual(self.client.get("/api/listing/nope").status_code, 404)
+
         ok = self.client.post("/api/settings", json={"proxies": ["http://127.0.0.1:1"],
                                                      "econ": {"shipping_rub": 900}}).json()
         self.assertTrue(ok["ok"])

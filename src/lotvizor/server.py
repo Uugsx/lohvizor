@@ -4,9 +4,12 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import math
 import os
+import re
 import secrets
 import shutil
+import sqlite3
 import threading
 import time
 import uuid
@@ -29,6 +32,7 @@ from . import (
     compare,
     engine,
     hidden,
+    hunt,
     life,
     match,
     sections,
@@ -36,6 +40,7 @@ from . import (
     sites,
     sources,
     stock,
+    updates,
 )
 from . import setup as setup_mod
 from .bot import Telegram, announcer, split_filters, sub_sources
@@ -131,6 +136,30 @@ def merged(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+PARTS = {"fees_pct", "reserve_pct", "min_margin_pct", "rate", "min_score"}  # доли: не больше единицы
+AMOUNTS = {"shipping_rub", "min_profit_rub", "free_limit_eur", "free_limit_usd", "max_age_days", "max_pairs_per_listing"}
+
+
+def check_numbers(data: dict[str, Any]) -> None:
+    """Отрицательный сбор или слово вместо числа сломали бы все расчёты, поэтому такое не сохраняем."""
+    def number(val: Any) -> bool:
+        return isinstance(val, int | float) and not isinstance(val, bool) and math.isfinite(val) and val >= 0
+
+    for key, val in data.items():
+        if key in PARTS | AMOUNTS and not number(val):
+            raise HTTPException(422, "в настройках нужны числа не меньше нуля")
+        if key in PARTS and val > 1:
+            raise HTTPException(422, "процент не бывает больше 100")
+        if key == "price_window" and not (isinstance(val, list) and len(val) == 2 and all(map(number, val)) and val[0] < val[1]):
+            raise HTTPException(422, "в допуске цен первое число должно быть меньше второго")
+        if key in ("count", "auto") and not (isinstance(val, list) and all(isinstance(x, str) for x in val)):
+            raise HTTPException(422, "неверный список расходов")
+        if key in ("duty", "rf", "uz") and not isinstance(val, dict):
+            raise HTTPException(422, "в настройках нужны числа не меньше нуля")
+        if isinstance(val, dict):
+            check_numbers(val)
+
+
 def store_categories(conn: Any, rows: list[dict[str, Any]]) -> int:
     """Сохранить список разделов OLX.
 
@@ -211,6 +240,11 @@ class SitesIn(BaseModel):
 
 class AutostartIn(BaseModel):
     on: bool
+
+
+class UpdateIn(BaseModel):
+    on: bool | None = None
+    skip: Annotated[str, Field(max_length=20)] | None = None
 
 
 class TokenIn(BaseModel):
@@ -366,7 +400,7 @@ class App:
                 if job.step % 10 == 0:
                     job.add(f"собрано {job.step}")
         except Exception as exc:
-            job.add(f"OLX: ошибка — {exc}")
+            job.add(f"OLX: ошибка: {exc}")
         job.add(f"OLX готово: новых {stored}")
         avito_stats = self.pull_avito(search, job) if with_avito else {}
         return {"stored": stored, "avito": avito_stats}
@@ -413,7 +447,7 @@ class App:
                         got += 1
                 ok_any = True
             except Exception as exc:
-                errors.append(f"{q or search.query or '—'}: {str(exc)[:90]}")
+                errors.append(f"{q or search.query or 'все'}: {str(exc)[:90]}")
                 job.add(f"Avito «{q}»: {str(exc)[:90]}")
         if ok_any:
             self.avito_ok = True
@@ -422,7 +456,7 @@ class App:
         else:
             self.avito_ok = False
             self.avito_note = "; ".join(errors)[:200] or "нет ответа"
-            job.add(f"Avito: {self.avito_note} — цена РФ по рыночной надбавке")
+            job.add(f"Avito: {self.avito_note}, цена РФ по рыночной надбавке")
         after = self.db.conn.execute("SELECT COUNT(*) c FROM listings WHERE source='avito'").fetchone()["c"]
         return {"got": got, "total": after, "grew": after > before}
 
@@ -571,12 +605,18 @@ def create_app(cfg_path: str) -> FastAPI:
         return {"job": app.run_async("categories", fn)}
 
     # ---------- площадки и сравнение ----------
+    def key_ready(src: Any) -> bool:
+        """Площадке не нужен ключ либо он есть в окружении: без него поиск молча пустой."""
+        need = getattr(src, "needs_key", "")
+        return not need or bool(os.environ.get(need, "").strip())
+
     @api.get("/api/sources")
     def source_list() -> list[dict[str, Any]]:
         counts = {r["source"]: r["c"] for r in db().conn.execute(
             "SELECT source, COUNT(*) c FROM listings GROUP BY source")}
         return [{"key": s.key, "title": s.title, "country": s.country, "currency": s.currency,
-                 "count": counts.get(s.key, 0), "enabled": s.key in app.cfg.sources}
+                 "count": counts.get(s.key, 0), "enabled": s.key in app.cfg.sources,
+                 "shop": bool(s.shop), "retail": s.retail, "keyless": not key_ready(s)}
                 for s in REGISTRY.values()]
 
     @api.get("/api/cities")
@@ -647,7 +687,7 @@ def create_app(cfg_path: str) -> FastAPI:
                       limit: int = 60) -> dict[str, Any]:
         cat = str(category) if category else None
         data = analysis.build_analysis(app.cfg, db(), app.fx, direction, cat,
-                                       q or None, min_margin, min_profit, limit)
+                                       q or None, min_margin, min_profit, max(1, limit))
         statuses = {r["uid"]: r["status"] for r in db().conn.execute("SELECT uid, status FROM deals")}
         for it in data["items"]:
             it["buy"]["status"] = statuses.get(it["buy"]["uid"])
@@ -663,7 +703,7 @@ def create_app(cfg_path: str) -> FastAPI:
     @api.get("/api/cheap")
     def cheap(category: int | None = None, q: str = "", limit: int = 40) -> dict[str, Any]:
         return analysis.cheap_local(db(), app.fx, str(category) if category else None,
-                                    q or None, limit, app.cfg.match.get("max_age_days"))
+                                    q or None, max(1, limit), app.cfg.match.get("max_age_days"))
 
     @api.get("/api/listings")
     def listings(q: str = "", category: int | None = None, sort: str = "price_asc",
@@ -688,6 +728,20 @@ def create_app(cfg_path: str) -> FastAPI:
         args.append(max(1, min(limit, 200)))
         return [analysis.listing_dict(r) for r in db().conn.execute(sql, args)]
 
+    def seller_facts(row: sqlite3.Row) -> dict[str, Any] | None:
+        """Сколько всего продаёт этот человек: перекупщика видно по десяткам городов и перезаливам.
+        Номер профиля точнее имени: «Дмитрий» на площадке не один. Магазины сети не считаем, там вместо продавца бренд."""
+        if not row["seller"] or REGISTRY[row["source"]].retail:
+            return None
+        who, args = ("seller_id=?", [row["seller_id"]]) if row["seller_id"] else ("seller=?", [row["seller"]])
+        agg = db().conn.execute("SELECT COUNT(*) n, COUNT(DISTINCT city) towns, COUNT(DISTINCT source) sites, MIN(first_seen) since"
+                                " FROM listings WHERE source=? AND " + who + " AND uid<>?", (row["source"], *args, row["uid"])).fetchone()
+        same = db().conn.execute("SELECT COUNT(*) n FROM listings WHERE photo=? AND uid<>? AND photo<>''",
+                                 (row["photo"] or "", row["uid"])).fetchone()["n"] if row["photo"] else 0
+        n = agg["n"]
+        return {"count": n, "towns": agg["towns"], "sites": agg["sites"], "since": agg["since"], "same_photo": same,
+                "dealer": n >= 20 or agg["towns"] >= 5, "business": bool(row["is_business"])}
+
     @api.get("/api/listing/{uid:path}")
     def listing(uid: str) -> dict[str, Any]:
         row = db().get_listing(uid)
@@ -700,6 +754,7 @@ def create_app(cfg_path: str) -> FastAPI:
         cands = [c for src in others for c in db().candidates(src, row["price_rub"], window, since=1)
                  if not compare.junk(c["title"] or "")]  # «Куплю» и чехлы в «Похожие» не нужны
         data["history"] = db().price_history(uid)
+        data["seller_facts"] = seller_facts(row)
         scored = [(match.score(row["title"], c["title"]), c) for c in cands]
         scored.sort(key=lambda x: x[0], reverse=True)
         data["comparables"] = [{**analysis.listing_dict(c), "score": s} for s, c in scored if s >= 0.5][:8]
@@ -831,6 +886,8 @@ def create_app(cfg_path: str) -> FastAPI:
         chat = bot_chat()
         if not norm_text(payload.query):
             raise HTTPException(422, "нужны слова для поиска")
+        if payload.gain and all(REGISTRY[k].retail for k in payload.sources):
+            raise HTTPException(422, hunt.NO_HUNT)
         keys = ",".join(payload.sources)
         old = db().conn.execute("SELECT id FROM subs WHERE chat_id=? AND query=? AND source=? AND stop=? AND city=?"
                                 " AND (gain IS NOT NULL)=?",  # охота и обычное слежение живут рядом
@@ -912,6 +969,19 @@ def create_app(cfg_path: str) -> FastAPI:
             raise HTTPException(500, "система не приняла автозапуск")
         return {"on": payload.on}
 
+    @api.get("/api/update")
+    def update_state() -> dict[str, Any]:
+        return updates.state(db())
+
+    @api.post("/api/update")
+    def set_update(payload: UpdateIn) -> dict[str, Any]:
+        """on: сообщать ли о новых версиях. skip: об этой версии больше не напоминать."""
+        if payload.on is not None:
+            db().set_meta("update_off", "" if payload.on else "1")
+        if payload.skip is not None:
+            db().set_meta("update_skip", payload.skip)
+        return updates.state(db(), ask=bool(payload.on))
+
     @api.post("/api/shutdown")
     def shutdown(x_lotvizor: Annotated[str | None, Header()] = None) -> dict[str, Any]:
         if not x_lotvizor:  # свой заголовок чужой сайт прислать не может: CORS закрыт
@@ -931,6 +1001,9 @@ def create_app(cfg_path: str) -> FastAPI:
     @api.post("/api/settings")
     def set_settings(payload: SettingsIn) -> dict[str, Any]:
         data: dict[str, Any] = {}
+        check_numbers({**(payload.econ or {}), **(payload.match or {})})
+        if any(re.search(r"\s", p.strip()) for p in payload.proxies or []):
+            raise HTTPException(422, "прокси пиши по одному в строке, без пробелов")
         if payload.econ is not None:
             data["econ"] = merged(app.cfg.econ, payload.econ)
         if payload.match is not None:

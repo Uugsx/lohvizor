@@ -9,7 +9,21 @@ from ..config import Search, SourceQuery
 from ..http_client import Fetcher
 from ..models import Listing
 from ..relay import Relay
-from . import avito, kleinanzeigen, lalafo, listam, olx, somon, world
+from . import (
+    avito,
+    dns,
+    ebay,
+    kleinanzeigen,
+    lalafo,
+    listam,
+    mvideo,
+    olx,
+    ozon,
+    somon,
+    vinted,
+    wildberries,
+    world,
+)
 
 __all__ = ["REGISTRY", "Source", "avito", "fetch", "of_country", "olx", "parse_direction"]
 
@@ -23,6 +37,9 @@ class Source:
     fetcher: Callable[..., Iterator[Listing]] | None = None  # None: olx и avito, см. fetch()
     details: bool = False  # площадка сообщает состояние и тип продавца
     city: bool = True      # в выдаче есть город
+    needs_key: str = ""    # без ключа площадка молчит: показываем это, а не «не отвечает»
+    shop: bool = False     # магазин, а не доска объявлений: на странице идёт отдельной группой
+    retail: bool = False   # торгует только сама сеть: купить там можно, продать своё нельзя
 
 
 REGISTRY: dict[str, Source] = {s.key: s for s in (
@@ -36,6 +53,13 @@ REGISTRY: dict[str, Source] = {s.key: s for s in (
     Source("somon", "Somon.tj", "TJ", "TJS", somon.fetch),
     *(Source(key, site.title, site.country, site.currency, partial(world.fetch, site=site), city=site.city)
       for key, site in world.SITES.items()),
+    # магазины: закрыты зарубежным IP, идут через переводчик (sources/bypass.py)
+    Source("ozon", "Ozon", "RU", "RUB", ozon.fetch, city=False, shop=True, retail=True),
+    Source("wildberries", "Wildberries", "RU", "RUB", wildberries.fetch, city=False, shop=True, retail=True),
+    Source("dns", "ДНС", "RU", "RUB", dns.fetch, city=False, shop=True, retail=True),
+    Source("mvideo", "М.Видео", "RU", "RUB", mvideo.fetch, city=False, shop=True, retail=True),
+    Source("vinted", "Vinted", "LT", "EUR", vinted.fetch, shop=True),
+    Source("ebay", "eBay", "US", "USD", ebay.fetch, needs_key=ebay.TOKEN_ENV, shop=True),
 )}
 
 

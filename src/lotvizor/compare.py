@@ -10,7 +10,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from typing import Any
 
-from . import auto, cities, flip, goods, match, routes, sites, sources
+from . import auto, cities, dup, flip, goods, match, routes, sites, sources
 from .analysis import listing_dict, median
 from .config import Config
 from .db import Db, fresh_since
@@ -26,6 +26,7 @@ CITY_LIMIT = 200   # город отбираем сами: берём больш
 DEEP_LIMIT = 400   # OLX листаем дальше, пока подходящих мало: среди «iphone 16» почти все Pro
 DEEP_SECONDS = 25  # но не дольше этого: площадку ждут остальные
 SHOW = 40          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
+SHOP_FRESH = 86400  # старее суток цены магазина не показываем
 MIN_SAMPLE = 3     # меньше объявлений: связку не считаем, это не рынок
 OUTLIER = 0.4      # дешевле 40% опорной цены: аксессуар, запчасть или приманка
 MARKET_GAP = 0.25  # вчетверо дешевле других стран: это уже другой товар, а не выгода
@@ -137,8 +138,9 @@ def swapped_for(title: str, query: str) -> bool:
 def relevant(title: str, query: str, stop: list[str], accessories: bool = False) -> bool:
     if not title_has(title, query):
         return False
+    # «iphone 13» не должен мешаться с Pro Max: вариант в запросе требует точного равенства
     if match.generation(query) and match.variant(title) != match.variant(query):
-        return False  # «iphone 13» не должен мешаться с Pro Max
+        return False
     if match.generation(query) and match.generation(title) not in ("", match.generation(query)):
         return False  # «iPhone 6 16gb» это не iPhone 16
     if swapped_for(title, query):
@@ -157,22 +159,31 @@ def quartile(prices: list[float]) -> float:
 Items = list[tuple[Listing, float]]
 
 
-def drop_outliers(items: Items) -> Items:
-    """Убрать чужое по цене. Опора на дорогую четверть: дешёвых игр к приставке бывает большинство."""
+def drop_outliers(items: Items, exact: Callable[[str], bool] | None = None) -> Items:
+    """Убрать чужое по цене. Опора на дорогую четверть: дешёвых игр к приставке бывает большинство.
+
+    `exact` подтверждает, что объявление ровно той же модели: тогда порог мягче,
+    иначе настоящая находка уходит вместе с аксессуарами. Но вчетверо дешевле
+    рынка это уже игра или геймпад: модель в их названии та же, а товар другой.
+    """
     if not items:
         return []
     vals = sorted(p for _, p in items)
     top = vals[(len(vals) - 1) * 3 // 4]  # при малой выборке не берём единственную заоблачную цену
-    kept = [x for x in items if x[1] >= top * OUTLIER]
+    kept = [x for x in items if x[1] >= top * OUTLIER or (exact is not None and x[1] >= top * MARKET_GAP and exact(x[0].title))]
     med = median([p for _, p in kept]) or 0
     return [x for x in kept if x[1] <= med * CEILING]
 
 
-def align(markets: dict[str, Items]) -> dict[str, Items]:
-    """Рынок, где почти одни аксессуары, виден только рядом с остальными: сверяем с общей ценой."""
+def align(markets: dict[str, Items], exact: Callable[[str], bool] | None = None) -> dict[str, Items]:
+    """Рынок, где почти одни аксессуары, виден только рядом с остальными: сверяем с общей ценой.
+
+    Точная модель не отсекается по дешевизне: она и бывает главной находкой."""
     meds = [median([p for _, p in items]) or 0 for items in markets.values() if len(items) >= MIN_SAMPLE]
     common = median(meds) if len(meds) > 2 else max(meds, default=0)
-    return {key: [x for x in items if x[1] >= (common or 0) * MARKET_GAP] for key, items in markets.items()}
+    floor = (common or 0) * MARKET_GAP
+    return {key: [x for x in items if x[1] >= floor or (exact and exact(x[0].title))]
+            for key, items in markets.items()}
 
 
 def summary(items: Items) -> dict[str, Any]:
@@ -241,6 +252,9 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     pools: dict[str, Items] = {}
     raw: dict[str, Items] = {}  # до отсева чужих цен: среди дешёвых есть сломанное под ремонт
     seen: Counter[str] = Counter()
+    # у запроса с моделью точный вариант не должен утонуть в чужом дешёвом
+    same = ((lambda t: match.variant(t) == match.variant(query))
+            if match.generation(query) else None)
     for key in keys:
         src, place = sources.REGISTRY[key], town(key)
         rows[key] = {"source": key, "title": src.title, "country": src.country,
@@ -253,7 +267,11 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         once: set[Any] = set()
         for item in hidden.clean(db, found):
             # то же объявление дважды (поднятое платно или выложенное заново) не должно считаться за два
-            again = {item.uid, (norm_text(item.title), item.price, item.city, item.seller)}
+            # продавца берём и по номеру профиля: имя Avito пишет не всегда, а магазин заливает пачкой
+            again = {item.uid, (norm_text(item.title), item.price, item.city, item.seller,
+                                (item.raw or {}).get("user_id"))}
+            if mark := dup.stamp(item):  # перезалив с теми же фото: тот же лот под новым id
+                again.add(mark)
             if once & again:
                 continue
             once |= again
@@ -266,15 +284,17 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 good.append((item, rub))
         raw[key] = good
         # в «наушниках akg» есть и модели за 900, и за 9000: дешёвая тут не приманка, а другая модель
-        pools[key] = good if deep and not goods.key(query) else drop_outliers(good)
+        pools[key] = good if deep and not goods.key(query) else drop_outliers(good, same)
 
     def recall(key: str) -> None:
         """Площадка не ответила: берём то, что с неё собрали раньше, и говорим, за какое это число."""
         since = fresh_since(cfg.match.get("max_age_days"))
+        if sources.REGISTRY[key].retail:  # в магазине за день и цена другая, и товара может не быть
+            since = max(since, int(time.time()) - SHOP_FRESH)
         good = [(x, rub) for x, rub in sections.known(db, key, since)
                 if relevant(x.title, query, stop or [], accessories) and cities.fits(town(key), x)]
         if good:
-            raw[key], pools[key] = good, drop_outliers(good)
+            raw[key], pools[key] = good, drop_outliers(good, same)
             rows[key]["old_at"] = max(row["last_seen"] for x, _ in pools[key] if (row := db.get_listing(x.uid)))
 
     def settle(key: str, job: Any) -> None:
@@ -316,14 +336,20 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         pool.shutdown(wait=False, cancel_futures=True)
 
     if not (deep and not goods.key(query)):  # в общем запросе дешёвое это другая модель, а не аксессуар
-        pools = align(pools)
+        # аксессуар и игра того же варианта всё равно не наш товар: для отсева их не защищаем
+        def far(t: str) -> bool:
+            return bool(same and same(t) and not goods.key(t)
+                        and not any(w in t.lower() for w in ACCESSORIES))
+        pools = align(pools, far)
     for row in markets:
         clean = sorted(pools.get(row["source"], []), key=lambda x: x[1])
         row.update(summary(clean))
         found = raw.get(row["source"], [])
         own = [p for p in found if not budget or p[1] <= budget]
         shown = [p for p in clean if not budget or p[1] <= budget][:SHOW]
-        if match.generation(query):
+        if sources.REGISTRY[row["source"]].retail:  # в сетевой магазин свою вещь не продать: перепродажи там нет
+            good, broken, why = [], [], {}
+        elif match.generation(query):
             good, broken = flip.find([p for p in clean if not budget or p[1] <= budget], {}, clean), flip.repairs(own, clean)
             why = {x.uid: flip.verdict(x, rub, flip.sound(clean)) for x, rub in shown} if deep else {}
         else:  # «наушники akg»: K92 нельзя мерить ценой K361, каждая модель сравнивается только с такой же
@@ -349,6 +375,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     links = []
     for buy in ready:
         for sell in ready:
+            if sources.REGISTRY[sell["source"]].retail:
+                continue  # купить в магазине и продать на доске можно, наоборот нет
             if buy is sell or buy["source"][:6] == sell["source"][:6] == "vinted":
                 continue  # Vinted показывает одни и те же вещи в разных странах
             deal = routes.best(buy["low_rub"], "RUB", sell["median_rub"], "RUB", buy["source"],

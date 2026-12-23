@@ -81,8 +81,8 @@ def cmd_once(args) -> int:
 
 def cmd_watch(args) -> int:
     cfg, db, fetcher, fx, notifier = _boot(args.config)
-    interval = max(60, args.interval)
-    print(f"watch: {len(cfg.searches)} поиск(ов), интервал {interval}s, Ctrl+C — стоп")
+    interval = max(10, args.interval)
+    print(f"watch: {len(cfg.searches)} поиск(ов), интервал {interval}s, Ctrl+C остановит")
     try:
         while True:
             for search in cfg.searches:
@@ -116,13 +116,13 @@ def cmd_report(args) -> int:
     cfg, db, *_ = _boot(args.config)
     rows = db.top_pairs(args.top, args.days)
     if not rows:
-        print("пар нет — нужен прогон: once")
+        print("пар нет, сначала запусти: once")
         return 0
     for r in rows:
         print(f"#{r['id']} {r['direction']} {r['margin'] * 100:.0f}% {r['profit_rub']:,.0f} ₽"
               f" score={r['score']:.2f} [{r['status']}]")
-        print(f"  buy  {r['buy_title'][:80]} — {r['buy_price']} {r['buy_cur']} {r['buy_city']}")
-        print(f"  sell {r['sell_title'][:80]} — {r['sell_price']} {r['sell_cur']} {r['sell_city']}")
+        print(f"  buy  {r['buy_title'][:80]}, {r['buy_price']} {r['buy_cur']} {r['buy_city']}")
+        print(f"  sell {r['sell_title'][:80]}, {r['sell_price']} {r['sell_cur']} {r['sell_city']}")
     print(f"всего: {len(rows)}")
     return 0
 
@@ -147,7 +147,7 @@ def cmd_probe(args) -> int:
             if n >= args.limit:
                 break
     except Exception as exc:
-        print(f"{src}: ошибка — {exc}")
+        print(f"{src}: ошибка: {exc}")
     print(f"{src}: {n} объявл. · http {fetcher.stats} · blocked {fetcher.blocked}")
     return 0 if n else 1
 
@@ -260,9 +260,10 @@ def cmd_stop(args) -> int:
 
 
 def cmd_launch(args) -> int:
-    """Запуск с ярлыка: программа работает в фоне, открывается только браузер."""
+    """Запуск с ярлыка: программа работает в фоне, открывается её окно, а где его нет, браузер."""
     import webbrowser
 
+    from . import window
     from .setup import spawn, start_command
 
     url = f"http://{args.host}:{args.port}"
@@ -279,7 +280,11 @@ def cmd_launch(args) -> int:
                 return 1
             time.sleep(0.5)
     echo(f"Lotvizor работает: {url}\nОкно можно закрыть. Выключить: кнопка «Выключить» на странице.")
-    webbrowser.open(url)
+    data = Path(own_db).parent
+    if args.check_window:
+        return 0 if window.show(url, data, check=True) else 1
+    if not window.show(url, data):
+        webbrowser.open(url)
     return 0
 
 
@@ -369,6 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     st.add_argument("--log", help="писать вывод в файл")
     st.set_defaults(func=cmd_start)
     la = sub.add_parser("launch", help="запуск в фоне, без окна терминала")
+    la.add_argument("--check-window", action="store_true", help=argparse.SUPPRESS)  # проверка сборки
     la.set_defaults(func=cmd_launch)
     sp = sub.add_parser("stop", help="выключить работающую программу")
     sp.set_defaults(func=cmd_stop)

@@ -88,5 +88,85 @@ def test_bot_line():
     items = [x for x, _ in market(100)]
     text = bot.Bot.flip_text(Fake(), sub, lot(1), 70, items)
     assert text == "💰 перепродать в городе Ташкент: около 100 ₽, разница 30 ₽ (+43%)"
-    assert bot.Bot.flip_text(Fake(), {**sub, "price_max": 90}, lot(1), 70, items) == ""
+    # фильтр по цене сужает рынок: оценка остаётся, но помечена как прикидка
+    assert bot.Bot.flip_text(Fake(), {**sub, "price_max": 90}, lot(1), 70, items).startswith("≈ 💰")
     assert bot.Bot.flip_text(Fake(), sub, lot(1), 99, items) == ""
+
+
+def test_same_item_has_one_sell_price():
+    """Две карточки одной модели на одном рынке не должны советовать разные цены продажи."""
+    items = [(lot(n), p) for n, p in ((1, 300), (2, 900), (3, 60_000), (4, 62_000), (5, 64_000), (6, 66_000), (7, 68_000))]
+    pool = flip.sound(items)
+    sells = flip.sell_map(items, pool)
+    deal = flip.estimate(items[0][0], 300, pool, {}, sell=sells[flip.item_key(items[0][0])])
+    other = flip.estimate(items[2][0], 60_000, pool, {}, sell=sells[flip.item_key(items[2][0])])
+    assert deal["sell_rub"] == other["sell_rub"] == 64_000
+
+
+def test_shipping_is_subtracted_only_when_counted():
+    """Доставка — такой же расход, как размещение: без галочки не вычитается."""
+    econ = {"shipping_rub": 1800, "fees_pct": 0.05, "reserve_pct": 0.06}
+    clean = flip.estimate(lot(1), 80, market(100), econ)
+    paid = flip.estimate(lot(1), 80, market(100), {**econ, "count": ["shipping"]})
+    assert clean["shipping_rub"] == 0 and paid["shipping_rub"] == 1800
+    assert paid["profit_rub"] == clean["profit_rub"] - 1800
+    assert paid["margin"] < clean["margin"]
+
+
+def test_country_sale_subtracts_the_usual_delivery():
+    """Своей цифры нет, а покупатель в другом городе: вычитаю среднюю посылку по стране площадки."""
+    assert flip.estimate(lot(1, city="Нукус"), 80, market(100), {"count": ["shipping"]})["shipping_rub"] == 350
+
+
+def test_city_sale_has_no_delivery():
+    """Считается по своему городу: отправлять некуда."""
+    assert flip.estimate(lot(1), 80, market(100), {"count": ["shipping"]})["shipping_rub"] == 0
+
+
+def test_cheap_listings_do_not_lower_the_sell_price():
+    """Своя же дешёвая находка не тянет цену продажи вниз: считаем по середине рынка."""
+    items = [(lot(n), p) for n, p in ((1, 300), (2, 320), (3, 60_000), (4, 62_000), (5, 64_000), (6, 66_000))]
+    assert flip.sell_map(items, flip.sound(items))[flip.item_key(items[0][0])] == 63_000
+
+
+def test_accessory_of_exact_model_is_still_cut():
+    """«Геймпад PlayStation 5» той же модели, что и приставка, но в её рынок не входит."""
+    from lotvizor import compare
+    consoles = [(lot(n), 40_000 + n) for n in range(8)]
+    games = [(lot(100 + n), 2_500 + n) for n in range(12)]
+    bargain = (lot(200), 15_000)
+    kept = compare.drop_outliers([*consoles, *games, bargain], lambda t: True)
+    assert len(kept) == 9 and bargain in kept
+
+
+def test_card_and_list_agree_on_price():
+    """Причина на карточке считает ту же цену, что и подборка."""
+    items = [(lot(n), p) for n, p in ((1, 80), (2, 100), (3, 101), (4, 102), (5, 103), (6, 104))]
+    pool = flip.sound(items)
+    deals = {x.uid: d["sell_rub"] for x, d in flip.find(items, {}, items)}
+    assert deals and all(flip.verdict(x, p, pool)["sell_rub"] == deals[x.uid] for x, p in items if x.uid in deals)
+
+
+def test_city_is_named_only_when_price_is_from_it():
+    items = [(lot(n), 100 + n) for n in range(6)] + [(lot(50 + n, city="Нукус"), 200 + n) for n in range(6)]
+    deals = [d for _, d in flip.find([(lot(1), 50)], {}, items)]
+    assert deals and deals[0]["scope"] == "country" and deals[0]["like"] == 11
+
+
+def test_shop_has_no_resale(tmp_path, monkeypatch):
+    from lotvizor import compare, sources
+    from lotvizor.db import Db
+    from lotvizor.models import Listing
+
+    from .test_smoke import StubFx, make_cfg
+    cfg = make_cfg(tmp_path)
+
+    def feed(key, *a, **k):
+        cur = sources.REGISTRY[key].currency
+        return iter([Listing(source=key, ext_id=str(n), title="iPhone 13 128GB", url=f"https://x/{n}", currency=cur,
+                             price=(3_000_000 if key == "olx" else 20_000) * (0.6 if n == 0 else 1 + n / 100)) for n in range(8)])
+    monkeypatch.setattr(sources, "fetch", feed)
+    res = compare.run(cfg, Db(cfg.db), StubFx(), None, None, "iphone 13", ["olx", "ozon"], deep=True)
+    rows = {m["source"]: m for m in res["markets"]}
+    assert rows["ozon"]["count"] and not rows["ozon"]["flips"] and rows["olx"]["flips"]
+    assert all(x["sell"] != "ozon" for x in res["links"])

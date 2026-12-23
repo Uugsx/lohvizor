@@ -74,6 +74,14 @@ def _seller(value: dict[str, Any]) -> tuple[str, str]:
             m = re.match(r"(?:https://www\.avito\.ru)?/(?:brands|user)/([\w-]+)", str(profile.get("link") or ""))
             if m:
                 return m[1], str(profile.get("title") or "")
+    # профиль Avito присылает не всегда, а `sellerId`/`shopId` есть и в обычном ответе:
+    # по ним скрытие продавца работает, когда имени в объявлении нет вовсе
+    for key in ("sellerId", "shopId"):
+        value_id = value.get(key)
+        if isinstance(value_id, bool):
+            continue
+        if isinstance(value_id, (int, str)) and str(value_id).strip():
+            return str(value_id).strip(), ""
     return "", ""
 
 
@@ -201,8 +209,12 @@ def fetch_relay(relay: Relay, search: Search) -> list[Listing]:
         raise RelayError("relay: пустой ответ каталога")
     seen = {x.ext_id for x in items}
     more = items
+    streak = 0
+    for item in items:  # сколько знакомого идёт подряд с самого начала выдачи
+        streak = streak + 1 if search.known and search.known(item) else 0
     # заметно неполная страница последняя; чуть неполная бывает из-за рекламы
-    while len(more) >= params["limit"] * 0.6 and len(items) < search.limit and params["page"] < MAX_PAGES:
+    while (len(more) >= params["limit"] * 0.6 and len(items) < search.limit
+           and params["page"] < MAX_PAGES and not (search.stop_after and streak >= search.stop_after)):
         params = {**params, "page": params["page"] + 1}
         try:
             more = [x for x in parse_api(relay.get_json(params)) if x.ext_id not in seen]
@@ -210,6 +222,9 @@ def fetch_relay(relay: Relay, search: Search) -> list[Listing]:
             break
         seen |= {x.ext_id for x in more}
         items += more
+        for item in more:  # выдача отсортирована по дате: серия знакомых обрывает обход
+            if search.known:
+                streak = streak + 1 if search.known(item) else 0
     return items[:search.limit]
 
 

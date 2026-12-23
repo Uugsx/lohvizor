@@ -135,6 +135,22 @@ def test_discounts_by_words(db):
     assert [x["id"] for x in shops.state(db)["words"][0]["found"]] == ["1"]
 
 
+def test_empty_word_shows_similar(db):
+    """Слово не встретилось: вкладка не пустая, рядом лежит свежее по отдельным словам."""
+    net, new = Net(), shops.PEPPER + "/new"
+    net.pages[new] = CARD.format(n=1, title="Туалетная бумага", price="383") + CARD.format(n=2, title="Чехол для наушников", price="499")
+    shops.add_words(db, "наушники akg", None)
+    shops.collect(db, net, lambda _: None)
+    w = shops.state(db)["words"][0]
+    assert w["found"] == []
+    assert [x["id"] for x in w["near"]] == ["2"]  # совпало по «наушников»
+    net.pages[new] = CARD.format(n=3, title="Наушники AKG K361", price="4 990")
+    shops.collect(db, net, lambda _: None, every=0)
+    w = shops.state(db)["words"][0]
+    assert [x["id"] for x in w["found"]] == ["3"]
+    assert w["near"] == []  # точное нашлось — ближайшее не нужно
+
+
 def test_page_api(tmp_path):
     api = server.create_app(str(yaml_cfg(tmp_path)))
     api.lotvizor.fetcher = Net()

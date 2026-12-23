@@ -4,6 +4,7 @@ import json
 import re
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -182,6 +183,8 @@ def web(tmp_path):
 def test_api_sources_routes_compare(web, monkeypatch):
     app, client = web
     assert len(client.get("/api/sources").json()) == len(sources.REGISTRY)
+    shops = {s["key"] for s in client.get("/api/sources").json() if s["shop"]}
+    assert shops == {"ozon", "wildberries", "dns", "mvideo", "vinted", "ebay"}  # магазины помечены: страница даёт их отдельно
     assert client.post("/api/settings", json={"routes": [ROUTE], "sources": ["olx_kz", "avito"]}).status_code == 200
     saved = load(app.cfg_path)
     assert (saved.routes[0]["from"], saved.routes[0]["per_kg"], saved.sources) == ("UZ", 1000, ["olx_kz", "avito"])
@@ -487,3 +490,21 @@ def test_watch_takes_page_filters(web, monkeypatch):
     assert (w[0]["price_max"], w[0]["price_cur"], w[0]["condition"], w[0]["private_only"]) == (5_000_000, "UZS", "used", True)
     assert client.post("/api/watch", json={**body, "condition": "broken"}).status_code == 422
     assert client.post("/api/watch", json={**body, "price_cur": "uzs"}).status_code == 422
+
+
+def test_shop_without_key_is_marked(web, monkeypatch):
+    """Без ключа магазин отвечает пусто, а не ошибкой: страница должна сказать про ключ, а не «не пустил»."""
+    _app, client = web
+    monkeypatch.delenv(sources.REGISTRY["ebay"].needs_key, raising=False)
+    shops = {s["key"]: s for s in client.get("/api/sources").json() if s["shop"]}
+    assert shops["ebay"]["keyless"] is True
+    assert shops["wildberries"]["keyless"] is False
+    monkeypatch.setenv(sources.REGISTRY["ebay"].needs_key, "tok")
+    shops = {s["key"]: s for s in client.get("/api/sources").json() if s["shop"]}
+    assert shops["ebay"]["keyless"] is False
+
+
+def test_empty_shop_list_mentions_key():
+    web = Path(__file__).resolve().parents[1] / "src" / "lotvizor" / "web" / "shops.js"
+    js = web.read_text(encoding="utf-8")
+    assert "keyless" in js and "нужен ключ" in js

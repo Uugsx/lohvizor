@@ -23,6 +23,9 @@ FAR = (36, 7.8, "EUR")
 
 VAT = {**dict.fromkeys(EU, 0.21), "GB": 0.20, "NO": 0.25}  # НДС на ввоз со всей цены
 
+# своя посылка по стране, если покупатель не в городе продавца: почта и курьер, рубли
+LOCAL = {"olx": 350.0, "avito": 400.0, "kufar": 250.0, "vinted": 600.0, "ebay": 1800.0}
+
 
 def one_market(buy: str, sell: str) -> bool:
     """Страны без таможни между собой."""
@@ -34,6 +37,11 @@ def shipping(buy: str, sell: str, fx: Fx, weight: float | None = None) -> float 
         return 0.0
     base, per_kg, cur = next((z[1:] for z in ZONES if {buy, sell} <= z[0]), FAR)
     return fx.to_rub(base + per_kg * (weight or WEIGHT), cur)
+
+
+def local(source: str) -> float:
+    """Средняя доставка по стране площадки. 0, если отправлять некуда."""
+    return LOCAL.get(source, 0.0)
 
 
 def duty(buy: str, sell: str, buy_rub: float, fx: Fx) -> float | None:

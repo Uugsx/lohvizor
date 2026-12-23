@@ -13,7 +13,7 @@ from pathlib import Path
 
 import uvicorn
 
-from lotvizor import server, sources
+from lotvizor import server, sources, updates
 from lotvizor.models import Listing
 
 from ..test_server import yaml_cfg
@@ -42,6 +42,7 @@ def main(port: int) -> None:
     server.Fx = lambda *a, **k: StubFx()  # и после сохранения настроек курсы не идут в сеть
     server.catalog.read = lambda fetcher, site: [
         {"id": 1, "name": "Электроника", "slug": "e", "parent": None}, {"id": 2, "name": "Телефоны", "slug": "e/t", "parent": "e"}]
+    updates.latest = lambda: {"version": "99.1", "file": updates.PAGE + "/download/v99.1/x", "page": updates.PAGE + "/tag/v99.1"}
     api = server.create_app(str(cfg))
     uvicorn.run(api, host="127.0.0.1", port=port, log_level="warning")
 

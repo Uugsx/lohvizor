@@ -65,7 +65,7 @@ def known(db: Db, key: str, since: int) -> flip.Items:
             for r in db.candidates(key, None, (0, 0), 5000, since) if r["price_rub"] and not hidden.row_blocked(r, gone) and not compare.junk(r["title"] or "")]
 
 
-def finds(items: flip.Items, market: flip.Items) -> list[tuple[Listing, dict[str, Any]]]:
+def finds(items: flip.Items, market: flip.Items, econ: dict[str, Any] | None = None) -> list[tuple[Listing, dict[str, Any]]]:
     """Сравниваем только одинаковые модели: общая цена раздела «Телефоны» ни о чём не говорит."""
     groups: dict[Any, flip.Items] = defaultdict(list)
     for item, rub in market:
@@ -76,18 +76,18 @@ def finds(items: flip.Items, market: flip.Items) -> list[tuple[Listing, dict[str
     out = []
     for group in groups.values():
         pool = compare.drop_outliers(group)
-        out += flip.find([(fresh[x.uid], rub) for x, rub in pool if x.uid in fresh], {}, pool)
+        out += flip.find([(fresh[x.uid], rub) for x, rub in pool if x.uid in fresh], econ or {}, pool)
     out.sort(key=lambda x: (x[1]["trust"] == "low", -x[1]["profit_rub"]))
     return out[:flip.SHOW]
 
 
-def repairs(market: flip.Items) -> list[tuple[Listing, dict[str, Any]]]:
+def repairs(market: flip.Items, econ: dict[str, Any] | None = None) -> list[tuple[Listing, dict[str, Any]]]:
     """Сломанное под ремонт, каждая модель против своих исправных."""
     groups: dict[Any, flip.Items] = defaultdict(list)
     for item, rub in market:
         if goods.key(item.title):
             groups[goods.key(item.title)].append((item, rub))
-    out = [x for g in groups.values() for x in flip.repairs(g, compare.drop_outliers(flip.sound(g)))]
+    out = [x for g in groups.values() for x in flip.repairs(g, compare.drop_outliers(flip.sound(g)), econ)]
     return sorted(out, key=lambda x: -x[1]["profit_rub"])[:flip.SHOW]
 
 
@@ -97,10 +97,12 @@ def local(cfg: Config, db: Db, key: str, q: str = "") -> dict[str, Any]:
     if q:  # товар назван: сравниваем всё подходящее между собой, даже если модели в названии нет
         near = [x for x in pool if compare.relevant(x[0].title, q, [])]
         pool = compare.drop_outliers(near)
-        found, broken = ((flip.find(pool, {}), flip.repairs(near, compare.drop_outliers(flip.sound(near))))
+        found, broken = ((flip.find(pool, {}), flip.repairs(near, compare.drop_outliers(flip.sound(near))))  # расходы вычтет страница
                          if match.generation(q) else scan_finds(near, near))
     else:
         found, broken = finds(pool, pool), repairs(pool)
+    if sources.REGISTRY[key].retail:  # в сетевой магазин свою вещь не продать
+        found, broken = [], []
     speed = life.Pace(db, key, q)
 
     def pack(rows: list[tuple[Listing, dict[str, Any]]]) -> list[dict[str, Any]]:
@@ -189,15 +191,15 @@ def reasons(items: flip.Items, market: flip.Items) -> dict[str, dict[str, Any]]:
     return out
 
 
-def scan_finds(items: flip.Items, market: flip.Items) -> tuple[list[tuple[Listing, dict[str, Any]]], list[tuple[Listing, dict[str, Any]]]]:
+def scan_finds(items: flip.Items, market: flip.Items, econ: dict[str, Any] | None = None) -> tuple[list[tuple[Listing, dict[str, Any]]], list[tuple[Listing, dict[str, Any]]]]:
     """Выгодное и сломанное под ремонт среди items. Каждая модель сравнивается только сама с собой."""
     good, broken = [], []
     for own, pool, _ in by_model(items, market):
         # очень дешёвое может оказаться и удачей: не прячем, а помечаем
-        found = [p for p in flip.find(own, {}, pool) if p[1]["buy_rub"] >= p[1]["sell_rub"] * flip.STUB]
+        found = [p for p in flip.find(own, econ or {}, pool) if p[1]["buy_rub"] >= p[1]["sell_rub"] * flip.STUB]
         floor = (median([rub for _, rub in pool]) or 0) * ODD
         good += [(x, {**deal, "odd": deal["buy_rub"] < floor}) for x, deal in found]
-        broken += flip.repairs(own, pool)
+        broken += flip.repairs(own, pool, econ)
     good.sort(key=lambda x: (x[1]["odd"], x[1]["trust"] == "low", -x[1]["profit_rub"]))
     broken.sort(key=lambda x: -x[1]["profit_rub"])
     return good[:flip.SHOW], broken[:flip.SHOW]

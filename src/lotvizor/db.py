@@ -9,6 +9,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from . import dup
 from .normalize import published_ts
 
 SCHEMA = """
@@ -170,7 +171,8 @@ CREATE TABLE IF NOT EXISTS hidden (
 """
 
 # столбцы, которых нет в базах до 1.2.5
-ADDED = (("listings", "seller_id", "TEXT"), ("listings", "mark", "TEXT"), ("subs", "gain", "REAL"), ("deals", "extra_rub", "REAL"), ("deals", "name", "TEXT"),
+ADDED = (("listings", "seller_id", "TEXT"), ("listings", "mark", "TEXT"), ("listings", "photo", "TEXT"),
+         ("subs", "gain", "REAL"), ("deals", "extra_rub", "REAL"), ("deals", "name", "TEXT"),
          ("deals", "bought_at", "INTEGER"), ("deals", "sold_at", "INTEGER"))
 DEAL_STATUSES = ("work", "bought", "sold", "dropped")
 DEFAULT_MAX_AGE_DAYS = 14
@@ -206,11 +208,12 @@ class Db:
             except sqlite3.OperationalError as exc:
                 if "duplicate column" not in str(exc):  # второй процесс успел раньше
                     raise
+        self.conn.execute("CREATE INDEX IF NOT EXISTS idx_listings_photo ON listings(photo)")
         self.conn.commit()
         self.refresh_norm()
 
     def refresh_norm(self) -> int:
-        """Правила разбора названий поменялись в новой версии: пересчитать `norm` у сохранённых объявлений.
+        """Правила разбора названий поменялись в новой версии: пересчитать `norm` и отпечаток фото у сохранённых объявлений.
 
         Иначе поиск по базе («айфон», «кобальт») не находил бы то, что сохранено старой версией.
         """
@@ -222,12 +225,13 @@ class Db:
                  ("GB", "GLUED", "CONSOLE", "PS_PLUS", "PLUS_SIGN", "_PUNCT", "_STOP")]
         mark = int(hashlib.sha1(repr((sorted(normalize.ALIASES.items()),
                                       [sorted(r) if isinstance(r, set) else getattr(r, "pattern", r)
-                                       for r in rules])).encode()).hexdigest()[:7], 16)  # множество без порядка
+                                       for r in rules], dup.RULES)).encode()).hexdigest()[:7], 16)  # множество без порядка
         if self.conn.execute("PRAGMA user_version").fetchone()[0] == mark:
             return 0
-        rows = self.conn.execute("SELECT uid, title FROM listings").fetchall()
-        self.conn.executemany("UPDATE listings SET norm=? WHERE uid=?",
-                              [(normalize.norm_text(r["title"] or ""), r["uid"]) for r in rows])
+        rows = self.conn.execute("SELECT uid, title, images FROM listings").fetchall()
+        self.conn.executemany("UPDATE listings SET norm=?, photo=? WHERE uid=?",
+                              [(normalize.norm_text(r["title"] or ""), dup.key(r["title"] or "", json.loads(r["images"] or "[]")), r["uid"])
+                               for r in rows])
         self.conn.execute(f"PRAGMA user_version={mark}")
         self.conn.commit()
         return len(rows)
@@ -252,6 +256,7 @@ class Db:
 
     def upsert_listing(self, row: dict[str, Any], norm: str, price_rub: float | None) -> bool:
         now = int(time.time())
+        photo = dup.key(row["title"], row["images"])  # по нему ловим перезалив с теми же снимками
         cur = self.conn.execute("SELECT price FROM listings WHERE uid=?", (row["uid"],))
         existing = cur.fetchone()
         old, price = (existing["price"] if existing else None), row["price"]
@@ -263,24 +268,24 @@ class Db:
             self.conn.execute(
                 "UPDATE listings SET title=?, norm=?, price=?, currency=?, price_rub=?, url=?,"
                 " city=?, region=?, category=?, condition=?, seller=?, is_business=?,"
-                " description=?, images=?, published_at=?, last_seen=?, raw=? WHERE uid=?",
+                " description=?, images=?, photo=?, published_at=?, last_seen=?, raw=? WHERE uid=?",
                 (row["title"], norm, row["price"], row["currency"], price_rub, row["url"],
                  row["city"], row["region"], row["category"], row["condition"],
                  row["seller"], int(bool(row["is_business"])), row["description"],
-                 json.dumps(row["images"], ensure_ascii=False), row["published_at"],
+                 json.dumps(row["images"], ensure_ascii=False), photo, row["published_at"],
                  now, json.dumps(row.get("raw") or {}, ensure_ascii=False), row["uid"]))
             self._note_seller(row)
             self.conn.commit()
             return False
         self.conn.execute(
             "INSERT INTO listings (uid, source, ext_id, title, norm, price, currency, price_rub,"
-            " url, city, region, category, condition, seller, is_business, description, images,"
+            " url, city, region, category, condition, seller, is_business, description, images, photo,"
             " published_at, first_seen, last_seen, raw)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (row["uid"], row["source"], row["ext_id"], row["title"], norm, row["price"],
              row["currency"], price_rub, row["url"], row["city"], row["region"],
              row["category"], row["condition"], row["seller"], int(bool(row["is_business"])),
-             row["description"], json.dumps(row["images"], ensure_ascii=False),
+             row["description"], json.dumps(row["images"], ensure_ascii=False), photo,
              row["published_at"], now, now,
              json.dumps(row.get("raw") or {}, ensure_ascii=False)))
         self._note_seller(row)

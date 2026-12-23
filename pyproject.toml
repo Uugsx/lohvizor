@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lotvizor"
-version = "1.2.5"
+version = "1.4.0"
 description = "Цены с 52 досок объявлений в 41 стране: сравнение, фильтры, слежение в Telegram и расчёт перепродажи"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -26,6 +26,7 @@ dependencies = [
   "lxml>=5.0",
   "pydantic>=2.6",
   "PyYAML>=6.0",
+  "pywebview>=6.2; sys_platform == 'darwin' or sys_platform == 'win32'",
   "rapidfuzz>=3.6",
   "requests>=2.31",
   "uvicorn>=0.27",
@@ -85,7 +86,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["PT011", "PT009", "PT027"]  # тесты на unittest-стиле
+"tests/*" = ["PT011", "PT009", "PT027", "PT018"]  # тесты на unittest-стиле, составные проверки читаемы
 
 [tool.ruff.format]
 quote-style = "double"

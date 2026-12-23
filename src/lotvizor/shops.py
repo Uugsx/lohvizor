@@ -26,7 +26,7 @@ from .normalize import norm_text
 CLOSED = ("ozon.ru", "wildberries.ru", "wb.ru", "market.yandex.ru", "dns-shop.ru", "citilink.ru", "mvideo.ru", "megamarket.ru",
           "technopark.ru", "vseinstrumenti.ru", "sportmaster.ru", "onlinetrade.ru", "goldapple.ru")
 PEPPER = "https://www.pepper.ru"
-PAGES = 2                # по 20 свежих скидок на странице
+PAGES = 4                # по 20 свежих скидок на странице
 CHECK_AGAIN = 6 * 3600   # цену товара смотрим четыре раза в сутки
 DEALS_AGAIN = 1800
 TICK = 300
@@ -269,8 +269,17 @@ def state(db: Db) -> dict[str, Any]:
         log = [x["price"] for x in db.conn.execute("SELECT price FROM shop_prices WHERE item_id=? ORDER BY ts, rowid", (r["id"],)).fetchall()]
         items.append({**dict(r), "in_stock": bool(r["in_stock"]), "first": log[0] if log else None, "low": min(log, default=None)})
     deals = db.conn.execute("SELECT * FROM shop_deals ORDER BY CAST(id AS INTEGER) DESC").fetchall()
+
+    def near(w: sqlite3.Row) -> list[dict[str, Any]]:
+        """Ни одного точного совпадения: показываем свежее по отдельным словам, чтобы вкладка не выглядела пустой."""
+        parts = [norm_text(t)[:6] for t in w["words"].split() if len(norm_text(t)) > 3] or [norm_text(w["words"])]
+        return [dict(x) for x in deals
+                if any(p and p in norm_text(x["title"]) for p in parts)][:3]
+
     words = [{**dict(w), "found": [dict(x) for x in deals if fits(w, x["title"], x["price"])][:20]}
              for w in db.conn.execute("SELECT * FROM shop_words ORDER BY id DESC").fetchall()]
+    for w in words:
+        w["near"] = [] if w["found"] else near(w)
     return {"items": items, "words": words, "deals": len(deals), "deals_at": int(db.get_meta("pepper_at") or 0)}
 
 

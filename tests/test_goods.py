@@ -216,3 +216,11 @@ def test_section_scan_asks_for_missing_prices(tmp_path, monkeypatch):
     sections.run(cfg, db, StubFx(), None, "olx", 38, "", 200, q="клавиатура")
     assert asked.count("logitech g915") == 1  # цены уже известны
     db.close()
+
+
+def test_portal_is_its_own_device():
+    """Portal — отдельный планшет, из семьи приставок его цена консоли не касается."""
+    assert goods.key("Sony PlayStation 5 PS5 Portal Remote Player") == ("playstation-portal:5",)
+    assert goods.key("PlayStation Portal для PS5") [0].startswith("playstation-portal")
+    assert goods.key("Sony PlayStation 5 Slim 1TB")[0] == "playstation:5"
+    assert goods.same("PlayStation 5 Slim", "PlayStation 5 PS5 Portal", goods.key("PlayStation 5 PS5 Portal")) is False

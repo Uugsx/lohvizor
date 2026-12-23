@@ -79,6 +79,42 @@ def test_launch_replaces_old_copy(tmp_path, monkeypatch, state, restart):
     assert log == (["stop", "start", "open"] if restart else ["open"])
 
 
+def test_launch_prefers_own_window(tmp_path, monkeypatch):
+    """Окно открылось: браузер не трогаем."""
+    from lotvizor import window
+    config = tmp_path / "config.yaml"
+    config.write_text("{}", encoding="utf-8")
+    log = []
+    monkeypatch.setattr(cli, "running_state", lambda url: {"avito": {}, "version": __version__, "db": str(load(config).db)})
+    monkeypatch.setattr("webbrowser.open", lambda url: log.append("browser"))
+    monkeypatch.setattr(window, "show", lambda url, data, check=False: log.append("window") or True)
+    assert cli.main([str(config), "launch"]) == 0
+    assert log == ["window"]
+
+
+def test_window_only_where_it_works(monkeypatch):
+    from lotvizor import window
+    monkeypatch.delenv("LOTVIZOR_BROWSER", raising=False)
+    assert window.possible("darwin") and not window.possible("linux")
+    monkeypatch.setattr(window, "has_webview2", lambda: False)
+    assert not window.possible("win32")  # старый движок страницу не покажет
+    monkeypatch.setenv("LOTVIZOR_BROWSER", "1")
+    assert not window.possible("darwin")
+
+
+def test_window_closes_after_program_stops(monkeypatch):
+    """Один сбой связи окно не закрывает, выключенная программа закрывает."""
+    import threading
+
+    from lotvizor import window
+    answers, log = [False, True, False, False, False], []
+    monkeypatch.setattr(window, "LOOK_AGAIN", 0)
+    monkeypatch.setattr(window, "BYE", 0)
+    monkeypatch.setattr(window, "alive", lambda url: answers.pop(0))
+    window.follow("http://127.0.0.1:1", lambda: log.append("close"), threading.Event())
+    assert log == ["close"] and not answers
+
+
 def test_version_is_the_same_everywhere():
     import tomllib
     from pathlib import Path
@@ -130,3 +166,22 @@ def test_help_in_english_on_english_system(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "site key, for example olx or avito" in out
     assert not any("а" <= ch <= "я" for ch in out.lower())
+
+
+@pytest.mark.parametrize(("release", "engine", "works"), [
+    (528040, "120.0.2210.91", True), (528040, "0.0.0.0", False), (528040, None, False), (393295, "120.0.2210.91", False)])
+def test_windows_engine_is_checked_like_the_library_does(monkeypatch, release, engine, works):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from lotvizor import window
+
+    def value(path, name):
+        found = release if name == "Release" else engine if "WOW6432Node" in path else None
+        if found is None:
+            raise FileNotFoundError(path)
+        return found, 1
+    monkeypatch.setitem(sys.modules, "winreg", SimpleNamespace(
+        HKEY_LOCAL_MACHINE=1, HKEY_CURRENT_USER=2, OpenKey=lambda root, path: nullcontext(path), QueryValueEx=value))
+    monkeypatch.setattr("platform.machine", lambda: "AMD64")
+    assert window.has_webview2("win32") is works

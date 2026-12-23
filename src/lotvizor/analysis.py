@@ -78,13 +78,20 @@ def local_prices(db: Db, category: str | None, q: str | None, since: int = 0,
 
 def market_snapshot(db: Db, category: str | None, q: str | None,
                     since: int = 0, source: str = "olx") -> dict[str, Any]:
-    prices = local_prices(db, category, q, since, source)
+    """Срез рынка без мусора: «куплю», доноры и аксессуары иначе дают крайние цены."""
+    from .compare import junk
+
+    where, args = _where(source, category, q, since)
+    prices = sorted(p for r in db.conn.execute(f"SELECT title, price_rub{where}", args)
+                    if (p := r["price_rub"]) and not junk(r["title"] or "", q or ""))
+    # медиана устойчива и без среза, а крайние значения на длинном хвосте врёт — их подрезаем
+    edges = (prices[len(prices) * 5 // 100:len(prices) * 95 // 100] or prices) if len(prices) >= 10 else prices
     med = median(prices)
     return {
         "count": len(prices),
         "median_rub": round(med) if med else None,
-        "min_rub": round(min(prices)) if prices else None,
-        "max_rub": round(max(prices)) if prices else None,
+        "min_rub": round(edges[0]) if edges else None,
+        "max_rub": round(edges[-1]) if edges else None,
     }
 
 
@@ -177,8 +184,14 @@ def cheap_local(db: Db, fx: Fx, category: str | None, q: str | None,
     """«Что здесь дешевле рынка» — без второй площадки."""
     since = fresh_since(max_age_days)
     rows = local_listings(db, category, None, q, 400, since=since)
-    med = median(local_prices(db, category, q, since))
     from .compare import junk
+
+    # медиана по всему рынку без чехлов и «куплю»: они и тянули её вниз
+    where, args = _where("olx", category, q, since)
+    pool = [r["price_rub"] for r in db.conn.execute(
+        f"SELECT price_rub, title{where} ORDER BY price_rub ASC", args)
+        if r["price_rub"] and not junk(r["title"] or "", q or "")]
+    med = median(pool)
 
     items = []
     for row in rows:

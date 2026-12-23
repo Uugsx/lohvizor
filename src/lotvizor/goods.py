@@ -27,14 +27,20 @@ _PLAIN = {"original", "new", "novyy", "noviy", "yangi", "ideal", "holati", "hola
 
 _LINE = {"mini", "pro", "max", "plus", "lite", "ultra", "tkl", "slim", "bt"}
 
+# Другое устройство той же семьи: Portal это не консоль, на запрос «playstation 5»
+# он иначе считается тем же товаром и тянет цену консоли к своей.
+_ALONE: dict[str, tuple[str, ...]] = {"playstation": ("portal",)}
+
 
 @lru_cache(maxsize=20000)
 def key(title: str) -> Key:
     """Одинаковый ключ значит один и тот же товар. Пусто, если модель не разобрать."""
     known = match.generation(title)
-    if known and not _DISK.search(title):  # «SSD Samsung 990» это не Galaxy
-        return (known, *sorted(match.variant(title)))
     low = " ".join(re.sub(r"[^\w\s.,+-]", " ", one_script(title.lower())).split())
+    if known and not _DISK.search(title):  # «SSD Samsung 990» это не Galaxy
+        family, _, model = known.partition(":")
+        aside = next((w for w in _ALONE.get(family, ()) if re.search(rf"\b{w}\b", low)), "")
+        return (f"{family}-{aside}:{model}" if aside else known, *sorted(match.variant(title)))
     parts = {" ".join([re.sub(r"\s+|^core", "", m[1]), *re.sub(r"(?<=\d)(ti|super|xtx|xt)$", r" \1", m[2]).split(), *(m[3] or "").split()])
              for m in _CHIP.finditer(low)}
     rest = _CHIP.sub(" ", low)

@@ -38,7 +38,8 @@ def state(db: Db) -> list[dict[str, Any]]:
         row = json.loads(db.get_meta(f"site:{key}") or "{}")
         kind = "unknown" if not row else "closed" if closed(key, row["error"]) else "bad" if row["error"] else "ok" if row["count"] else "empty"
         out.append({"source": key, "title": src.title, "country": src.country, "state": kind,
-                    "at": row.get("at"), "ok_at": row.get("ok_at"), "count": row.get("count", 0), "error": row.get("error", "")})
+                    "needs": src.needs_key, "at": row.get("at"), "ok_at": row.get("ok_at"),
+                    "count": row.get("count", 0), "error": row.get("error", "")})
     return out
 
 

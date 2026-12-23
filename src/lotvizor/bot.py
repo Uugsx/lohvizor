@@ -17,7 +17,7 @@ from typing import Any
 
 import requests
 
-from . import compare, flags, flip, hunt, match, shops, sites, stock
+from . import compare, dup, flags, flip, hunt, match, shops, sites, stock, updates
 from .cities import city_id, filters, fits, latin, split_words
 from .config import Config, load
 from .db import Db
@@ -40,6 +40,9 @@ MAX_PER_TICK = 10    # не заваливаем чат: остальное пр
 DROP = 0.97          # снижение цены от 3% считаем новостью
 COPY_LIMIT = 256     # предел Telegram для кнопки копирования
 SCAN_WORKERS = 4     # сколько площадок обходим одновременно
+STOP_AFTER_SEEN = 5  # столько знакомых подряд: дальше листать нечего
+FRESH_GAP = 8.0      # пауза, пока лента отдаёт новые: секунды, а не минут
+HOT_FLOOR = {"avito": 60.0}  # сек, чаще не ходим даже за новыми
 SEND_GAP = 1.0       # сек между карточками в один чат: Telegram просит не чаще раза в секунду
 DEFAULT_TEXT_EN = "Hello! Is “{title}” still available? I would like to buy it."
 DEFAULT_TEXT = "Здравствуйте! Объявление «{title}» ещё актуально? Готов забрать."
@@ -479,8 +482,9 @@ class Bot:
         self.relay = Relay(cfg)
         other = max(60.0, float(cfg.bot.get("other_interval") or 120))
         self.intervals = dict.fromkeys(REGISTRY, other)
-        self.intervals["olx"] = max(30.0, float(cfg.bot.get("olx_interval") or 60))
-        self.intervals["avito"] = max(60.0, float(cfg.bot.get("avito_interval") or 180))
+        self.intervals["olx"] = max(5.0, float(cfg.bot.get("olx_interval") or 60))
+        self.intervals["avito"] = max(5.0, float(cfg.bot.get("avito_interval") or 180))
+        self.hot: set[str] = set()  # по площадке только что шли новые: следующий обход раньше
         self.cfg_mtime = self.config_mtime()
         self.last_ok: dict[str, float] = {}
         self.last_error: dict[str, str] = {}
@@ -560,6 +564,10 @@ class Bot:
                   for v in ((None, None) if sub["gain"] else (sub["price_min"], sub["price_max"])))  # охоте нужен весь рынок
         search = simple_search(source, sub["query"], PAGE, lo, hi, city_id(sub["city"], source),
                                latin(sub["city"]))
+        twins = self.twins(sub, source)
+        if not any(s["gain"] for s in twins):  # охоте нужен весь рынок, обычной подписке — только новые
+            search.known = lambda item: self._known(item, twins)
+            search.stop_after = STOP_AFTER_SEEN
         channel = self.cfg.avito_channel
         if channel == "auto" and not self.cfg.proxies:
             channel = "relay"  # без прокси прямой путь только тратит время на отказы
@@ -569,7 +577,25 @@ class Bot:
             if "пустой ответ" in str(exc):  # по редкому запросу объявлений может не быть
                 return []
             raise
+        at = time.time()
+        for item in items:
+            item.raw = {**(item.raw or {}), "_at": at}
         return [i for i in items if not (i.raw or {}).get("reserved")]
+
+    def query_key(self, sub: Any, source: str) -> tuple:
+        """Подписки с одинаковым ключом делят один запрос к площадке."""
+        limits = (None, None, "") if sub["gain"] else (sub["price_min"], sub["price_max"], sub["price_cur"])
+        return (norm_text(sub["query"]), *limits, city_id(sub["city"], source), latin(sub["city"]))
+
+    def twins(self, sub: Any, source: str) -> list[Any]:
+        key = self.query_key(sub, source)
+        rows = self.db.conn.execute("SELECT * FROM subs WHERE active=1 AND id<>?", (sub["id"],)).fetchall()
+        return [sub, *(s for s in rows if s["chat_id"] in self.chats and source in sub_sources(s) and self.query_key(s, source) == key)]
+
+    def _known(self, item: Listing, subs: list[Any]) -> bool:
+        """Объявление уже видели все подписки этого запроса. База не годится: туда пишет и поиск на странице."""
+        return all(self.db.conn.execute("SELECT 1 FROM sub_seen WHERE sub_id=? AND uid=?", (s["id"], item.uid)).fetchone()
+                   for s in subs)
 
     def tick(self, source: str) -> int:
         """Один обход площадки по всем активным подпискам."""
@@ -578,9 +604,7 @@ class Bot:
         for sub in self.db.conn.execute("SELECT * FROM subs WHERE active=1").fetchall():
             if source not in sub_sources(sub) or sub["chat_id"] not in self.chats:
                 continue
-            limits = (None, None, "") if sub["gain"] else (sub["price_min"], sub["price_max"], sub["price_cur"])
-            key = (norm_text(sub["query"]), *limits,
-                   city_id(sub["city"], source), latin(sub["city"]))
+            key = self.query_key(sub, source)
             if key not in cache:
                 try:
                     cache[key] = self.fetch(sub, source)
@@ -651,7 +675,14 @@ class Bot:
         """Продавец снял объявление и выложил заново по той же цене: это не новое.
 
         Прежнее должно пропасть из выдачи: магазин с десятью одинаковыми телефонами сразу это не повтор.
+        Фото важнее продавца: перезалив ловим и с другого аккаунта, и с другой ценой.
         """
+        if photo := dup.stamp(item):
+            rows = self.db.conn.execute(
+                "SELECT s.uid FROM sub_seen s JOIN listings l ON l.uid=s.uid"
+                " WHERE s.sub_id=? AND l.photo=? AND s.uid<>? AND s.sent=1", (sub["id"], photo, item.uid)).fetchall()
+            if any(r["uid"] not in live for r in rows):
+                return True
         key = seller_key(item)
         if not key:
             return False
@@ -685,21 +716,29 @@ class Bot:
 
     def flip_text(self, sub: Any, item: Listing, rub: float | None, items: list[Listing]) -> str:
         """Сколько останется, если продать здесь же. Цены берём из этого же обхода."""
-        if not rub or sub["price_min"] or sub["price_max"]:
-            return ""  # при фильтре по цене видна только часть рынка, оценка вышла бы кривой
+        if not rub or REGISTRY[item.source].retail:  # в сетевой магазин свою вещь не продать
+            return ""
         stop = [w.strip() for w in (sub["stop"] or "").split(",") if w.strip()]
         market = [(x, price) for x in items
                   if (price := self.fx.to_rub(x.price, x.currency)) and compare.relevant(x.title, sub["query"], stop)]
-        deal = flip.estimate(item, rub, compare.drop_outliers(flip.sound(market if match.generation(sub["query"]) else flip.same_model(market, item.title))), self.cfg.econ or {})
+        exact = ((lambda t: match.variant(t) == match.variant(sub["query"]))
+                 if match.generation(sub["query"]) else None)
+        pool = flip.sound(market if match.generation(sub["query"]) else flip.same_model(market, item.title))
+        deal = flip.estimate(item, rub, compare.drop_outliers(pool, exact), self.cfg.econ or {})
         if not deal or deal["profit_rub"] <= 0 or deal["margin"] < flip.MIN_MARGIN:
             return ""
-        return flip_line(deal, self.cash)
+        # при фильтре по цене рынок виден частично: цифра остаётся, но помечена как прикидка
+        return ("≈ " if sub["price_min"] or sub["price_max"] else "") + flip_line(deal, self.cash)
 
     def send_listing(self, sub: Any, item: Listing, old_price: float | None,
                      items: list[Listing] | None = None, deal: dict[str, Any] | None = None) -> bool:
         chat = sub["chat_id"]
         rub = self.fx.to_rub(item.price, item.currency)
         self.db.upsert_listing(item.to_row(), norm_text(item.title), rub)
+        got_at = (item.raw or {}).get("_at")
+        if isinstance(got_at, (int, float)):
+            # секунды от выдачи площадки до пуша: главная метрика скорости
+            self.db.set_meta(f"latency:{item.source}", f"{max(0.0, time.time() - got_at):.1f}")
         price = money(item.price, item.currency)
         if item.currency != self.home_cur() and rub:
             price += f" (≈ {self.cash(rub)})"
@@ -829,7 +868,9 @@ class Bot:
             ok = self.last_ok.get(src)
             when = f"ответила {ago(time.time() - ok)} назад" if ok else "ещё не отвечала"
             err = self.last_error.get(src)
-            lines.append(f"{REGISTRY[src].title}: {when}, обход раз в {self.intervals[src]:.0f} с"
+            lat = self.db.get_meta(f"latency:{src}")
+            speed = f", от выдачи до пуша {lat} с" if lat else ""
+            lines.append(f"{REGISTRY[src].title}: {when}, обход раз в {self.intervals[src]:.0f} с{speed}"
                          + (f"\nошибка: {html.escape(err)}" if err else ""))
         if self.last_error.get("telegram"):
             lines.append(f"Telegram: {html.escape(self.last_error['telegram'])}")
@@ -956,6 +997,9 @@ class Bot:
 
     def set_gain(self, chat: str, sub: Any, text: str) -> None:
         """Прибыль храним в валюте цены. Пустой текст выключает охоту."""
+        if text and all(REGISTRY[k].retail for k in sub_sources(sub)):
+            self.say(chat, hunt.NO_HUNT)
+            return
         priced = sub["price_min"] or sub["price_max"]
         cur = sub["price_cur"] if priced else self.default_cur(sub_sources(sub))
         gain = None
@@ -1092,10 +1136,18 @@ class Bot:
         try:
             sent = self.tick(source)
             if sent:
+                self.hot.add(source)  # товар пошёл: дочитываем ленту, не ждём полный интервал
                 print(f"{time.strftime('%H:%M:%S')} {source}: отправлено {sent}")
+            else:
+                self.hot.discard(source)
         except Exception as exc:  # обход не должен умирать молча
+            self.hot.discard(source)
             self.last_error[source] = f"{type(exc).__name__}: {exc}"[:200]
             print(f"{time.strftime('%H:%M:%S')} {source}: {self.last_error[source]}")
+
+    def hot_gap(self, source: str) -> float:
+        """Пока идут новые, обходим чаще, но Avito за частые запросы блокирует: там не чаще раза в минуту."""
+        return min(self.intervals[source], max(FRESH_GAP, HOT_FLOOR.get(source, 0.0)))
 
     def scan_loop(self, stop: threading.Event) -> None:
         """Площадки обходятся параллельно: медленный Avito через relay не задерживает OLX.
@@ -1110,7 +1162,8 @@ class Bot:
                 for source, job in list(running.items()):
                     if job.done():
                         del running[source]
-                        due[source] = time.monotonic() + self.intervals[source]
+                        gap = self.hot_gap(source) if source in self.hot else self.intervals[source]
+                        due[source] = time.monotonic() + gap
                 try:
                     self.reload_config()
                 except Exception as exc:
@@ -1184,6 +1237,7 @@ def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
     stop = threading.Event()
     threading.Thread(target=bot.scan_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=shops.watch, args=(db, fetcher, announcer(cfg), stop), daemon=True).start()
+    threading.Thread(target=updates.watch, args=(db, announcer(cfg), stop), daemon=True).start()
     try:
         return bot.poll_loop()
     except KeyboardInterrupt:

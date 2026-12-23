@@ -139,6 +139,7 @@ def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterat
     page_size = 50
     offset = 0
     got = 0
+    streak = 0
     while got < limit:
         params: dict[str, Any] = {
             "offset": offset,
@@ -163,6 +164,12 @@ def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterat
             if item:
                 got += 1
                 yield item
+                if search.known:
+                    streak = streak + 1 if search.known(item) else 0
+        # выдача идёт от новых: серия знакомых в конце страницы значит, что дальше только известное.
+        # Саму страницу смотрим целиком: ниже знакомых бывают снижения цен
+        if search.stop_after and streak >= search.stop_after:
+            return
         offset += len(offers)
         if offset >= int((data.get("metadata") or {}).get("total_elements") or 0) and len(offers) < page_size:
             return

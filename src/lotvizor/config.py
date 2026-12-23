@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import yaml
+
+from .models import Listing
 
 DEFAULT_HOST_RATE = 1.5
 
@@ -51,6 +54,9 @@ class Search:
     limit: int = 40
     city: str = ""  # латиницей, для площадок, которые ищут по городу сами
     sources: dict[str, SourceQuery] = field(default_factory=dict)  # параметры остальных площадок
+    # свежесть: если выдача идёт по времени, обход рвётся, когда пошло сплошь знакомое
+    known: Callable[[Listing], bool] | None = None
+    stop_after: int = 0  # 0 — листать до limit
 
     def source_query(self, key: str) -> SourceQuery:
         if key in ("olx", "avito"):

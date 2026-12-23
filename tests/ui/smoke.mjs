@@ -41,6 +41,8 @@ async function russian() {
   const page = await open("ru");
   const { w, d } = page, $ = (s) => d.querySelector(s), all = (s) => [...d.querySelectorAll(s)];
   check(d.documentElement.dataset.theme === "light", "тема не взята из системы");
+  await sleep(500);
+  check(!$("#update").hidden && /99\.1/.test($("#update").textContent) && /releases\/download/.test($("#update a").href), "нет строки о новой версии");
   $("#theme").value = "dark";
   $("#theme").dispatchEvent(new w.Event("change"));
   check(d.documentElement.dataset.theme === "dark" && w.localStorage.getItem("theme") === "dark", "тема не переключилась");
@@ -53,6 +55,18 @@ async function russian() {
   check(!$("#home-status").textContent.includes("Не получилось"), "поиск закончился ошибкой: " + $("#home-status").textContent);
   check(all("#home-result .lot").length === 12, "после поиска не 12 карточек: " + all("#home-result .lot").length);
   check(all(".spread rect").length > 0, "нет столбиков разброса цен");
+  // таблица цен: площадка фильтрует список, самая низкая цена ведёт на то самое объявление
+  const cells = all("#home-result .tablewrap tr").slice(1).map((r) => ({ name: r.querySelector("button"), low: r.querySelector("a") }));
+  check(cells.length === 2 && cells.every((c) => c.name && c.low), "таблица цен не нажимается");
+  const cheap = all("#home-result .answer a")[0]?.href;
+  check(cheap && cheap === $("#home-result .lots .lot-actions a").href, "«Открыть самое дешёвое» ведёт не туда");
+  for (const c of cells) {
+    c.name.click();
+    check($("#home-result .lots .lot-actions a").href === c.low.href, "самая низкая цена и список площадки расходятся: " + c.name.textContent);
+    check(all("#home-result .lots .lot-place").every((p) => c.name.textContent.includes(p.textContent.split(",")[0])), "в списке чужая площадка");
+  }
+  const where = all(".filters select").find((s) => [...s.options].some((o) => o.value === "avito"));
+  where.value = ""; where.dispatchEvent(new w.Event("change"));
   check(all(".filters select").length >= 3, "нет фильтров по найденному");
   check(/сегодня|вчера|назад/.test($("#home-result").textContent), "у объявлений Avito нет давности");
   for (const s of all(".filters select")) {
@@ -243,6 +257,9 @@ async function english() {
 async function tabs() {
   const page = await open("ru");
   const { w, d } = page, $ = (s) => d.querySelector(s);
+  $("#home-country").value = "RU"; $("#home-country").dispatchEvent(new w.Event("change"));
+  check($("#dir-buy").value === "avito" && $("#dir-sell").value === "avito" && !w.localStorage.getItem("route"), "«Между площадками» не взяла площадку своей страны");
+  check(![...$("#dir-sell").options, ...$("#cat-source").options].some((o) => o.value === "ozon"), "продать предлагают в сетевой магазин");
   $("#tab-resale").click();
   check(!$("#subtabs").hidden && $("#view-market").classList.contains("active"), "«Перепродажа» не открыла скан раздела");
   for (const tab of d.querySelectorAll(".tab[data-view]")) {

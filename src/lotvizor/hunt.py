@@ -10,6 +10,9 @@ from .db import Db, fresh_since
 from .fx import Fx
 from .models import Listing
 from .normalize import norm_text
+from .sources import REGISTRY
+
+NO_HUNT = "В магазинах охотиться не за чем: свою вещь там не продать. Добавь доску объявлений, например Avito."
 
 
 def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], query: str, stop: list[str],
@@ -23,9 +26,19 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
         if rub and compare.relevant(item.title, query, stop):
             db.upsert_listing(item.to_row(), norm_text(item.title), rub)  # рынок копится от обхода к обходу
             pool[item.uid] = (item, rub)
+    if REGISTRY[source].retail:
+        return {}  # в сетевой магазин свою вещь не продать
     market = flip.sound(pool.values())
     # «iphone»: рынок из разных моделей. Объявлению без распознанной модели (XR, SE) сравниваться не с кем
     mixed = not match.generation(query)
+    # «playstation 5»: Portal — другое устройство, его цена пула консолей не касается
+    asked = goods.key(query.strip())
+    family = asked[0].partition(":")[0] if asked else ""
+
+    def same_family(title: str) -> bool:
+        key = goods.key(title)
+        return not key or not family or key[0].partition(":")[0] == family
+
     flat = {x.uid: goods.squash(x.title) for x, _ in market}
     groups: dict[Any, flip.Items] = {}
 
@@ -33,10 +46,13 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
         # по запросу «iphone» приходят разные модели, сравнивать их между собой нельзя
         key = goods.key(item.title) if mixed else ()
         if key not in groups:
-            groups[key] = compare.drop_outliers([p for p in market if not key or goods.same(p[0].title, flat[p[0].uid], key)])
+            keep = [p for p in market if not key or goods.same(p[0].title, flat[p[0].uid], key)]
+            groups[key] = compare.drop_outliers([p for p in keep if mixed or same_family(p[0].title)])
         return groups[key]
 
     speed = life.Pace(db, source, query)
+    # цена продажи общая на товар: без этого одна модель советовала 75, 96 и 103 тысячи
+    sells = flip.sell_map(((i, 0.0) for i in items), market)
     out = {}
     for item in items:
         if item.uid not in pool or not wanted(item) or (mixed and not goods.key(item.title)):
@@ -44,9 +60,9 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
         near = like(item)
         if all(x.uid != item.uid for x, _ in near):
             continue  # сломан или цена совсем чужая: это другой товар или приманка
-        deal = flip.estimate(item, pool[item.uid][1], near, cfg.econ or {})
+        deal = flip.estimate(item, pool[item.uid][1], near, cfg.econ or {}, sell=sells.get(flip.item_key(item)))
         # слабую оценку шлём, только если товар подозрительно дёшев: такое проверяют глазами
         if deal and deal["profit_rub"] >= gain_rub and (deal["trust"] != "low" or deal["doubtful"]):
-            out[item.uid] = {**deal, **flip.offer(deal["buy_rub"], deal["sell_rub"], deal["fees_rub"] + deal["reserve_rub"]),
+            out[item.uid] = {**deal, **flip.offer(deal["buy_rub"], deal["sell_rub"], deal["fees_rub"] + deal["reserve_rub"] + deal["shipping_rub"]),
                              "pace": speed.of(item.title)}
     return dict(sorted(out.items(), key=lambda x: (x[1]["doubtful"], -x[1]["profit_rub"])))

@@ -26,7 +26,7 @@ function translateTree(node) {
     const v = tr(node.data); if (v !== node.data) node.data = v;
     return;
   }
-  if (node.nodeType !== 1 || node.matches(RAW)) return;
+  if (node.nodeType !== 1 || (node.matches(RAW) && node.tagName !== "TEXTAREA")) return; // у поля ввода переводим только подписи
   ["placeholder", "title", "aria-label"].forEach((a) => {
     const old = node.getAttribute(a); if (!old) return;
     const v = tr(old); if (v !== old) node.setAttribute(a, v);

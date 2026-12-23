@@ -1,0 +1,88 @@
+"""Сообщение о новой версии: один вопрос в сутки, одно сообщение на версию, чужим ссылкам не верим."""
+import pytest
+import requests
+from fastapi.testclient import TestClient
+
+from lotvizor import server, updates
+from lotvizor.db import Db
+
+from .test_server import yaml_cfg
+
+REAL = updates.latest
+NEW = {"version": "99.0.1", "file": updates.PAGE + "/download/v99.0.1/x.dmg", "page": updates.PAGE + "/tag/v99.0.1"}
+
+
+@pytest.fixture
+def db(tmp_path):
+    base = Db(tmp_path / "x.db")
+    yield base
+    base.close()
+
+
+def test_versions_compare_as_numbers():
+    assert updates.number("v1.10.0") > updates.number("1.9.9")
+    assert updates.number("nightly") == ()
+
+
+def test_file_for_each_system():
+    assert updates.file_name("win32") == "Lotvizor-Setup.exe"
+    assert updates.file_name("darwin", "arm64") == "Lotvizor-Apple-Silicon.dmg"
+    assert updates.file_name("darwin", "x86_64") == "Lotvizor-Intel.dmg"
+    assert updates.file_name("linux") == "Lotvizor-x86_64.AppImage"
+
+
+def answer(monkeypatch, link):
+    class Reply:
+        def raise_for_status(self): ...
+
+        def json(self):
+            return {"tag_name": "v99.0.1", "assets": [{"name": updates.file_name(), "browser_download_url": link}]}
+    monkeypatch.setattr(requests, "get", lambda *a, **k: Reply())
+
+
+def test_foreign_link_is_replaced_with_release_page(monkeypatch):
+    answer(monkeypatch, NEW["file"])
+    assert REAL() == NEW
+    answer(monkeypatch, "https://evil.example/x.dmg")
+    assert REAL()["file"] == NEW["page"]
+
+
+def test_asks_once_a_day_and_survives_no_network(db, monkeypatch):
+    asked = []
+    monkeypatch.setattr(updates, "latest", lambda: asked.append(1) or NEW)
+    assert updates.state(db)["version"] == updates.state(db)["version"] == "99.0.1"
+    assert len(asked) == 1
+
+    def down():
+        asked.append(1)
+        raise requests.ConnectionError
+    monkeypatch.setattr(updates, "latest", down)
+    monkeypatch.setattr(updates.time, "time", lambda: 4e9)
+    assert updates.state(db)["version"] == "99.0.1"  # известное не теряем
+    updates.state(db)
+    assert len(asked) == 2
+
+
+def test_same_version_is_not_news(db):
+    assert updates.state(db)["version"] == ""
+
+
+def test_bot_tells_once(db, monkeypatch):
+    monkeypatch.setattr(updates, "latest", lambda: NEW)
+    said = []
+    assert updates.tick(db, said.append) and not updates.tick(db, said.append)
+    assert len(said) == 1 and NEW["file"] in said[0]
+
+
+def test_off_and_skip(tmp_path, monkeypatch):
+    asked = []
+    monkeypatch.setattr(updates, "latest", lambda: asked.append(1) or NEW)
+    api = server.create_app(str(yaml_cfg(tmp_path)))
+    client = TestClient(api)
+    assert client.post("/api/update", json={"on": False}).json()["on"] is False
+    assert client.get("/api/update").json()["version"] == "" and not asked
+    assert client.post("/api/update", json={"on": True}).json()["version"] == "99.0.1"
+    assert client.post("/api/update", json={"skip": "99.0.1"}).json()["hidden"] is True
+    said = []
+    assert not updates.tick(api.lotvizor.db, said.append)
+    api.lotvizor.db.close()

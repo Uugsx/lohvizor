@@ -1,6 +1,6 @@
 const $ = (s, r = document) => r.querySelector(s);
 const el = (t, cls, text) => { const n = document.createElement(t); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-const rub = (v) => v == null ? "—" : Math.round(v).toLocaleString(LOCALE) + " ₽";
+const rub = (v) => v == null ? "–" : Math.round(v).toLocaleString(LOCALE) + " ₽";
 const uzs = (v, cur) => cur === "UZS" ? Math.round(v).toLocaleString(LOCALE) + " сум"
   : Math.round(v).toLocaleString(LOCALE) + " " + (cur || "");
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
@@ -36,6 +36,7 @@ document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () 
   if (v === "saved") loadSaved();
   if (v === "stock") loadStock();
   if (v === "shops") loadShops();
+  if (v === "markets") loadMarkets();
   if (v === "sites") loadSites();
 }));
 
@@ -65,18 +66,21 @@ async function refreshState() {
 /* ---------- сделки ---------- */
 const srcTitle = (key) => state.sources.find((s) => s.key === key)?.title || key;
 const dirTitle = (dir) => dir.split("2").map(srcTitle).join(" → ");
-function pickDir(buy, sell) { // одна пара площадок на «Сбор» и «Сделки», помнится до следующего раза
+function pickDir(buy, sell, keep = true) { // одна пара площадок на «Сбор» и «Сделки», помнится до следующего раза
   $("#dir-buy").value = $("#scan-buy").value = buy; $("#dir-sell").value = $("#scan-sell").value = sell;
   state.dir = buy + "2" + sell;
   $("#scan-city").hidden = ![buy, sell].includes("olx"); // список городов есть только у OLX.uz
-  try { localStorage.setItem("pair", JSON.stringify([buy, sell])); } catch (e) { /* хранилище закрыто */ }
+  $("#dir-swap").disabled = !!state.sources.find((s) => s.key === buy)?.retail;
+  if (keep) try { localStorage.setItem("route", JSON.stringify([buy, sell])); } catch (e) { /* хранилище закрыто */ }
 }
 function savedPair() {
   try {
-    const pair = JSON.parse(localStorage.getItem("pair"));
-    if (Array.isArray(pair) && pair.length === 2 && pair.every((k) => state.sources.some((s) => s.key === k))) return pair;
+    // «pair» прошлых версий записывался сам, поэтому OLX.uz и Avito оттуда не выбор человека
+    const old = localStorage.getItem("pair"), pair = JSON.parse(localStorage.getItem("route") || (old === '["olx","avito"]' ? null : old));
+    if (Array.isArray(pair) && pair.length === 2 && pair.every((k, i) => state.sources.some((s) => s.key === k && !(i && s.retail)))) return pair;
   } catch (e) { /* испорченная запись */ }
-  return ["olx", "avito"];
+  const own = home.country && home.country !== "UZ" && state.sources.find((s) => s.country === home.country && !s.shop);
+  return own ? [own.key, own.key] : ["olx", "avito"];
 }
 function setDir(buy, sell) {
   pickDir(buy, sell);
@@ -95,14 +99,14 @@ function card(it) {
   else sc.textContent = "схожесть " + pct(it.score || 0);
 
   const a = $(".title a", t);
-  a.textContent = buy.title || sell.title || "—";
+  a.textContent = buy.title || sell.title || "–";
   if (/^https?:/.test(buy.url || "")) a.href = buy.url; else a.removeAttribute("href");
 
-  $(".meta", t).textContent = [buy.city || "—", buy.condition, buy.seller].filter(Boolean).join(" · ");
+  $(".meta", t).textContent = [buy.city, buy.condition, buy.seller].filter(Boolean).join(" · ");
 
   const prices = $(".prices", t);
   const pin = el("div", "price in"); pin.innerHTML = rub(buy.price_rub) + "<small>вход · " + esc(uzs(buy.price || buy.price_rub, buy.currency)) + "</small>";
-  const pout = el("div", "price out"); pout.innerHTML = rub(sell.price_rub) + "<small>выход" + (it.synthetic ? " (демо)" : "") + " · " + esc(sell.city || "—") + "</small>";
+  const pout = el("div", "price out"); pout.innerHTML = rub(sell.price_rub) + "<small>выход" + (it.synthetic ? " (демо)" : "") + " · " + esc(sell.city || "–") + "</small>";
   const pm = el("div", "price margin"); pm.innerHTML = pct(it.margin) + "<small>маржа · " + rub(it.profit_rub) + " профит</small>";
   prices.append(pin, pout, pm);
 
@@ -124,7 +128,7 @@ function card(it) {
     } catch (e) { bWork.disabled = false; bWork.textContent = "не сохранилось, ещё раз"; }
   };
   const bOpen = el("button", "mini ghost", "Открыть");
-  bOpen.onclick = () => buy.url && window.open(buy.url, "_blank", "noopener");
+  bOpen.onclick = () => openOut(buy.url);
   const bRef = el("button", "mini ghost", "Похожие");
   bRef.onclick = () => showComparables(buy.uid, t);
   foot.append(bWork, bOpen, bRef);
@@ -135,18 +139,28 @@ function card(it) {
 }
 
 async function showComparables(uid, host) {
+  const shut = () => { const old = host.nextElementSibling, was = !!old?.classList.contains("comp"); if (was) old.remove(); return was; };
+  if (shut()) return; // второе нажатие закрывает
   const d = await api("/api/listing/" + encodeURIComponent(uid));
-  const old = host.nextElementSibling;
-  if (old && old.classList.contains("comp")) old.remove();
+  shut();
   const box = el("div", "card comp");
   const inside = el("div", "card-main");
   inside.append(el("h3", "title", "Похожие (" + d.comparables.length + ") на других площадках"));
   if ((d.history || []).length > 1) inside.append(el("div", "meta", "Цена менялась: " + d.history.map((h) =>
     uzs(h.price, h.currency) + " (" + new Date(h.ts * 1000).toLocaleDateString(LOCALE) + ")").join(" → ")));
+  const f = d.seller_facts;
+  if (f && f.count) {
+    const facts = [many(f.count, "объявление", "объявления", "объявлений"),
+      many(f.towns, "город", "города", "городов"), many(f.sites, "площадка", "площадки", "площадок")];
+    if (f.same_photo) facts.push("фото повторяется ещё в " + f.same_photo);
+    if (f.since) facts.push("у нас с " + new Date(f.since * 1000).toLocaleDateString(LOCALE));
+    inside.append(el("div", "meta", "Продавец: " + facts.join(" · ")));
+    if (f.dealer) inside.append(el("div", "meta warn", "Похоже на перекупщика: столько разного в стольких городах. Торгуйся смелее и сверяй фото."));
+  }
   if (!d.comparables.length) inside.append(el("div", "meta", "в базе похожих нет, сначала найди товар во вкладке «Поиск»"));
   d.comparables.forEach((c) => {
     const line = el("div", "meta");
-    line.textContent = srcTitle(c.source) + ": " + c.title + ", " + rub(c.price_rub) + " · " + (c.city || "—");
+    line.textContent = srcTitle(c.source) + ": " + c.title + ", " + rub(c.price_rub) + (c.city ? " · " + c.city : "");
     inside.append(line);
   });
   box.append(inside);
@@ -160,7 +174,7 @@ async function loadLocalDeals(key, box) {
   const least = (Number($("#in-margin").value) || 0) / 100, gain = Number($("#in-profit").value) || 0;
   const pass = d.flips.filter((x) => { const deal = net(x.deal); return deal.margin >= least && deal.profit_rub >= gain; });
   box.innerHTML = "";
-  if (pass.length) live(box, ["fees", "reserve"], () => [flipBlock([{ ...d, flips: pass }])]);
+  if (pass.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: pass }])]);
   if ((d.repairs || []).length) box.append(repairBlock([d]));
   if (pass.length) return;
   box.append(el("div", "empty", d.flips.length ? "Нашлось " + many(d.flips.length, "объявление", "объявления", "объявлений") + " дешевле рынка, но они не проходят пороги. Снизь маржу или профит."
@@ -192,7 +206,7 @@ async function loadDeals() {
     add("живых пар:", d.live);
     add("макс. маржа:", pct(d.best_margin)); add("суммарный профит:", rub(d.total_profit));
     box.innerHTML = "";
-    if (!d.items.length) { box.innerHTML = '<div class="empty">нет связок под пороги — снизь маржу или профит, смени раздел/запрос</div>'; return; }
+    if (!d.items.length) { box.innerHTML = '<div class="empty">нет связок под пороги: снизь маржу или профит, смени раздел/запрос</div>'; return; }
     d.items.forEach((it) => box.append(card(it)));
   } catch (e) { box.innerHTML = '<div class="empty">' + esc(e.message) + "</div>"; }
 }
@@ -222,7 +236,7 @@ $("#btn-csv").onclick = () => {
   const p = new URLSearchParams({ direction: state.dir, min_margin: ($("#in-margin").value || 30) / 100, min_profit: $("#in-profit").value || 0 });
   if (state.category) p.set("category", state.category);
   const q = $("#in-q")?.value.trim(); if (q) p.set("q", q);
-  window.open("/api/export.csv?" + p, "_blank");
+  openOut(location.origin + "/api/export.csv?" + p);
 };
 
 /* ---------- разделы ---------- */
@@ -230,7 +244,7 @@ const catSource = () => $("#cat-source").value;
 function catNote(at) { $("#cats-note").textContent = at ? "разделы от " + new Date(at * 1000).toLocaleString(LOCALE) : ""; }
 const hasCats = (key) => /^olx/.test(key); // разделы одним списком отдают только сайты OLX
 function fillCatSources() {
-  const sel = $("#cat-source"), olx = [...state.sources].sort((a, b) => hasCats(b.key) - hasCats(a.key));
+  const sel = $("#cat-source"), olx = state.sources.filter((s) => !s.retail).sort((a, b) => hasCats(b.key) - hasCats(a.key));
   sel.replaceChildren(...olx.map((s) => { const o = el("option", null, s.title); o.value = s.key; return o; }));
   const mine = olx.find((s) => s.key === saved("catSource")) || olx.find((s) => s.country === home.country) || olx[0];
   if (mine) sel.value = mine.key;
@@ -304,7 +318,7 @@ async function openCat(key) {
   const least = Number($("#cat-gain").value) * (home.rates[home.cur] || 1); saved("catGain", $("#cat-gain").value);
   const worth = d.flips.filter((x) => net(x.deal).profit_rub >= least);
   if (worth.length < d.flips.length) line.textContent += " " + tr("Скрыл находок с меньшей прибылью: {}.".replace("{}", d.flips.length - worth.length));
-  if (worth.length) live(box, ["fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
+  if (worth.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
   else if (!d.flips.length) box.append(el("p", null, d.models > 5 ? "Дешевле рынка сейчас ничего нет. Возьми больше страниц или повтори позже: собранные цены запоминаются, и каждый скан точнее прошлого."
     : "Прибыль здесь не посчитать: в названиях почти нет моделей. Уточни, что искать, например «клавиатура»."));
   if ((d.repairs || []).length) box.append(repairBlock([d]));
@@ -352,7 +366,7 @@ async function loadFeed() {
     pin.innerHTML = rub(r.price_rub) + "<small>" + esc(uzs(r.price, r.currency)) + "</small>";
     $(".prices", t).append(pin);
     const foot = $(".foot", t);
-    const b = el("button", "mini ghost", "Открыть"); b.onclick = () => r.url && window.open(r.url, "_blank");
+    const b = el("button", "mini ghost", "Открыть"); b.onclick = () => openOut(r.url);
     const s = el("button", "mini ghost", "Похожие"); s.onclick = () => showComparables(r.uid, t);
     foot.append(b, s);
     if ((r.images || [])[0]) $(".thumb", t).style.backgroundImage = cssUrl(r.images[0]);
@@ -425,7 +439,8 @@ $("#btn-save").onclick = async () => {
     match: { min_score: Number($("#in-score").value) || 0.55,
       price_window: [Number($("#in-win-lo").value) || 0.45, Number($("#in-win-hi").value) || 3.2] },
   };
-  await api("/api/settings", { method: "POST", body: JSON.stringify(body) });
+  try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); }
+  catch (e) { $("#save-note").textContent = "Не сохранилось: " + e.message; return; }
   $("#save-note").textContent = "сохранено"; costs.loaded = false; // расходы на главной возьмутся заново
   refreshState();
 };
@@ -442,9 +457,10 @@ $("#btn-probe").onclick = async () => {
 async function loadSources() {
   state.sources = await api("/api/sources");
   state.sources.forEach((s) => {
-    ["#dir-buy", "#dir-sell", "#scan-buy", "#scan-sell", "#in-feed-src"].forEach((q) => { const o = el("option", null, s.title); o.value = s.key; $(q).append(o); });
+    // в сетевой магазин свою вещь не продать
+    ["#dir-buy", "#scan-buy", "#in-feed-src", ...(s.retail ? [] : ["#dir-sell", "#scan-sell"])].forEach((q) => { const o = el("option", null, s.title); o.value = s.key; $(q).append(o); });
   });
-  pickDir(...savedPair());
+  pickDir(...savedPair(), false);
 }
 
 function table(head, rows) {
@@ -527,3 +543,10 @@ function fillCities() {
 fillCities();
 refreshState();
 const stateTimer = setInterval(refreshState, 15000);
+
+/* шапка бывает в одну и в две строки: вкладки прилипают ровно под ней */
+function stick() {
+  const top = $(".top").offsetHeight, root = document.documentElement.style;
+  root.setProperty("--head", top + "px"); root.setProperty("--tabs", top + $(".tabs").offsetHeight + "px");
+}
+if (window.ResizeObserver) { const seen = new ResizeObserver(stick); seen.observe($(".top")); seen.observe($(".tabs")); }

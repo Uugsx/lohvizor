@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import math
 import re
 from functools import lru_cache
+from typing import Any
 
 from .normalize import norm_text, similarity, specs
 
@@ -33,6 +35,12 @@ VARIANT = {"pro max": ("pro", "max"), "airwrap": ("airwrap",), "pro": ("pro",),
            # Redmi Note и Galaxy Note это отдельные линейки, а не Xiaomi 12 и не Galaxy S
            "xiaomi note": ("note",), "galaxy note": ("note",), "samsung note": ("note",)}
 
+MK = re.compile(r"\bmk ?(\d|iv|iii|ii|i)\b")  # K240 MkII, K240 Studio: ревизия меняет цену
+ROMAN = {"i": "1", "ii": "2", "iii": "3", "iv": "4"}
+STUDIO = re.compile(r"\bstudio\b")  # студийные ревизии наушников и микрофонов
+# признаки, которые нельзя прощать даже близким текстом: это разные версии товара
+HARD = frozenset({"studio", "se", "e", "mk1", "mk2", "mk3", "mk4"})
+
 
 IPHONE_E = re.compile(r"\biphone \d{2} ?e\b")  # iPhone 16e дешевле обычного 16
 
@@ -44,9 +52,18 @@ def variant(text: str) -> frozenset[str]:
     # все признаки сразу: «Redmi Note 12 Pro» это и Note, и Pro, иначе он равнялся Xiaomi 12 Pro.
     # Признак из двух слов ищем подряд: «Se vende iPhone 13» не iPhone SE
     found = {t for marker, toks in VARIANT.items() if f" {marker} " in norm for t in toks}
+    for num in MK.findall(norm):
+        found.add(f"mk{ROMAN.get(num, num)}")
+    if STUDIO.search(norm):
+        found.add("studio")
     if IPHONE_E.search(norm):
         found.add("e")
     return frozenset(found)
+
+
+def hard(clash: bool, a: frozenset[str], b: frozenset[str]) -> bool:
+    """Расхождение по «жёсткому» признаку: MkII против Studio, SE против обычного."""
+    return clash and bool((a | b) & HARD)
 
 
 def score(buy_title: str, sell_title: str) -> float:
@@ -54,12 +71,23 @@ def score(buy_title: str, sell_title: str) -> float:
     a, b = specs(buy_title), specs(sell_title)
     if a and b:
         base += 0.15 if a == b else -0.10
-    if variant(buy_title) != variant(sell_title):
+    va, vb = variant(buy_title), variant(sell_title)
+    if va != vb:
         base -= 0.20
+        if hard(True, va, vb):
+            base -= 0.15  # K240 MkII дешевле K240 Studio, прощать это нельзя
     ga, gb = generation(buy_title), generation(sell_title)
     if ga and gb and ga != gb:
         base -= 0.35
     return round(max(0.0, min(1.0, base)), 4)
+
+
+ALIKE = 0.02  # разница в похожести названий, за которой нет смысла
+
+
+def _cost(c: Any) -> float:
+    row = dict(c)
+    return float(row.get("price_rub") or row.get("price") or 0)  # из базы приходит sqlite3.Row, у него нет get
 
 
 def pick(buy_title: str, candidates: list[dict], min_score: float,
@@ -73,11 +101,19 @@ def pick(buy_title: str, candidates: list[dict], min_score: float,
         if ga and gb and ga != gb:      # iPhone 13 ≠ iPhone 17: другая цена рынка
             continue
         s = score(buy_title, c["title"])
-        need = need_variant if variant(c["title"]) != va else min_score
+        vb = variant(c["title"])
+        # MkII против Studio и SE против обычного — разные лоты: текстовой близости мало
+        need = 0.9 if hard(True, va, vb) else need_variant if vb != va else min_score
         if s >= need:
             scored.append((c, s))
     scored.sort(key=lambda x: x[1], reverse=True)
-    return scored[:max_pairs]
+    # названия одинаково похожи, а цены разные: случайная дорогая завысила бы прибыль, берём обычную
+    alike = [x for x in scored if x[1] >= scored[0][1] - ALIKE] if scored else []
+    prices = sorted(_cost(c) for c, _ in alike if _cost(c))
+    if prices:
+        usual = prices[(len(prices) - 1) // 2]
+        alike.sort(key=lambda x: abs((_cost(x[0]) or math.inf) - usual))
+    return (alike + scored[len(alike):])[:max_pairs]
 
 
 def model_query(title: str) -> str:

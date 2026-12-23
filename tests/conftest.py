@@ -34,6 +34,19 @@ def bot(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def no_real_window(monkeypatch):
+    """Настоящее окно на экране тестам не нужно."""
+    monkeypatch.setenv("LOTVIZOR_BROWSER", "1")
+
+
+@pytest.fixture(autouse=True)
+def no_release_check(monkeypatch):
+    """GitHub о новой версии тесты не спрашивают."""
+    from lotvizor import __version__, updates
+    monkeypatch.setattr(updates, "latest", lambda: {"version": __version__, "file": "", "page": ""})
+
+
+@pytest.fixture(autouse=True)
 def russian_console(monkeypatch):
     """Тексты консоли зависят от языка системы, в CI он английский."""
     monkeypatch.setenv("LC_ALL", "ru_RU.UTF-8")

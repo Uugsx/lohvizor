@@ -40,6 +40,9 @@ def main():
         assert "Помощь" in get("/static/en.json")
         assert str(home) in state["db"], state["db"]
         assert len(json.loads(get("/api/sources"))) > 40
+        if sys.platform != "linux":  # своё окно: открывается, грузит страницу и закрывается
+            shown = subprocess.run([exe, "launch", "--check-window", "--port", str(PORT)], env=env, timeout=120)
+            assert shown.returncode == 0, "окно не открылось"
         assert subprocess.run([exe, "stop", "--port", str(PORT)], env=env, timeout=60).returncode == 0
         try:
             get("/api/state")
