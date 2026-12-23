@@ -66,7 +66,7 @@ ALIASES = {
 CONSOLE = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?([1-5])(?!\d)")
 PS_PLUS = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?(?:plus|плюс)(?![a-zа-я])")
 GB = re.compile(r"(\d+)\s*(gb|гб|тб|tb|мб|mb)\b", re.IGNORECASE)
-GLUED = re.compile(r"((?<![a-z])(?:iphone|pixel|note|ipad|watch)(?=\d)|(?<=\d)(?=(?:promax|pro|max|mini|plus|ultra|fe|lite)(?![a-z])))()", re.IGNORECASE)
+GLUED = re.compile(r"((?<![a-z])(?:iphone|pixel|note|ipad|watch|promax)(?=\d)|(?<=\d)(?=(?:promax|pro|max|mini|plus|ultra|fe|lite)(?![a-z])))()", re.IGNORECASE)
 UNIT = {"gb": "g", "гб": "g", "тб": "t", "tb": "t", "мб": "m", "mb": "m"}
 INCH = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(\"|”|дюйм|inch)", re.IGNORECASE)
 # «S24+», «A54+»: плюс после модели это версия Plus. «iPhone 13 + чехол» с пробелом не трогаем

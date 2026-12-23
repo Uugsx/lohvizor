@@ -433,7 +433,7 @@ def test_compare_and_watch_by_city(web, monkeypatch):
         return [place(key, c, n=n) for c in names for n in range(4)]
     monkeypatch.setattr(sources, "fetch", fake)
     data = compare.run(app.cfg, app.db, app.fx, None, None, "iphone 13", ["kleinanzeigen", "finn", "olx"], city="Tashkent")
-    assert ("olx", compare.LIMIT, 4) in asked
+    assert ("olx", compare.DEEP_LIMIT, 4) in asked
     assert [m["city"] for m in data["markets"]] == [False, False, True]
     data = compare.run(app.cfg, app.db, app.fx, None, None, "iphone 13", ["kleinanzeigen", "finn"], city="Berlin")
     assert ("kleinanzeigen", compare.CITY_LIMIT, None) in asked

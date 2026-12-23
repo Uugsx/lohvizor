@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import functools
 import re
+import time
 from collections import Counter
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
@@ -17,9 +18,12 @@ from .http_client import Fetcher
 from .models import Listing
 from .normalize import norm_text, title_has
 from .relay import Relay
+from .sources.olx import SITES as OLX_SITES
 
 LIMIT = 50
 CITY_LIMIT = 200   # город отбираем сами: берём больше, чтобы хоть что-то осталось
+DEEP_LIMIT = 400   # OLX листаем дальше, пока подходящих мало: среди «iphone 16» почти все Pro
+DEEP_SECONDS = 25  # но не дольше этого: площадку ждут остальные
 SHOW = 40          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
 MIN_SAMPLE = 3     # меньше объявлений: связку не считаем, это не рынок
 OUTLIER = 0.4      # дешевле 40% опорной цены: аксессуар, запчасть или приманка
@@ -115,11 +119,28 @@ def junk(title: str, query: str = "") -> bool:
     return not for_sale(title.lower()) or accessory(title.lower(), (query or "").lower())
 
 
+# «Скутер, обмен на iPhone 16»: продают скутер. «Обмен» в начале или после модели это сам товар
+_SWAP = re.compile(r"(?<!\w)(?:обмен|обмін|меняю|[ao]bmen|almash)", re.I)
+
+
+def swapped_for(title: str, query: str) -> bool:
+    """Модель из запроса названа только как желаемый обмен."""
+    swap = _SWAP.search(title)
+    if not swap or len(norm_text(title[:swap.start()]).split()) < 2:
+        return False
+    before = norm_text(title[:swap.start()])
+    return not any(word in before for word in norm_text(query).split() if word.isalpha())
+
+
 def relevant(title: str, query: str, stop: list[str], accessories: bool = False) -> bool:
     if not title_has(title, query):
         return False
     if match.generation(query) and match.variant(title) != match.variant(query):
         return False  # «iphone 13» не должен мешаться с Pro Max
+    if match.generation(query) and match.generation(title) not in ("", match.generation(query)):
+        return False  # «iPhone 6 16gb» это не iPhone 16
+    if swapped_for(title, query):
+        return False
     low = title.lower()
     if any(w.lower() in low for w in stop if w) or not for_sale(low):
         return False
@@ -168,12 +189,28 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     def pull(key: str) -> list[Listing]:
         native = cities.city_id(city, key)
         local = not native and cities.filters(city, key)
-        search = sources.simple_search(key, query, CITY_LIMIT if local else LIMIT, city_id=native,
+        deep = key in OLX_SITES
+        first = CITY_LIMIT if local else LIMIT
+        search = sources.simple_search(key, query, DEEP_LIMIT if deep else first, city_id=native,
                                        city=cities.latin(city))
         channel = cfg.avito_channel
         if channel == "auto" and not cfg.proxies:
             channel = "relay"
-        return list(sources.fetch(key, fetcher, search, relay=relay, channel=channel))
+        offers = sources.fetch(key, fetcher, search, relay=relay, channel=channel)
+        if not deep:
+            return list(offers)
+        found: list[Listing] = []
+        good, stop_at = 0, time.monotonic() + DEEP_SECONDS
+        try:
+            for item in offers:
+                found.append(item)
+                good += relevant(item.title, query, stop or [], accessories) and cities.fits(city, item)
+                if len(found) >= first and (good >= SHOW or time.monotonic() > stop_at):
+                    break
+        except Exception:
+            if not found:
+                raise  # следующая страница не открылась: показываем то, что уже есть
+        return found
 
     markets: list[dict[str, Any]] = []
     rows: dict[str, dict[str, Any]] = {}

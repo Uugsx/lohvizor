@@ -34,13 +34,19 @@ VARIANT = {"pro max": ("pro", "max"), "airwrap": ("airwrap",), "pro": ("pro",),
            "xiaomi note": ("note",), "galaxy note": ("note",), "samsung note": ("note",)}
 
 
+IPHONE_E = re.compile(r"\biphone \d{2} ?e\b")  # iPhone 16e дешевле обычного 16
+
+
 @lru_cache(maxsize=20000)
 def variant(text: str) -> frozenset[str]:
     """Линейка модели: pro/max/mini/plus — разные лоты, даже если база совпала."""
     norm = f" {norm_text(text)} "
     # все признаки сразу: «Redmi Note 12 Pro» это и Note, и Pro, иначе он равнялся Xiaomi 12 Pro.
     # Признак из двух слов ищем подряд: «Se vende iPhone 13» не iPhone SE
-    return frozenset(t for marker, toks in VARIANT.items() if f" {marker} " in norm for t in toks)
+    found = {t for marker, toks in VARIANT.items() if f" {marker} " in norm for t in toks}
+    if IPHONE_E.search(norm):
+        found.add("e")
+    return frozenset(found)
 
 
 def score(buy_title: str, sell_title: str) -> float:
@@ -88,4 +94,6 @@ def model_query(title: str) -> str:
         parts.append("pro")
         if "max" in variant(title):
             parts.append("max")
+    if "e" in variant(title):
+        parts[0] += "e"
     return " ".join(parts)
