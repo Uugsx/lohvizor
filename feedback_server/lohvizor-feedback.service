@@ -1,0 +1,33 @@
+[Unit]
+Description=Lot(h)vizor feedback receiver (Telegram)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=lohvizor-feedback
+Group=lohvizor-feedback
+Environment=TG_TOKEN_FILE=/etc/lohvizor-feedback/token PORT=8093
+EnvironmentFile=/etc/lohvizor-feedback/env
+ExecStart=/usr/bin/python3 /opt/lohvizor-feedback/receiver.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectProc=invisible
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+UMask=0077
+TasksMax=64
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

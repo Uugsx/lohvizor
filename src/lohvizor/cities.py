@@ -1,6 +1,7 @@
 """Фильтр по городу: общий для поиска на странице и подписок бота."""
 from __future__ import annotations
 
+import re
 import unicodedata
 
 from .models import Listing
@@ -16,7 +17,24 @@ ENGLISH = {
     "toshkent": "ташкент", "samarqand": "самарканд", "buxoro": "бухара", "andijon": "андижан",
     "farg'ona": "фергана", "farg‘ona": "фергана", "fargona": "фергана", "qo'qon": "коканд", "qo‘qon": "коканд",
     "qoqon": "коканд", "jizzax": "джизак", "navoiy": "навои", "termiz": "термез", "urganch": "ургенч",
-    "питер": "санкт-петербург", "мск": "москва",
+    "питер": "санкт-петербург", "спб": "санкт-петербург", "мск": "москва", "петербург": "санкт-петербург", "ростов": "ростов-на-дону", "нижний": "нижний новгород",
+    "алма-ата": "алматы", "нур-султан": "астана",
+    # районы Ташкента: площадка знает только город целиком
+    **dict.fromkeys(DISTRICTS := ("юнусабад", "чиланзар", "чилонзор", "chilonzor", "yunusobod", "яккасарай", "сергели", "sergeli", "шайхантахур",
+                     "алмазар", "яшнабад", "мирабад", "учтепа", "бектемир", "мирзо-улугбек"), "ташкент"),
+}
+# города, которых площадка по номеру не знает: отбираем их в выдаче сами. Чьи они: OLX.uz не ищет Казань, Avito не ищет Чирчик
+TOWNS = {
+    "RU": "новосибирск екатеринбург казань нижний_новгород челябинск самара омск ростов-на-дону уфа красноярск воронеж пермь волгоград краснодар "
+          "саратов тюмень тольятти ижевск барнаул ульяновск иркутск хабаровск ярославль владивосток махачкала томск оренбург кемерово новокузнецк "
+          "рязань астрахань пенза липецк киров чебоксары тула калининград курск улан-удэ ставрополь сочи тверь магнитогорск иваново брянск "
+          "белгород сургут нижний_тагил чита архангельск калуга смоленск курган череповец вологда псков мурманск саранск якутск грозный "
+          "подольск мытищи балашиха химки люберцы набережные_челны йошкар-ола старый_оскол новороссийск симферополь севастополь",
+    "UZ": "чирчик ангрен алмалык янгиюль бекабад маргилан шахрисабз денау каттакурган хива зарафшан чуст асака шахрихан кувасай паркент "
+          "газалкент келес янгиер учкудук китаб ургут",
+    "KZ": "алматы астана шымкент караганда актобе тараз павлодар усть-каменогорск семей атырау костанай кызылорда уральск петропавловск актау "
+          "темиртау туркестан кокшетау талдыкорган экибастуз рудный",
+    "KG": "бишкек ош джалал-абад каракол токмок",
 }
 _LATIN = dict(zip("абвгдезийклмнопрстуфхцыэ", "abvgdeziiklmnoprstufhcye", strict=True)) | {
     "ж": "zh", "ч": "ch", "ш": "sh", "щ": "sch", "ю": "yu", "я": "ya", "ь": "", "ъ": "", "ё": "e"}
@@ -30,8 +48,85 @@ SAME = [{"киев", "київ", "kyiv", "kiev"}, {"харьков", "харкі
         {"будапешт", "budapest"}, {"вена", "wien", "vienna"}, {"мюнхен", "munchen", "münchen", "munich"},
         {"кёльн", "кельн", "koln", "köln", "cologne"}, {"тбилиси", "tbilisi", "თბილისი"},
         {"ереван", "yerevan", "երևան"}, {"кишинёв", "кишинев", "chisinau", "chișinău"},
-        {"алматы", "алма-ата", "almaty"}, {"астана", "astana", "нур-султан"}]
+        {"алматы", "алма-ата", "almaty"}, {"астана", "astana", "нур-султан"},
+        {"шымкент", "shymkent"}, {"караганда", "қарағанды", "karaganda"}, {"бишкек", "bishkek"}]
+# чей это город: «Алматы» не должен опустошать Avito, как и «Ташкент»
+_LANDS = ["UA"] * 5 + ["PL"] * 4 + ["CZ", "RO", "HU", "AT", "DE", "DE", "GE", "AM", "MD"] + ["KZ"] * 4 + ["KG"]
+_LAND = {n: land for names, land in zip(SAME, _LANDS, strict=True) for n in names}
 _SAME = {_n: g for g in SAME for _n in g}
+_LAND |= {t.replace("_", " "): land for land, names in TOWNS.items() for t in names.split()}
+_PLACE = re.compile(r"^(?:г\.?|гор\.|город|shahri|city)\s+|\s+(?:город|shahri|city)$")
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"[-\s]+", " ", text.lower().replace("ё", "е")).strip(" .,")
+
+
+def _forms(name: str) -> set[str]:
+    """«ташкент» -> «ташкенте», «ташкенту»: так город пишут после «в» и «по»."""
+    head, _, last = name.rpartition(" ")
+    if not re.fullmatch(r"[а-я]{3,}", last):
+        return {name}
+    if last[-1] == "а":
+        ends = {last[:-1] + e for e in ("е", "ы", "у", "и")}
+    elif last[-1] in "ьй":
+        ends = {last[:-1] + e for e in ("и", "е", "ю", "я")}
+    elif last[-1] in "оиыуе":
+        ends = set()
+    else:
+        ends = {last + e for e in "еуа"}
+    return {name, *(f"{head} {e}".strip() for e in ends)}
+
+
+_CASES = {"нижнем новгороде": "нижний новгород", "нижнего новгорода": "нижний новгород", "нижнему новгороду": "нижний новгород",
+          "ростове на дону": "ростов-на-дону", "ростове": "ростов-на-дону", "алма ате": "алматы", "набережных челнах": "набережные челны"}
+
+
+def _known() -> dict[str, str]:
+    """Все написания известных городов: без дефисов и в падежах."""
+    out: dict[str, str] = {}
+    base = {*CITIES["olx"], "москва", "санкт-петербург", *_LAND}
+    for name in base:
+        for form in _forms(_flat(name)) if _LAND.get(name) in (None, *TOWNS) else {_flat(name)}:
+            out.setdefault(form, name)
+    for name, real in ENGLISH.items():
+        for form in _forms(_flat(name)):
+            out[form] = real
+    return out | _CASES
+
+
+_KNOWN = _known()  # их узнаём и в конце запроса. Все 3600 городов Avito там путались бы с обычными словами
+_AVITO = {_flat(name): name for name in CITIES["avito"]}
+_SKIP = {"днепр", "ош", "нижний", "спб", "рудный", "китаб", "чуст", "семей"} - {"спб"}  # в конце запроса это чаще не город
+
+
+def canon(name: str) -> str:
+    """«г. Ташкент», «Юнусабад», «санкт петербург» -> название, как его знает программа. Незнакомое не меняем."""
+    plain = _PLACE.sub("", " ".join(name.lower().split()))
+    return _KNOWN.get(_flat(plain)) or _AVITO.get(_flat(plain), plain)
+
+
+def district(name: str) -> str:
+    """Район Ташкента -> город. Не район: пусто."""
+    return "ташкент" if _flat(_PLACE.sub("", name.lower())) in {_flat(d) for d in DISTRICTS} else ""
+
+
+def known(name: str) -> bool:
+    """Знает ли программа такой город. Незнакомый ищем как есть, но предупреждаем: вдруг опечатка."""
+    place = canon(name)
+    return _flat(place) in _KNOWN or _flat(place) in _AVITO or place in _SAME
+
+
+def tail_city(text: str) -> tuple[str, str]:
+    """Город в конце запроса: «iphone 13 в нижнем новгороде» -> («iphone 13», «нижний новгород»). Нет: пусто."""
+    words = text.split()
+    for size in (3, 2, 1):
+        name = _flat(" ".join(words[-size:]))
+        if len(words) > size and name in _KNOWN and name not in _SKIP:
+            rest = re.sub(r"[\s,]+(?:в|во|по|из|г\.?|гор\.?|город\w*|in|from)$", "", " ".join(words[:-size]), flags=re.I)
+            typed = words[-1].strip(",.")  # «Tashkent» показываем так, как написали
+            return rest.rstrip(" ,"), typed if size == 1 and typed.isascii() else _KNOWN[name]
+    return text, ""
 
 
 def split_words(text: str) -> list[str]:
@@ -47,8 +142,8 @@ def cities_for(city: str, source: str) -> list[str]:
     """Города для площадки: «Ташкент» не должен резать выдачу Avito."""
     own = CITIES.get(source, {})
     other = {c for key, names in CITIES.items() if key != source for c in names} - set(own)
-    wanted = (ENGLISH.get(x.lower(), x.lower()) for x in split_words(city))
-    return [c for c in wanted if c not in other]
+    wanted = (canon(x) for x in split_words(city))
+    return [c for c in wanted if c not in other and _LAND.get(c, REGISTRY[source].country) == REGISTRY[source].country]
 
 
 def city_id(city: str, source: str) -> int | None:

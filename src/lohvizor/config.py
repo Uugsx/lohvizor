@@ -149,9 +149,27 @@ def _sq(d: dict[str, Any] | None) -> SourceQuery:
     return SourceQuery(**known, extra=extra)
 
 
+class ConfigError(ValueError):
+    """Файл настроек не читается. Текст показываем человеку как есть."""
+
+
+def read_yaml(p: Path) -> dict[str, Any]:
+    try:
+        raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "context_mark", None) or getattr(exc, "problem_mark", None)  # где открыли скобку, а не где кончился файл
+        raise ConfigError(f"В {p.name} ошибка в строке {mark.line + 1}: проверь скобки, кавычки и отступы." if mark
+                          else f"В {p.name} ошибка: проверь скобки, кавычки и отступы.") from exc
+    except UnicodeDecodeError as exc:
+        raise ConfigError(f"{p.name} сохранён не в UTF-8, сохрани его в этой кодировке.") from exc
+    if not isinstance(raw, dict):
+        raise ConfigError(f"В {p.name} нет настроек: нужны строки вида «имя: значение».")
+    return raw
+
+
 def load(path: str | Path) -> Config:
     p = Path(path).expanduser().resolve()
-    raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    raw = read_yaml(p)
     base = p.parent
     db = Path(raw.get("db") or "data/lohvizor.sqlite3")
     if not db.is_absolute():

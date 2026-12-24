@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -59,8 +60,25 @@ def save(db: Db, cfg: Config, place: Path | None = None) -> Path:
     return target
 
 
+def check(data: bytes) -> None:
+    """Копия ли это. Базу не трогает: спрашивать про замену есть смысл только после этого."""
+    _unpack(data, lambda new: None)
+
+
 def restore(db: Db, data: bytes) -> dict[str, Any]:
     """Заменить базу содержимым копии. Нынешняя остаётся рядом в before-restore.sqlite3. Возвращает настройки из копии."""
+    def put(new: sqlite3.Connection) -> None:
+        _copy(db.conn, db.path.with_name("before-restore.sqlite3"))
+        new.backup(db.conn)
+
+    settings = _unpack(data, put)
+    fresh = Db(db.path)  # копия могла быть из старой версии: добавит недостающие столбцы
+    fresh.close()
+    return {k: settings[k] for k in KEYS if settings.get(k)}
+
+
+def _unpack(data: bytes, use: Callable[[sqlite3.Connection], None]) -> dict[str, Any]:
+    """Проверить копию и отдать её базу в use. Возвращает настройки из копии."""
     wrong = "Это не копия Lot(h)vizor или файл повреждён"
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp) / BASE
@@ -79,12 +97,9 @@ def restore(db: Db, data: bytes) -> dict[str, Any]:
             names = {r[0] for r in new.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not names >= NEEDED or new.execute("PRAGMA quick_check").fetchone()[0] != "ok" or not isinstance(settings, dict):
                 raise BackupError(wrong)
-            _copy(db.conn, db.path.with_name("before-restore.sqlite3"))
-            new.backup(db.conn)
+            use(new)
         except sqlite3.DatabaseError:
             raise BackupError(wrong) from None
         finally:
             new.close()
-    fresh = Db(db.path)  # копия могла быть из старой версии: добавит недостающие столбцы
-    fresh.close()
-    return {k: settings[k] for k in KEYS if settings.get(k)}
+    return settings

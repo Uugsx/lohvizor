@@ -35,7 +35,7 @@ VARIANT = {"pro max": ("pro", "max"), "airwrap": ("airwrap",), "pro": ("pro",),
            # Redmi Note и Galaxy Note это отдельные линейки, а не Xiaomi 12 и не Galaxy S
            "xiaomi note": ("note",), "galaxy note": ("note",), "samsung note": ("note",)}
 
-MK = re.compile(r"\bmk ?(\d|iv|iii|ii|i)\b")  # K240 MkII, K240 Studio: ревизия меняет цену
+MK = re.compile(r"\b(?:mk|mark) ?(\d|iv|iii|ii|i)\b")  # K240 MkII, K240 Studio: ревизия меняет цену
 ROMAN = {"i": "1", "ii": "2", "iii": "3", "iv": "4"}
 STUDIO = re.compile(r"\bstudio\b")  # студийные ревизии наушников и микрофонов
 # признаки, которые нельзя прощать даже близким текстом: это разные версии товара

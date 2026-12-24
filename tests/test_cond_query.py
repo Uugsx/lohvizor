@@ -15,7 +15,7 @@ from .test_bot import say
     ("iphone 13", ("iphone 13", "")),
     ("б/у", ("б/у", "")),                       # кроме состояния искать нечего
     ("new balance 574", ("new balance 574", "")),
-    ("iphone 13 новый и б/у", ("iphone 13 новый и б/у", "")),
+    ("iphone 13 новый и б/у", ("iphone 13", "")),
     ("iphone 13 бумажник", ("iphone 13 бумажник", "")),
 ])
 def test_split_condition(text, result):

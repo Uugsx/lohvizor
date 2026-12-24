@@ -21,7 +21,10 @@ const NEAR = { US: ["CA", "GB", "JP"], CA: ["US"], CU: ["US"], GB: ["IE", "FR", 
   AM: ["RU"], UA: ["PL", "RO"], PL: ["DE", "UA"], DE: ["PL"], RO: ["BG", "DE"], BG: ["RO", "DE"], PT: ["DE"] };
 const SIGN = { RUB: "₽", UZS: "сум", KZT: "₸", UAH: "грн", PLN: "zł", RON: "lei", EUR: "€", KGS: "сом", AMD: "֏", TJS: "сомони", USD: "$", TRY: "₺", GBP: "£", JPY: "¥" };
 const CUR_SIGN = new Proxy(SIGN, { get: (map, c) => (LANG === "en" && /[а-я]/.test(map[c] || "") ? c : map[c] || c) });
-const home = { country: "", cur: "RUB", rates: {}, bot: {}, pref: "", mode: "buy", sort: "profit", touched: false, busy: false, last: null, run: 0 };
+/* валюта показа без курса: суммы остаются рублями, и подписаны они тоже должны быть рублями */
+const shownCur = () => (home.rates[home.cur] ? home.cur : "RUB");
+const curSign = () => CUR_SIGN[shownCur()] || shownCur();
+const home = { country: "", cur: "RUB", rates: {}, bot: {}, pref: "", mode: "buy", sort: "profit", order: "cheap", link: "", filter: null, touched: false, busy: false, last: null, run: 0 };
 
 const src = (key) => state.sources.find((s) => s.key === key) || { title: key, country: "", currency: "" };
 const place = (key) => countryName(src(key).country);
@@ -47,10 +50,26 @@ function saved(key, value) {
 }
 
 /* ---------- страна и площадки ---------- */
+/* страну или режим сменили посреди поиска: старый ответ не нужен, а «Найти» снова свободна */
+function dropSearch(why = "Условия поменялись, нажми «Найти» ещё раз.") {
+  home.run += 1;
+  if (!home.busy) return;
+  showBusy(false); haltJob(home.job);
+  $("#home-status").textContent = why; $("#home-result").innerHTML = "";
+}
+/* пока ищем, на месте «Найти» стоит «Остановить» */
+function showBusy(on) {
+  const go = $("#home-go"), halt = $("#home-halt"), focused = document.activeElement === (on ? go : halt);
+  home.busy = on; go.disabled = go.hidden = on; halt.hidden = !on; $("#home-status").classList.toggle("busy", on);
+  if (on) home.job = "";
+  if (focused) (on ? halt : go).focus();
+}
+const haltJob = (jid) => { if (jid) api("/api/job/" + jid + "/stop", { method: "POST" }).catch(() => {}); }; // уже закончилось: и ладно
+$("#home-halt").onclick = () => { dropSearch("Поиск остановлен."); home.last = null; $("#howto").hidden = false; };
 /* страну сменил человек: площадки, города, суммы и находки прежней страны больше ни к чему */
 function forgetCountry() {
-  home.touched = home.touchedShops = false; home.last = null; home.run += 1;
-  $("#home-result").innerHTML = ""; $("#home-status").textContent = ""; $("#howto").hidden = false;
+  home.touched = home.touchedShops = false; home.last = null; home.link = ""; $("#home-status").textContent = ""; dropSearch();
+  $("#home-result").innerHTML = ""; $("#howto").hidden = false;
   Object.keys(towns).forEach((k) => delete towns[k]);
   ["#home-city", "#home-budget", "#home-gain", "#home-margin", "#pair-buy", "#pair-sell", "#cat-city"].forEach((s) => { $(s).value = ""; }); $("#in-feed-src").value = "mine";
   try { ["route", "pair", "catSource"].forEach((k) => localStorage.removeItem(k)); } catch (e) { /* хранилище закрыто */ }
@@ -131,13 +150,14 @@ async function cityHints(list, keys) {
 const chosen = () => [...document.querySelectorAll(".board input:checked")].map((i) => i.value);
 
 function setMode(mode) {
+  dropSearch();
   home.mode = mode; home.touched = false; $("#city-box").hidden = mode === "resell"; $("#flip-terms").hidden = mode === "buy"; $("#budget-box").hidden = mode !== "flip"; $("#pair-terms").hidden = mode !== "resell"; // между странами город не важен
   document.querySelectorAll("#modes button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
   $("#mode-note").textContent = mode === "buy" ? "Покажу самые дешёвые объявления и обычную цену, чтобы не переплатить."
     : mode === "flip" ? "Впиши товар и бюджет. Найду то, что продают дешевле обычного, и посчитаю, сколько останется, если продать по обычной цене."
     : "Сравню цены в разных странах и покажу разницу. Доставку, пошлину и другие расходы можно вычесть по желанию.";
   pickBoards(); showTowns();
-  $("#home-result").innerHTML = ""; home.last = null; $("#howto").hidden = false;
+  $("#home-result").innerHTML = ""; home.last = null; home.link = ""; $("#howto").hidden = false;
   if (mode === "resell") usePair();
 }
 /* пара площадок выбрана: ищем только на них, и галочки это показывают */
@@ -152,31 +172,42 @@ $("#pair-buy").onchange = $("#pair-sell").onchange = () => {
 };
 
 /* ---------- поиск ---------- */
-async function runSearch() {
+async function runSearch(order) {
   const q = $("#home-q").value.trim(), keys = chosen(), note = $("#home-status");
   if (home.busy) return;
   if (q.length < 2) { note.textContent = "Напиши, что ищем: например, iPhone 13 128"; $("#home-q").focus(); return; }
   if (!keys.length) { note.textContent = "Выбери, в какой стране искать"; return; }
   if (home.mode === "resell" && keys.length < 2) { note.textContent = $("#pair-buy").value && $("#pair-buy").value === $("#pair-sell").value ? "Одна и та же площадка: для этого есть «Перепродать у себя»." : "Для перепродажи отметь хотя бы две площадки"; return; }
-  const run = home.run; // страну сменят посреди поиска: старый ответ не показываем
-  home.busy = true; $("#home-go").disabled = true; $("#howto").hidden = true;
+  const minus = home.mode === "buy" ? null : ["#home-gain", "#home-margin", ...(home.mode === "flip" ? ["#home-budget"] : [])].find((s) => Number($(s).value) < 0);
+  if (minus) { note.textContent = "Бюджет и прибыль не бывают меньше нуля."; $(minus).focus(); return; }
+  home.run += 1; const run = home.run; // страну или режим сменят посреди поиска: старый ответ не показываем
+  // условия запоминаем сейчас: пока идёт поиск, поля можно успеть поменять
+  const terms = { mode: home.mode, keys, stop: $("#home-stop").value.trim(),
+    ...(home.mode === "flip" ? { budget: Number($("#home-budget").value) || 0, gain: Number($("#home-gain").value) || 0, margin: Number($("#home-margin").value) || 0 } : {}),
+    ...(home.mode === "resell" ? { gain: Number($("#home-gain").value) || 0, margin: Number($("#home-margin").value) || 0, buy: $("#pair-buy").value, sell: $("#pair-sell").value } : {}) };
+  const curWas = home.cur, rateWas = home.rates[home.cur] || 1;
+  home.order = SORTS[order] ? order : "cheap";
+  showBusy(true); $("#howto").hidden = true;
   if (home.mode !== "flip") home.sort = "profit";
-  $("#home-result").replaceChildren(skeleton()); note.textContent = home.mode === "flip" ? "Ищу и сравниваю цены, это займёт до минуты…" : "Ищу, это займёт 5–20 секунд…"; note.classList.add("busy");
+  $("#home-result").replaceChildren(skeleton()); note.textContent = home.mode === "flip" ? "Ищу и сравниваю цены, это займёт до минуты…" : "Ищу, это займёт 5–20 секунд…";
   try {
     const jid = (await api("/api/compare", { method: "POST", body: JSON.stringify({ query: q, sources: keys, deep: home.mode === "flip", budget_rub: home.mode === "flip" && Number($("#home-budget").value) > 0 ? inRub($("#home-budget").value) : null,
       stop: $("#home-stop").value.split(",").map((x) => x.trim()).filter(Boolean),
       city: home.mode !== "resell" ? $("#home-city").value.trim() : "", towns: home.mode === "resell" ? Object.fromEntries(Object.entries(towns).filter(([, t]) => t)) : {}, weight: Number($("#home-weight").value) || null, accessories: $("#home-acc").checked }) })).job;
-    const j = await watchJob(jid, (x) => { if (!x.log.length) return; const last = x.log.slice(-1)[0], n = x.log.filter((t) => /ответила/.test(t)).length; note.textContent = /^узнаю/.test(last) ? last : "Ищу… ответили: " + n + " из " + keys.length; });
-    note.textContent = "";
+    if (run !== home.run) { haltJob(jid); return; } // остановили раньше, чем программа ответила
+    home.job = jid;
+    const j = await watchJob(jid, (x) => { if (!x.log.length || run !== home.run) return; const last = x.log.slice(-1)[0], n = x.log.filter((t) => /ответила/.test(t)).length; note.textContent = /^узнаю/.test(last) ? last : "Ищу… ответили: " + n + " из " + keys.length; });
     if (run !== home.run) return;
-    home.last = { ...j.result, mode: home.mode, keys, stop: $("#home-stop").value.trim(),
-      ...(home.mode === "flip" ? { budget: Number($("#home-budget").value) || 0, gain: Number($("#home-gain").value) || 0, margin: Number($("#home-margin").value) || 0 } : {}),
-      ...(home.mode === "resell" ? { gain: Number($("#home-gain").value) || 0, margin: Number($("#home-margin").value) || 0, buy: $("#pair-buy").value, sell: $("#pair-sell").value } : {}) };
+    note.textContent = "";
+    if (curWas !== home.cur) ["budget", "gain"].forEach((f) => { if (terms[f]) terms[f] = Number((terms[f] * rateWas / (home.rates[home.cur] || 1)).toPrecision(4)); }); // валюту показа сменили
+    home.last = { ...j.result, ...terms }; home.asked = q;
     renderHome(home.last);
     remember(q);
     writeHash();
-  } catch (e) { $("#home-result").innerHTML = ""; note.textContent = "Не получилось: " + e.message + ". Попробуй ещё раз."; }
-  note.classList.remove("busy"); home.busy = false; $("#home-go").disabled = false;
+  } catch (e) {
+    if (run !== home.run) return;
+    $("#home-result").innerHTML = ""; note.textContent = "Не получилось: " + e.message + ". Попробуй ещё раз."; }
+  showBusy(false);
 }
 
 /* «сегодня», «3 дня назад»: дата с площадки, если она её отдаёт */
@@ -310,7 +341,7 @@ function connectBox() {
           else msg.textContent = "Не дождался. Обнови страницу и попробуй ещё раз.";
         };
         check();
-      } catch (e) { ok.disabled = false; msg.textContent = /422|string_pattern/.test(e.message) ? "Это не похоже на токен. Нужен вид 123456:ABC…" : "Не вышло: " + e.message; }
+      } catch (e) { ok.disabled = false; msg.textContent = /не похоже на токен/.test(e.message) ? e.message : "Не вышло: " + e.message; }
     };
   });
   box.append(go);
@@ -318,7 +349,7 @@ function connectBox() {
 }
 
 function watchBox(d) {
-  const PLAIN = "Бот напишет в Telegram, когда появится новое объявление или снизится цена. Цена, состояние и продавец берутся из фильтров выше.";
+  const PLAIN = "Бот напишет в Telegram, когда появится новое объявление или снизится цена." + (d.markets.some((m) => m.count) ? " Цена, состояние и продавец берутся из фильтров выше." : ""); // без находок и фильтров на странице нет
   const HUNT = "Бот сам посчитает, за сколько это уйдёт на той же площадке, и пришлёт только то, что приносит нужную прибыль. Сломанное и заблокированное пропустит.";
   const box = el("div", "watch"), text = el("div", "watch-text"), note = el("p", null, PLAIN), f = home.filter || {};
   const cur = home.rates[home.cur] ? home.cur : "RUB", name = "«" + d.query + (d.city ? ", " + d.city : "") + "»";
@@ -362,25 +393,31 @@ function watchBox(d) {
 }
 
 /* самое дешёвое из показанных: скрытое пользователем не предлагаем */
-const cheapest = (lots) => lots.filter((l) => l.price_rub && !isGone(l)).sort((a, b) => a.price_rub - b.price_rub)[0];
+const cheapest = (lots) => { // копии, сломанные и заблокированные идут, только если других нет
+  const all = lots.filter((l) => l.price_rub && !isGone(l)).sort((a, b) => a.price_rub - b.price_rub);
+  return all.find((l) => !l.copy && !(l.flags || []).some((f) => f.level === "bad")) || all[0];
+};
 /* цена открывает само объявление, площадка оставляет в списке ниже только свои */
 function priceTable(d) {
   const rows = d.markets.filter((m) => m.count).sort((a, b) => a.median_rub - b.median_rub);
-  const name = (m) => {
-    const text = place(m.source) + ", " + m.title + (m.town && m.city ? ", " + m.town : "");
-    return d.mode === "resell" ? text : { node: button("cell-link", text, () => home.only?.(m.source)) }; // там список только одной страны
+  const name = (m) => place(m.source) + ", " + m.title + (m.town && m.city ? ", " + m.town : "");
+  // рядом с ценой видно, куда нажать: отдельная подсказка под таблицей никому не помогала
+  const low = (m) => {
+    const lot = cheapest(m.items || []); if (!lot) return cash(m.min_rub);
+    const cell = el("span", "cell-act"), open = outLink("cell-link", "открыть", lot.url); open.setAttribute("aria-label", "Открыть самое дешёвое: " + name(m));
+    cell.append(el("span", null, cash(lot.price_rub)), open); return { node: cell };
   };
-  const low = (m) => { const lot = cheapest(m.items || []); return lot ? { node: outLink("cell-link", cash(lot.price_rub), lot.url) } : cash(m.min_rub); };
-  const t = table(["Где", "Обычная цена", "Дешевле всего", "Объявлений"], rows.map((m, i) =>
-    [name(m), { text: cash(m.median_rub), cls: i ? "" : "best" }, low(m), m.count]));
+  const all = (m) => d.mode === "resell" ? m.count : { node: button("cell-link", "показать " + m.count, () => home.only?.(m.source)) }; // там список только одной страны
   const box = el("div");
-  box.append(t); if (rows.some((m) => (m.items || []).length)) box.append(el("p", "muted table-hint", d.mode === "resell" ? "Нажми на самую низкую цену, чтобы открыть объявление." : "Нажми на самую низкую цену, чтобы открыть объявление, или на площадку, чтобы увидеть только её список."));
+  box.append(table(["Где", "Обычная цена", "Дешевле всего", "Объявлений"], rows.map((m, i) =>
+    [name(m), { text: cash(m.median_rub), cls: i ? "" : "best" }, low(m), all(m)])));
   return box;
 }
 function missing(d) {
-  const bad = d.markets.filter((m) => m.error && !m.count && !m.closed && !m.old_at).map((m) => m.title), none = d.markets.filter((m) => !m.error && !m.count && !m.others).map((m) => m.title);
+  const bad = d.markets.filter((m) => m.error && !m.count && !m.closed && !m.old_at).map((m) => m.title), none = d.markets.filter((m) => !m.error && !m.count && !m.others && !m.unpriced).map((m) => m.title);
   const parts = [];
   if (none.length) parts.push("Ничего не нашлось: " + none.join(", ") + ".");
+  const norate = d.markets.filter((m) => m.unpriced).map((m) => m.title + " (" + m.no_rate + ")");
   if (bad.length) parts.push("Не ответили: " + bad.join(", ") + ". Попробуй позже.");
   const shut = d.markets.filter((m) => m.closed).map((m) => m.title);
   if (shut.length) parts.push("Не пускают программы: " + shut.join(", ") + ". Эти сайты можно смотреть только самому в браузере.");
@@ -390,7 +427,11 @@ function missing(d) {
   if (old.length) parts.push((bad.length ? "Вместо неответивших показываю собранное раньше: " : "Показываю собранное раньше: ") + old.join(", ") + ".");
   const all = d.markets.filter((m) => m.count && !m.city).map((m) => m.title);
   if (all.length) parts.push("Показаны по всей стране, город там не указан: " + all.join(", ") + ".");
-  return parts.length ? el("p", "muted", parts.join(" ")) : null;
+  if (!parts.length && !norate.length) return null;
+  const box = el("div");
+  if (parts.length) box.append(el("p", "muted", parts.join(" ")));
+  if (norate.length) box.append(el("p", "muted", "Нет курса валюты, цены не пересчитать: " + norate.join(", ") + ". Повтори поиск через несколько минут."));
+  return box;
 }
 
 /* ---------- расходы: по умолчанию чистая разница цен, остальное включает пользователь ---------- */
@@ -458,6 +499,8 @@ function resellCard(x, first) {
   c.append(el("p", "deal-way", place(x.buy) + " → " + place(x.sell)));
   c.append(el("p", "deal-sum", leftText(d)));
   c.append(el("p", null, "Купить на " + src(x.buy).title + " примерно за " + cash(d.buy_rub) + ", продать на " + src(x.sell).title + " примерно за " + cash(d.sell_rub) + "."));
+  const size = (x.memory || "").replace("g", " ГБ").replace("t", " ТБ").replace("m", " МБ");
+  if (size) c.append(el("p", "muted", "Сравнил одинаковые: " + size + "."));
   if (x.doubtful || d.margin >= 1) c.append(el("p", "tag warn", "Слишком выгодно. Открой объявления и проверь, что это один и тот же товар."));
   if (d.route && d.shipping_rub) c.append(el("p", "muted", "Везёт: " + d.route + (d.days ? ", " + d.days + " дн." : "")));
   if (d.no_duty) c.append(el("p", "note", "Пошлину этой страны программа не знает. Впиши свой процент."));
@@ -510,7 +553,7 @@ function offerLine(lot, d) {
 function repairBlock(found) {
   const list = found.flatMap((m) => m.repairs || []), box = el("details", "repair"), cost = el("input"), grid = el("div", "lots"), l = el("label", "fld");
   cost.type = "number"; cost.min = 0; cost.step = "any"; cost.placeholder = "0"; cost.id = "repair-cost"; cost.value = saved("repair");
-  l.append(el("span", null, "Цена ремонта, " + (CUR_SIGN[home.cur] || home.cur)), cost);
+  l.append(el("span", null, "Цена ремонта, " + curSign()), cost);
   const draw = () => {
     const spend = (Number(cost.value) || 0) * (home.rates[home.cur] || 1);
     const pass = list.map((x) => ({ ...x, left: x.deal.sell_rub - x.deal.buy_rub - spend })).filter((x) => x.left > 0).sort((a, b) => b.left - a.left).slice(0, 12);
@@ -565,11 +608,15 @@ function pickNote(found, terms) {
 function flipBlock(found, terms = {}) {
   const fit = flipList(found, terms), near = !fit.length && (terms.gain || terms.margin) ? flipList(found, { ...terms, gain: 0, margin: 0 }) : [];
   const list = fit.length ? fit : near; // до заданной прибыли не хватило: показываем ближайшее, а не пустоту
+  // без расходов выгода была бы: дело не в бюджете, и советовать его поднять незачем
+  const eaten = list.length || !costs.on.includes("shipping") ? [] : found.flatMap((m) => m.flips || []).filter((x) => !isGone(x.lot) && net(x.deal).shipping_rub > 0 && x.deal.sell_rub >= x.deal.buy_rub * 1.05
+    && x.deal.sell_rub - x.deal.buy_rub >= inRub(terms.gain || 0) && x.deal.sell_rub - x.deal.buy_rub >= x.deal.buy_rub * (terms.margin || 0) / 100);
   const box = el("div");
   box.append(el("h2", null, fit.length ? "Что купить, чтобы перепродать" : near.length ? terms.margin ? "Такой прибыли сейчас нет" : "С прибылью от " + cash(inRub(terms.gain)) + " ничего нет" : "Сейчас перепродавать нечего"));
   if (near.length) box.append(el("p", null, "Вот что ближе всего. Самая большая прибыль здесь: " + cash(Math.max(...near.map((x) => x.deal.profit_rub))) + "."));
   if (!list.length) {
     if (found.length && found.every((m) => src(m.source).retail)) box.append(el("p", null, "Цены нашлись только в магазинах, а свою вещь там не продать. Отметь доску объявлений, например Avito, или повтори поиск позже."));
+    else if (eaten.length) box.append(el("p", null, "Дешевле обычного нашлось: " + eaten.length + ". Но расходы съедают всю разницу, доставка здесь около " + cash(net(eaten[0].deal).shipping_rub) + ". Забираешь сам или везёшь дешевле: сними галочку или впиши своё число выше."));
     else if (terms.budget || terms.gain || terms.margin) box.append(el("p", null, "С таким бюджетом и прибылью ничего нет. Подними бюджет, снизь прибыль или попробуй другой товар."));
     else box.append(el("p", null, found.some((m) => m.count > 5) ? "Заметно дешевле рынка сейчас никто не продаёт. Поставь слежение ниже: бот напишет, когда появится."
       : "Объявлений мало, рыночную цену не посчитать. Убери город или напиши запрос короче."));
@@ -635,16 +682,21 @@ function selectBox(label, options, value, onchange) {
   s.value = value; s.onchange = () => onchange(s.value);
   f.append(el("span", null, label), s); return f;
 }
-function lotsBlock(d, pool, typical, markets) {
-  home.only = null;
-  const f = home.filter = { min: "", max: d.budget || "", cond: d.condition || "", seller: "", photo: false, sort: "cheap", src: "", shown: PAGE };
+/* с чего начинаются фильтры: только то, что назвали в самом запросе и в бюджете */
+function startFilter(d) {
+  const f = { min: "", max: d.budget || "", cond: d.condition || "", seller: "", photo: false, sort: home.order, src: "", shown: PAGE };
   if (d.price) { // «iphone 13 до 5 млн сум»: цену из запроса сразу ставим в фильтр, в валюте страницы
     const k = (home.rates[d.price.cur] || 0) / (home.rates[home.cur] || 1), round = (v) => String(Math.round(v * k));
     if (k && d.price.min) f.min = round(d.price.min);
     if (k && d.price.max) f.max = round(d.price.max);
   }
+  return f;
+}
+function lotsBlock(d, pool, typical, markets) {
+  home.only = null;
+  const f = home.filter = startFilter(d);
   const box = el("div", "lotsbox"), bar = el("div", "filters"), info = el("p", "muted filters-info"), grid = el("div", "lots"), more = el("div", "more-row");
-  const sign = CUR_SIGN[home.cur] || home.cur;
+  const sign = curSign();
   const num = (label, key) => {
     const w = el("label", "fld"), i = el("input"); i.type = "number"; i.min = 0; i.step = "any"; i.placeholder = sign; i.inputMode = "decimal";
     i.oninput = () => { f[key] = i.value; f.shown = PAGE; draw(); };
@@ -664,15 +716,16 @@ function lotsBlock(d, pool, typical, markets) {
       bar.scrollIntoView({ behavior: "smooth", block: "start" });
     };
   }
-  bar.append(selectBox("Порядок", SORTS, "cheap", (v) => { f.sort = v; draw(); }));
+  bar.append(selectBox("Порядок", SORTS, f.sort, (v) => { f.sort = home.order = v; writeHash(); draw(); }));
   const photo = el("label", "check"), pi = el("input"); pi.type = "checkbox"; pi.onchange = () => { f.photo = pi.checked; f.shown = PAGE; draw(); };
   photo.append(pi, el("span", null, "только с фото")); bar.append(photo);
   const csv = button("quiet", "Скачать таблицей", () => download(d, picked()));
 
   const rate = () => home.rates[home.cur] || 1;
   function picked() {
-    const lo = f.min === "" ? 0 : Number(f.min) * rate(), hi = f.max === "" ? Infinity : Number(f.max) * rate();
-    const out = pool.filter((l) => !isGone(l) && l.price_rub >= lo && l.price_rub <= hi && (!f.cond || l.cond === f.cond)
+    let lo = f.min === "" ? 0 : Number(f.min) * rate(), hi = f.max === "" ? Infinity : Number(f.max) * rate();
+    if (lo > hi && hi > 0) [lo, hi] = [hi, lo]; // «от 50 000 до 10 000»: понимаем как бот, от меньшего к большему
+    const out = pool.filter((l) => !isGone(l) && l.price_rub >= lo && l.price_rub <= hi && (!f.cond || !l.cond || l.cond === f.cond)
       && (!f.seller || (f.seller === "business") === !!l.is_business) && (!f.photo || (l.images || []).length) && (!f.src || l.source === f.src));
     const by = { cheap: (a, b) => a.price_rub - b.price_rub, dear: (a, b) => b.price_rub - a.price_rub, fresh: (a, b) => when(b) - when(a),
       typical: (a, b) => Math.abs(a.price_rub - (typical[a.source] || 0)) - Math.abs(b.price_rub - (typical[b.source] || 0)) }[f.sort];
@@ -683,6 +736,7 @@ function lotsBlock(d, pool, typical, markets) {
     const note = d.mode === "flip" ? pickNote(markets, d) : () => "";
     grid.replaceChildren(...show.map((l) => {
       const card = lotCard(l, d.mode === "flip" && d.mixed ? 0 : typical[l.source]), text = note(l); // средняя по разным моделям одной вещи не мерка
+      if (f.cond && !l.cond) $(".lot-actions", card).before(el("p", "lot-why", "Состояние не указано, спроси у продавца."));
       if (text) $(".lot-actions", card).before(el("p", "lot-why", text));
       return card;
     }));
@@ -698,30 +752,38 @@ function lotsBlock(d, pool, typical, markets) {
 /* выгрузка того, что видно после фильтров: открывается в Excel и Numbers */
 function download(d, list) {
   const cell = (v) => { const t = String(v ?? ""); return /[";\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""') + '"' : t; };
-  const rate = home.rates[home.cur] || 1;
-  const rows = [["Название", "Цена, " + home.cur, "Цена на площадке", "Валюта", "Площадка", "Город", "Состояние", "Ссылка"].map(tr)]
-    .concat(list.map((l) => [l.title, Math.round(l.price_rub / rate), l.price, l.currency, src(l.source).title, l.city,
-      tr({ new: "новое", used: "б/у" }[l.cond] || ""), l.url]));
+  const rate = home.rates[home.cur] || 1, num = (v) => LANG === "ru" ? String(v ?? "").replace(".", ",") : v; // русский Excel ждёт запятую
+  const marks = (l) => [l.copy ? tr("похоже на копию") : "", ...(l.flags || []).map((f) => tr(f.label))].filter(Boolean).join(", ");
+  const rows = [["Название", "Цена, " + shownCur(), "Цена на площадке", "Валюта", "Площадка", "Город", "Состояние", "Пометки", "Ссылка"].map(tr)]
+    .concat(list.map((l) => [l.title, Math.round(l.price_rub / rate), num(l.price), l.currency === "UYE" ? tr("у.е.") : l.currency, src(l.source).title, l.city,
+      tr({ new: "новое", used: "б/у" }[l.cond] || ""), marks(l), l.url]));
   const blob = new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = el("a"); a.href = URL.createObjectURL(blob); a.download = "lohvizor-" + d.query.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40) + ".csv";
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+const yearsNote = (d) => el("p", "note", "Тут машины " + d.years[0] + "-" + d.years[1] + " годов вместе. Допиши год, и обычная цена станет точнее.");
 function renderHome(d) {
+  if (d.mixed) d.links = []; // разные модели вместе: разница их средних цен не прибыль
   const box = $("#home-result"); box.innerHTML = "";
   // рядом с оригиналом в выдаче попадаются копии: помечаем их, чтобы цена не читалась как оригинальная
   d.markets.forEach((m) => (m.items || []).forEach((i) => { i.copy = !!m.copy_rub && (i.price_rub || 0) <= m.copy_rub; }));
   if (d.city && !$("#home-city").value.trim()) $("#home-city").value = d.city; // город взят из запроса
   const found = d.markets.filter((m) => m.count), total = found.reduce((n, m) => n + m.count, 0), lost = missing(d);
+  home.filter = startFilter(d); // от прошлого поиска ничего не остаётся
   if (!total) {
     const e = el("div", "nothing"), silent = d.markets.length && d.markets.every((m) => m.error || m.closed); // никто не ответил: запрос тут ни при чём
+    const mute = d.markets.filter((m) => m.error && !m.closed && !m.old_at && !src(m.source).shop).map((m) => m.title); // промолчала доска объявлений, а не один из магазинов
     if (silent) e.append(el("h2", null, "Площадки сейчас не отвечают"), el("p", null, "Повтори поиск через несколько минут или отметь другие площадки."));
+    else if (mute.length) e.append(el("h2", null, "Не ответили: " + mute.join(", ")), el("p", null, "Поэтому и пусто: на остальных площадках такого сейчас нет. Повтори поиск через минуту."),
+      button("btn", "Повторить поиск", () => runSearch()));
     else if (d.markets.some((m) => m.others)) e.append(el("h2", null, "Самих приставок нет, только игры и аксессуары"),
       el("p", null, d.markets.filter((m) => m.others).map((m) => m.title + ": " + m.others).join(" · ")),
       el("p", null, "Их цены с ценой приставки не сравнить, поэтому они не показаны. Отметь больше стран или площадок. Если нужна игра, напиши её название."));
     else e.append(el("h2", null, "По запросу «" + d.query + "» ничего не нашлось"),
       el("p", null, d.city ? "В городе «" + d.city + "» объявлений нет. Убери город или выбери его из подсказки: так он называется на площадке."
         : /[а-яё]/i.test(d.query) && d.markets.every((m) => !RUSSIAN_LANDS.includes(m.country)) ? "Здесь пишут на местном языке или по-английски. Напиши запрос так же, например «bike» вместо «велосипед»." : "Напиши короче или латиницей, например «iphone 13» вместо полного названия. Или отметь больше стран."));
+    if (d.price_left) e.append(el("p", null, "Не понял цену «" + d.price_left + "» и искал её как слова. Напиши так: до 5 млн сум."));
     if (lost) e.append(lost);
     if (d.city && d.cities.length) {
       const near = el("div", "examples"); near.append(el("span", null, "Есть в других местах:"));
@@ -742,10 +804,13 @@ function renderHome(d) {
       box.append(el("p", "muted", "Это оценка по ценам из объявлений. Продать обычно получается дешевле, поэтому сначала проверь спрос."
         + (costs.on.some((k) => ["shipping", "duty"].includes(k)) && good.some((x) => !x.deal.route) ? " Средние доставка и пошлина примерные: перед сделкой проверь тариф и правила ввоза." : "")));
     } else if (pays.length) box.append(el("p", null, "Выгодное есть, но меньше, чем ты задал. Снизь прибыль или маржу."));
+    else if (found.length > 1 && d.mixed) box.append(el("p", null, "Тут разные модели вместе, поэтому прибыль не считаю. Напиши модель, например «jbl flip 6» вместо «колонка»."));
+    else if (found.length > 1 && !d.links.length) box.append(el("p", null, "На двух площадках сразу мало объявлений с одинаковой памятью и состоянием, поэтому прибыль не считаю. Допиши память, например «iphone 13 128», или отметь больше площадок."));
     else box.append(el("p", null, found.length < 2 ? "Объявления нашлись только в одной стране, сравнить не с чем." : (costs.on.length ? "Выбранные расходы съедают всю разницу. Сними лишние галочки или попробуй другой товар." : "Цены почти одинаковые, разницы нет. Попробуй другой товар.")));
     return [box];
     });
     box.append(el("h2", null, "Цены по странам"), priceTable(d));
+    if ((d.years || []).length) box.append(yearsNote(d));
   } else {
     const best = Math.min(...found.map((m) => m.min_rub));
     const s = el("div", "answer");
@@ -754,6 +819,7 @@ function renderHome(d) {
     const vague = d.mode === "flip" && d.mixed; // общая цена по разным моделям здесь только сбивает
     if (!vague) s.append(el("p", null, found.length === 1 ? "Обычно стоит" : abroad ? "Дешевле всего обычно в стране: " + place(low.source) : "Дешевле всего обычно на площадке: " + low.title),
       el("strong", null, cash(low.median_rub)));
+    if ((d.years || []).length) s.append(yearsNote(d));
     s.append(el("p", null, "Нашёл " + many(total, "объявление", "объявления", "объявлений") + ", самое дешёвое за " + cash(best) + "."));
     const first = cheapest(found.flatMap((m) => m.items || []));
     if (first) s.append(outLink("cell-link", "Открыть самое дешёвое", first.url));
@@ -771,6 +837,7 @@ function renderHome(d) {
   if (d.mode === "flip") box.append(el("p", "muted", "Это просто список с сайта, без расчёта прибыли. Выгодное показано выше."));
   box.append(lotsBlock(d, pool, typical, from));
   if (lost) box.append(lost);
+  if (d.no_color) box.append(el("p", "muted", "Цвет в названии пишут не все. Объявлений без цвета: " + d.no_color + ". Смотри на фото."));
   box.append(watchBox(d));
 }
 
@@ -887,7 +954,7 @@ async function loadSaved() {
     const next = d.status === "work" ? ["bought", "Купил"] : d.status === "bought" ? ["sold", "Продал"] : null;
     if (next) act.append(button("btn", next[1], () => {
       const f = el("form", "saved-act"), i = el("input"); i.type = "number"; i.min = 1; i.step = "any"; i.required = true;
-      i.placeholder = "За сколько, " + (CUR_SIGN[home.cur] || home.cur); i.setAttribute("aria-label", i.placeholder);
+      i.placeholder = "За сколько, " + curSign(); i.setAttribute("aria-label", i.placeholder);
       const ok = el("button", "btn", "Готово"); f.append(i, ok);
       f.onsubmit = (ev) => { ev.preventDefault(); set(next[0], Number(i.value) * (home.rates[home.cur] || 1)); };
       act.replaceWith(f); i.focus();
@@ -924,13 +991,14 @@ function renderRates() {
     const tr = el("tr"), one = home.rates[c] && base ? home.rates[c] / base : 0;
     let n = 1; while (one && one * n < 1 && n < 1e6) n *= 10;
     tr.append(el("th", null, currencyName(c)), el("td", null, n.toLocaleString(LOCALE) + " " + CUR_SIGN[c]),
-      el("td", null, one ? "= " + (one * n).toLocaleString(LOCALE, { maximumFractionDigits: one * n < 100 ? 2 : 0 }) + " " + CUR_SIGN[home.cur] : "нет курса"));
+      el("td", null, one ? "= " + (one * n).toLocaleString(LOCALE, { maximumFractionDigits: one * n < 100 ? 2 : 0 }) + " " + curSign() : "нет курса"));
     t.append(tr);
   });
 }
 document.addEventListener("click", (e) => { if (!e.target.closest("#rates")) $("#rates")?.removeAttribute("open"); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#rates")?.removeAttribute("open"); });
 function applyState(s) {
+  document.querySelectorAll(".app-version").forEach((p) => { p.textContent = "Версия " + s.version; });
   loadCosts(s.econ || {}); refreshMoney(() => { home.rates = s.rub_per || {}; }); home.bot = s.bot || {};
   renderRates();
   const b = $("#bot-badge");
@@ -959,7 +1027,7 @@ $("#home-city").onfocus = async () => {
   try { const names = await api("/api/cities?sources=" + chosen().join(",")); $("#city-list").replaceChildren(...names.map((n) => { const o = el("option"); o.value = n; return o; })); }
   catch (e) { console.warn(e); } // без подсказок город можно вписать руками
 };
-$("#modes").onclick = (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); };
+$("#modes").onclick = (e) => { const b = e.target.closest("button"); if (b && !(home.busy && b.dataset.mode === home.mode)) setMode(b.dataset.mode); };
 $("#home-form").onsubmit = (e) => { e.preventDefault(); runSearch(); };
 document.addEventListener("keydown", (e) => { // «/» ставит курсор в поиск, как на больших сайтах
   if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) return;
@@ -977,28 +1045,38 @@ $("#btn-off").onclick = async () => {
 };
 
 /* ---------- старт ---------- */
-const TABS = new Set(["deals", "market", "help", "saved", "shops", "markets", "stock", "sites", "feed", "routes"]);
+const TABS = new Set([...document.querySelectorAll(".tab[data-view]")].map((t) => t.dataset.view)); // новая вкладка попадёт сюда сама
 /* ссылка на вкладку и на поиск: #q=iphone+13&mode=resell и #markets. И при старте, и по хешмену,
    иначе переход по ссылке внутри открытой страницы ничего не делал */
 /* адрес хранит запрос, режим и порядок: ссылку можно открыть заново */
 function writeHash() {
-  const q = $("#home-q").value.trim();
+  const q = home.last && home.asked; // то, что вписали, вместе с ценой и городом
   if (!q) return;
   const link = new URLSearchParams({ q });
   if (home.mode !== "buy") link.set("mode", home.mode);
-  if (home.sort !== "profit") link.set("sort", home.sort);
-  history.replaceState(null, "", "#" + link.toString());
+  if (home.mode === "flip" ? home.sort !== "profit" : home.order !== "cheap") link.set("sort", home.mode === "flip" ? home.sort : home.order);
+  home.link = "#" + link.toString();
+  if ($("#view-home").classList.contains("active")) history.replaceState(null, "", home.link); // уже ушли на другую вкладку: её адрес не трогаем
 }
+/* вкладку выбрал человек: она остаётся в адресе, «Назад» вернёт к прежней, а перезагрузка откроет её же */
+let quiet = false;
+function tabHash(view) {
+  const hash = view === "home" ? home.link : "#" + view;
+  if (!quiet && location.hash !== hash) history.pushState(null, "", hash || location.pathname + location.search);
+}
+function openTab(view) { quiet = true; try { document.querySelector('.tab[data-view="' + view + '"]').click(); } finally { quiet = false; } }
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => tabHash(t.dataset.view)));
 function applyHash() {
-  const link = new URLSearchParams(location.hash.slice(1));
+  const link = new URLSearchParams(location.hash.slice(1)), mode = link.get("mode"), sort = link.get("sort");
+  if (home.last && location.hash === home.link) { openTab("home"); return; } // «Назад» к уже найденному: второй раз не ищем
   if (link.get("q")) {  // поиск разбираем первым: «#q=…» не вкладка
-    if (FLIP_SORTS[link.get("sort")]) home.sort = link.get("sort");
-    if (["resell", "flip"].includes(link.get("mode"))) setMode(link.get("mode"));
-    document.querySelector('.tab[data-view="home"]').click(); // «Назад» из другой вкладки возвращает к поиску
-    $("#home-q").value = link.get("q").slice(0, 100); writeHash(); runSearch();
+    if (FLIP_SORTS[sort]) home.sort = sort;
+    const want = ["resell", "flip"].includes(mode) ? mode : "buy"; if (want !== home.mode) setMode(want); // тот же режим: отмеченные площадки остаются
+    openTab("home"); // «Назад» из другой вкладки возвращает к поиску
+    $("#home-q").value = link.get("q").slice(0, 100); runSearch(want === "flip" ? "" : sort);
   } else if (TABS.has(location.hash.slice(1))) {
-    document.querySelector('.tab[data-view="' + location.hash.slice(1) + '"]')?.click();
-  }
+    openTab(location.hash.slice(1));
+  } else if (!location.hash) openTab("home");
 }
 window.addEventListener("hashchange", applyHash);
 (async () => {
@@ -1037,7 +1115,7 @@ window.addEventListener("hashchange", applyHash);
 const inRub = (v) => Number(v) * (home.rates[home.cur] || 1);
 function sumForm(hint, done) {
   const f = el("form", "saved-act"), i = el("input"), ok = el("button", "btn", "Готово"); i.type = "number"; i.min = 0; i.step = "any"; i.required = true;
-  i.placeholder = hint + ", " + (CUR_SIGN[home.cur] || home.cur); i.setAttribute("aria-label", i.placeholder); f.append(i, ok);
+  i.placeholder = hint + ", " + curSign(); i.setAttribute("aria-label", i.placeholder); f.append(i, ok);
   f.onsubmit = (ev) => { ev.preventDefault(); done(inRub(i.value)); };
   return f;
 }
@@ -1082,7 +1160,7 @@ async function loadStock() {
   const tile = (title, value, note) => { const t = el("div"); t.append(el("span", "muted", title), el("strong", null, value)); if (note) t.append(el("span", "muted", note)); top.append(t); };
   tile("Сейчас в товаре", cash(s.invested_rub), many(s.count, "вещь", "вещи", "вещей"));
   tile("Заработано за 30 дней", cash(s.month_rub));
-  tile("Заработано всего", cash(s.earned_rub), s.sold ? "продано: " + s.sold + (s.margin != null ? ", " + pct(s.margin) + " сверху" : "") : "");
+  tile("Заработано всего", cash(s.earned_rub), s.sold ? "продано: " + s.sold + (s.margin == null ? "" : s.margin < 0 ? ", в минус на " + pct(-s.margin) : ", " + pct(s.margin) + " сверху") : "");
   if (s.days != null) tile("Обычно продаёшь за", s.days ? many(s.days, "день", "дня", "дней") : "меньше дня");
   if (s.told) tile("Прогноз сбылся на", pct(s.got_rub / s.plan_rub), "обещал " + cash(s.plan_rub) + ", вышло " + cash(s.got_rub));
   if (s.stale) box.append(el("p", "note", "Залежалось: " + s.stale + ". Деньги в этих вещах не работают, попробуй снизить цену."));
@@ -1115,7 +1193,7 @@ async function loadStock() {
   mine.sort((a, b) => b.days - a.days).forEach((x) => box.append(row(x)));
   const f = el("form", "own-form"), name = el("input"), buy = el("input"), extra = el("input"), note = el("p", "note"); note.setAttribute("role", "status");
   const fld = (title, i, type) => { const l = el("label", "fld"); i.type = type; if (type === "number") { i.min = 0; i.step = "any"; } l.append(el("span", null, title), i); f.append(l); };
-  const cur = CUR_SIGN[home.cur] || home.cur; name.maxLength = 120; name.required = buy.required = true; name.id = "own-name"; buy.id = "own-buy"; extra.id = "own-extra";
+  const cur = curSign(); name.maxLength = 120; name.required = buy.required = true; name.id = "own-name"; buy.id = "own-buy"; extra.id = "own-extra";
   fld("Своя вещь", name, "text"); fld("Куплено за, " + cur, buy, "number"); fld("Вложено сверху, " + cur, extra, "number"); f.append(el("button", "btn", "Добавить"));
   f.onsubmit = async (ev) => { ev.preventDefault();
     try { await api("/api/stock", { method: "POST", body: JSON.stringify({ name: name.value.trim(), buy_rub: inRub(buy.value), extra_rub: extra.value ? inRub(extra.value) : null }) }); loadStock(); }
@@ -1169,11 +1247,18 @@ $("#btn-backup").onclick = async (e) => {
 $("#btn-restore").onclick = () => $("#restore-file").click();
 $("#restore-file").onchange = async (e) => {
   const file = e.target.files[0], note = $("#backup-note"); e.target.value = "";
-  if (!file || !confirm(tr("Заменить нынешние данные данными из копии? Нынешняя база останется рядом в файле before-restore.sqlite3."))) return;
-  note.textContent = "Восстанавливаю…";
-  try {
-    const r = await fetch("/api/restore", { method: "POST", headers: { "Content-Type": "application/zip", "X-Lohvizor": "1" }, body: file }), d = await r.json();
+  if (!file) return;
+  const send = async (path) => {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/zip", "X-Lohvizor": "1" }, body: file }), d = await r.json();
     if (!r.ok) throw new Error(tr(d.detail || "файл не подошёл"));
+    return d;
+  };
+  try {
+    note.textContent = "Проверяю файл…"; // сначала смотрим, копия ли это, и только потом спрашиваем
+    await send("/api/restore?check=1"); note.textContent = "";
+    if (!confirm(tr("Заменить нынешние данные данными из копии? Нынешняя база останется рядом в файле before-restore.sqlite3."))) return;
+    note.textContent = "Восстанавливаю…";
+    const d = await send("/api/restore");
     note.textContent = "Готово, объявлений в базе: " + d.count; setTimeout(() => location.reload(), 1500);
   } catch (err) { note.textContent = "Не восстановилось: " + err.message; }
 };

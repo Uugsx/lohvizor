@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import itertools
 import json
 import math
 import os
@@ -22,6 +23,8 @@ from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -42,6 +45,7 @@ from . import (
     life,
     match,
     photos,
+    report,
     sections,
     shops,
     sites,
@@ -51,7 +55,7 @@ from . import (
     upgrade,
 )
 from . import setup as setup_mod
-from .bot import Telegram, announcer, split_filters, sub_sources
+from .bot import Telegram, announcer, nothing_asked, price_left, split_filters, sub_sources
 from .bot import run as run_bot
 from .cities import CITIES
 from .config import Config, Search, SourceQuery, load
@@ -61,6 +65,7 @@ from .http_client import Fetcher
 from .normalize import norm_text
 from .relay import Relay
 from .sources import REGISTRY, avito, of_country, olx, parse_direction, simple_search
+from .sources.avito_places import PLACES
 
 WEB = Path(__file__).resolve().parent / "web"
 DEFAULT_CITY = 4  # Ташкент
@@ -133,8 +138,17 @@ class RouteIn(BaseModel):
     enabled: bool = True
 
 
+def query_size(text: str) -> str:
+    """Ответ по-русски: его видит человек."""
+    if len(text) < 2:
+        raise ValueError("напиши хотя бы две буквы")
+    if len(text) > 100:
+        raise ValueError("запрос длиннее 100 знаков, сократи его")
+    return text
+
+
 class CompareIn(BaseModel):
-    query: str = Field(min_length=2, max_length=100)
+    query: Annotated[str, AfterValidator(query_size)]
     sources: Keys
     stop: list[str] = []
     weight: Amount | None = None
@@ -143,6 +157,55 @@ class CompareIn(BaseModel):
     budget_rub: Amount | None = None  # покупка не дороже
     city: str = Field(default="", max_length=100)
     towns: dict[Annotated[str, Field(max_length=2)], Annotated[str, Field(max_length=100)]] = {}  # город для каждой страны
+
+
+FIELDS = {"name": "Название", "buy_rub": "Цена покупки", "extra_rub": "Вложено", "price_rub": "Цена", "price_min": "Цена от", "price_max": "Цена до",
+          "target": "Цена", "max_rub": "Цена до", "url": "Ссылка", "words": "Товар", "query": "Запрос", "q": "Запрос", "city": "Город", "stop": "Стоп-слова", "text": "Текст", "contact": "Контакт",
+          "pages": "Страниц", "fixed": "За посылку", "per_kg": "За кг", "percent": "% от цены", "min": "Минимум", "weight_kg": "Вес по умолчанию, кг",
+          "weight": "Вес", "days": "Дней в пути", "duty_limit": "Без пошлины до", "duty_rate": "Пошлина, %", "gain": "Прибыль", "budget_rub": "Бюджет"}
+
+
+def explain(err: dict[str, Any]) -> str:
+    """Ошибку проверки полей видит человек: по-русски и с названием поля."""
+    kind, ctx = str(err.get("type") or ""), err.get("ctx") or {}
+    if kind == "value_error":
+        return str(err.get("msg") or "").removeprefix("Value error, ")
+    name = next((FIELDS[x] for x in reversed(err.get("loc") or ()) if x in FIELDS), "")
+    times = 100 if (err.get("loc") or ("",))[-1] in ("percent", "duty_rate") else 1  # на странице это проценты
+
+    def limit(key: str) -> str:
+        return f"{ctx.get(key, 0) * times:g}"
+    if kind == "string_too_short":
+        text = f"нужно хотя бы знаков: {ctx.get('min_length')}"
+    elif kind == "string_too_long":
+        text = f"слишком длинно, можно знаков: {ctx.get('max_length')}"
+    elif kind == "greater_than":
+        text = f"число должно быть больше {limit('gt')}"
+    elif kind == "greater_than_equal":
+        text = f"число не должно быть меньше {limit('ge')}"
+    elif kind == "less_than_equal":
+        text = f"число не должно быть больше {limit('le')}"
+    elif kind.startswith(("int", "float", "finite")):
+        text = "нужно число"
+    elif kind == "missing":
+        text = "нужно заполнить"
+    else:
+        text = "так не подходит"
+    return f"{name}: {text}" if name else text
+
+
+def check_routes(rows: list[RouteIn]) -> None:
+    """Опечатки, с которыми доставка посчитается неверно."""
+    names: set[str] = set()
+    for r in rows:
+        key = " ".join(r.name.lower().split())
+        if key in names:
+            raise HTTPException(422, f"маршрут «{r.name}» уже есть, назови второй иначе")
+        names.add(key)
+        if r.source == r.target != "*":
+            raise HTTPException(422, f"в маршруте «{r.name}» откуда и куда совпадают")
+        if r.percent > 1:
+            raise HTTPException(422, f"в маршруте «{r.name}» процент от цены больше 100")
 
 
 def merged(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -166,6 +229,8 @@ def check_numbers(data: dict[str, Any]) -> None:
     for key, val in data.items():
         if key in PARTS | AMOUNTS and not number(val):
             raise HTTPException(422, "в настройках нужны числа не меньше нуля")
+        if key == "min_score" and not 0 < val <= 1:
+            raise HTTPException(422, "порог схожести: число больше 0 и не больше 1, например 0.55")
         if key in PARTS and val > 1:
             raise HTTPException(422, "процент не бывает больше 100")
         if key == "price_window" and not (isinstance(val, list) and len(val) == 2 and all(map(number, val)) and val[0] < val[1]):
@@ -207,7 +272,7 @@ class ScanIn(BaseModel):
     slug: str | None = None
     query: str = ""
     city_id: int = DEFAULT_CITY
-    pages: int = 3
+    pages: int = Field(default=3, ge=1, le=10)  # больше сайты всё равно не отдают, а отказывать начинают
     with_avito: bool = True
     whole: bool = False  # вся страна, без города OLX.uz
     sources: Keys | None = None  # свои площадки; без них прежний сбор OLX.uz и Avito
@@ -271,12 +336,32 @@ class UpdateIn(BaseModel):
     check: bool = False
 
 
+class ReportIn(BaseModel):
+    text: str = Field(min_length=3, max_length=2500)
+    contact: str = Field(default="", max_length=120)
+    error: str = Field(default="", max_length=2000)
+    hide: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=20)] = []  # запросы со страницы: их вырезаем, дальше не шлём
+    lang: Literal["ru", "en"] = "ru"
+    details: bool = True
+
+
+class ReportSend(BaseModel):
+    draft: str = Field(max_length=40)
+    shot: str = Field(default="", max_length=2_800_000)
+
+
+def _token(value: str) -> str:
+    if len(value) > 100 or not re.fullmatch(r"\d+:[A-Za-z0-9_-]{20,}", value):
+        raise ValueError("Это не похоже на токен. Нужен вид 123456:ABC…")
+    return value
+
+
 class TokenIn(BaseModel):
-    token: str = Field(pattern=r"^\d+:[A-Za-z0-9_-]{20,}$", max_length=100)
+    token: Annotated[str, AfterValidator(_token)]
 
 
 class WatchIn(BaseModel):
-    query: str = Field(min_length=2, max_length=100)
+    query: Annotated[str, AfterValidator(query_size)]
     sources: Keys
     stop: str = Field(default="", max_length=300)
     city: str = Field(default="", max_length=100)
@@ -307,6 +392,10 @@ class SettingsIn(BaseModel):
     lang: Literal["ru", "en"] | None = None
 
 
+class Stopped(BaseException):
+    """Человек нажал «Остановить». Не Exception: иначе приняли бы за сбой площадки и искали дальше."""
+
+
 class Job:
     def __init__(self, kind: str) -> None:
         self.kind = kind
@@ -316,8 +405,11 @@ class Job:
         self.log: list[str] = []
         self.result: dict[str, Any] = {}
         self.error = ""
+        self.halt = False
 
     def add(self, text: str) -> None:
+        if self.halt:
+            raise Stopped
         self.log.append(text)
         del self.log[:-200]
 
@@ -507,6 +599,8 @@ class App:
             try:
                 job.result = fn(job) or {}
                 job.state = "done"
+            except Stopped:
+                job.state = "stopped"
             except Exception as exc:
                 job.error = str(exc)
                 job.state = "error"
@@ -540,6 +634,11 @@ def create_app(cfg_path: str) -> FastAPI:
             if kind != "application/json":
                 return JSONResponse({"detail": "только со страницы программы"}, status_code=403)
         return await call_next(request)
+
+    @api.exception_handler(RequestValidationError)
+    async def wrong_input(request: Request, exc: RequestValidationError) -> JSONResponse:
+        rows = [{**e, "msg": explain(e)} for e in exc.errors()]
+        return JSONResponse({"detail": jsonable_encoder(rows)}, status_code=422)
 
     def db() -> Db:
         return app.db
@@ -656,12 +755,13 @@ def create_app(cfg_path: str) -> FastAPI:
     def city_list(sources: str = "") -> list[str]:
         """Подсказки для поля «Город»: как города называются на выбранных площадках."""
         keys = [k for k in sources.split(",") if k in REGISTRY and REGISTRY[k].city]
-        names = [c.title() for k in keys for c in CITIES.get(k, {}) if c != "спб"]
+        names = [c.title() for k in keys if k != "avito" for c in CITIES.get(k, {})]
         marks = ",".join("?" * len(keys))
         rows = db().conn.execute(f"SELECT city FROM listings WHERE source IN ({marks}) AND city != '' "
                                  "GROUP BY city ORDER BY COUNT(*) DESC LIMIT 200", keys)
         out: dict[str, str] = {}  # «Ташкент» и «ташкент» с разных площадок это один город
-        for name in [*names, *(r["city"] for r in rows)]:
+        # сначала те, где объявления уже встречались, потом весь справочник Avito
+        for name in [*names, *(r["city"] for r in rows), *(PLACES if "avito" in keys else ())]:
             out.setdefault(" ".join(name.split()).casefold().replace("ё", "е"), name)
         return list(out.values())
 
@@ -669,6 +769,9 @@ def create_app(cfg_path: str) -> FastAPI:
     def compare_prices(payload: CompareIn) -> dict[str, Any]:
         if not norm_text(payload.query):
             raise HTTPException(422, "нужны слова для поиска")
+
+        if nothing_asked(payload.query, city=not payload.city.strip()):
+            raise HTTPException(422, "это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум")
 
         # «iphone 13 до 5 млн сум»: цену в названиях не пишут, ищем без неё, а её отдаём странице
         home = of_country(app.cfg.home) if app.cfg.home else []
@@ -690,6 +793,8 @@ def create_app(cfg_path: str) -> FastAPI:
                 out["price"] = {"min": price[0], "max": price[1], "cur": price[2]}
             if condition:
                 out["condition"] = condition
+            if left := price_left(query):
+                out["price_left"] = left
             return out
         return {"job": app.run_async("compare", fn)}
 
@@ -714,6 +819,17 @@ def create_app(cfg_path: str) -> FastAPI:
             raise HTTPException(404, "нет такого задания")
         return j.as_dict()
 
+    @api.post("/api/job/{jid}/stop")
+    def stop_job(jid: str) -> dict[str, Any]:
+        """Остановить поиск: начатая страница дочитается, новых запросов не будет."""
+        j = app.jobs.get(jid)
+        if not j:
+            raise HTTPException(404, "нет такого задания")
+        if j.kind != "compare":  # обновление и сбор обрывать на середине нельзя
+            raise HTTPException(409, "это задание не остановить")
+        j.halt = True
+        return {"ok": True}
+
     # ---------- выдача ----------
     @api.get("/api/analysis")
     def analysis_view(direction: Direction = "olx2avito", category: int | None = None,
@@ -721,7 +837,7 @@ def create_app(cfg_path: str) -> FastAPI:
                       limit: int = 60) -> dict[str, Any]:
         cat = str(category) if category else None
         data = analysis.build_analysis(app.cfg, db(), app.fx, direction, cat,
-                                       q or None, min_margin, min_profit, max(1, limit))
+                                       q or None, max(0, min_margin), max(0, min_profit), max(1, limit))
         statuses = {r["uid"]: r["status"] for r in db().conn.execute("SELECT uid, status FROM deals")}
         for it in data["items"]:
             it["buy"]["status"] = statuses.get(it["buy"]["uid"])
@@ -766,9 +882,6 @@ def create_app(cfg_path: str) -> FastAPI:
                  "fresh": "last_seen DESC"}.get(sort, "price_rub ASC")
         sql = "SELECT * FROM listings WHERE price_rub IS NOT NULL"
         args: list[Any] = []
-        if q:  # LIKE в SQLite не знает регистра кириллицы: ищем ещё по нормализованному названию
-            sql += " AND (norm LIKE ? OR title LIKE ?)"
-            args += [f"%{norm_text(q)}%", f"%{q}%"]
         if source:
             keys = source.split(",")
             sql += f" AND source IN ({','.join('?' * len(keys))})"
@@ -778,9 +891,10 @@ def create_app(cfg_path: str) -> FastAPI:
             args.append(str(category))
         sql += (" AND NOT EXISTS (SELECT 1 FROM hidden h WHERE h.key='uid:' || listings.uid OR"
                 " (listings.seller_id<>'' AND h.key='seller:' || listings.source || ':' || listings.seller_id))")
-        sql += f" ORDER BY {order} LIMIT ?"
-        args.append(max(1, min(limit, 200)))
-        return [analysis.listing_dict(r) for r in db().conn.execute(sql, args)]
+        sql += f" ORDER BY {order}"
+        # слова запроса сверяем сами: LIKE находил «iPhone 130» и «13 Pro Max», а «%» понимал как «что угодно»
+        fit = (r for r in db().conn.execute(sql, args) if not q.strip() or compare.same_model(r["title"] or "", q.strip()))
+        return [analysis.listing_dict(r) for r in itertools.islice(fit, max(1, min(limit, 200)))]
 
     def seller_facts(row: sqlite3.Row) -> dict[str, Any] | None:
         """Сколько всего продаёт этот человек: перекупщика видно по десяткам городов и перезаливам.
@@ -845,7 +959,8 @@ def create_app(cfg_path: str) -> FastAPI:
         return {"path": str(backup.save(db(), app.cfg))}
 
     @api.post("/api/restore")
-    async def restore_backup(request: Request) -> dict[str, Any]:
+    async def restore_backup(request: Request, check: bool = False) -> dict[str, Any]:
+        """check: только посмотреть, копия ли это, ничего не меняя."""
         parts, size = [], 0
         async for chunk in request.stream():
             size += len(chunk)
@@ -854,10 +969,13 @@ def create_app(cfg_path: str) -> FastAPI:
             parts.append(chunk)
 
         def apply() -> dict[str, Any]:
+            if check:
+                backup.check(b"".join(parts))
+                return {"ok": True}
             old = backup.restore(db(), b"".join(parts))
             for name, value in old.items():
                 with contextlib.suppress(ValueError, HTTPException):  # настройка из другой версии не подошла: остальные нужны
-                    set_settings(SettingsIn(**{name: value}))
+                    store_settings(SettingsIn(**{name: value}))
             return {"count": db().counts()["listings"]}
         try:
             return await run_in_threadpool(apply)
@@ -1079,6 +1197,33 @@ def create_app(cfg_path: str) -> FastAPI:
             return updates.state(db(), by_hand=True)
         return updates.state(db(), ask=bool(payload.on))
 
+    drafts: dict[str, dict[str, str]] = {}
+
+    @api.post("/api/report/preview")
+    def preview_report(payload: ReportIn) -> dict[str, Any]:
+        """Показать, что уйдёт автору. Здесь ничего не отправляется."""
+        body = report.build(payload.text, payload.contact, payload.error, payload.hide, payload.lang,
+                            app.db.path.parent / "lohvizor.log", payload.details)
+        drafts.clear()
+        key = uuid.uuid4().hex
+        drafts[key] = body
+        return {"draft": key, "body": body, "ready": bool(report.RECEIVER), "issue": report.issue(body)}
+
+    @api.post("/api/report/send")
+    def send_report(payload: ReportSend) -> dict[str, Any]:
+        """Отправить показанное, слово в слово."""
+        body = drafts.get(payload.draft)
+        if body is None:
+            raise HTTPException(409, "Открой форму ещё раз")
+        try:
+            shot = report.picture(payload.shot)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        got = report.send(body, shot)
+        if got["ok"]:
+            drafts.pop(payload.draft, None)
+        return got
+
     @api.post("/api/update/install")
     def install_update() -> dict[str, Any]:
         """Скачать новую версию, закрыться и открыться уже ею."""
@@ -1125,6 +1270,10 @@ def create_app(cfg_path: str) -> FastAPI:
 
     @api.post("/api/settings")
     def set_settings(payload: SettingsIn) -> dict[str, Any]:
+        check_routes(payload.routes or [])  # из копии прежних настроек маршруты берём как были
+        return store_settings(payload)
+
+    def store_settings(payload: SettingsIn) -> dict[str, Any]:
         data: dict[str, Any] = {}
         check_numbers({**(payload.econ or {}), **(payload.match or {})})
         if any(re.search(r"\s", p.strip()) for p in payload.proxies or []):
@@ -1172,7 +1321,7 @@ def create_app(cfg_path: str) -> FastAPI:
                q: str = "", min_margin: float = 0.3, min_profit: int = 4000) -> Response:
         data = analysis.build_analysis(app.cfg, db(), app.fx, direction,
                                        str(category) if category else None, q or None,
-                                       min_margin, min_profit, 500)
+                                       max(0, min_margin), max(0, min_profit), 500)
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(["закупка", "цена_вход", "цена_выход", "маржа", "профит",
@@ -1183,7 +1332,7 @@ def create_app(cfg_path: str) -> FastAPI:
                         it["profit_rub"], f"{it['below_local'] * 100:.0f}%",
                         csv_safe(it["buy"].get("city")), it["buy"].get("url"),
                         it["sell"].get("url"),
-                        "демо" if it["synthetic"] else "живая"])
+                        csv_safe(f"{it['sell'].get('price') or ''} {it['sell'].get('currency') or ''}".strip())])
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="lohvizor.csv"'})
 

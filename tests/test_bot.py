@@ -256,6 +256,8 @@ def test_web_status(tmp_path):
     app, client = api.lohvizor, TestClient(api)
     app.fx = StubFx()
     app.db.upsert_listing(lot(1).to_row(), "iphone 13 128g", 19000.0)
+    pair = Listing(source="avito", ext_id="9", title="iPhone 13 128GB", url="https://avito.ru/9", price=55000, currency="RUB")
+    app.db.upsert_listing(pair.to_row(), "iphone 13 128g", 55000.0)
     url = "/api/listing/olx%3A1/status"
     assert client.post(url, json={"status": "work"}).status_code == 200
     assert client.post(url, json={"status": "zzz"}).status_code == 422

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -11,6 +12,7 @@ from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
 from ..relay import Relay, RelayError
+from .avito_places import PLACES
 
 # Публичный ключ мобильного клиента Avito. Меняется с версиями app —
 # если API отвечает {"status":"badRequest"}, обнови ключ из свежего APK.
@@ -20,7 +22,13 @@ WEB_JSON = "https://www.avito.ru/web/1/main/items"
 WEB_SEARCH = "https://www.avito.ru/{slug}"
 RUSSIA_ID = 621540
 SORT_DATE = 104  # параметр `s`: сначала свежие
-CITIES = {"москва": 637640, "санкт-петербург": 653240, "спб": 653240}
+CITIES = {name.lower().replace("ё", "е"): num for name, num in PLACES.items()}  # все города и области Avito
+# одно название в разных областях: без уточнения имеют в виду большой город. Остальные («Октябрьский») выбирают с областью
+_MAIN = {"киров": "кировская", "сургут": "ханты-мансийский", "благовещенск": "амурская", "волжский": "волгоградская", "железногорск": "красноярский",
+         "междуреченск": "кемеровская", "михайловск": "ставропольский", "озерск": "челябинская", "березовский": "свердловская",
+         "красногорск": "московская", "железнодорожный": "московская", "дубна": "московская", "ивантеевка": "московская", "чехов": "московская",
+         "троицк": "московская", "краснознаменск": "московская", "кизляр": "дагестан", "ревда": "свердловская", "заречный": "пензенская"}
+CITIES |= {short: num for name, num in CITIES.items() for short, _, area in (name.partition(" ("),) if area and area.startswith(_MAIN.get(short, "-"))}
 HEADERS = {
     "Accept": "application/json, text/html;q=0.9",
     "User-Agent": ("Avito/128.0 (iPhone; iOS 17.0) Safari/605.1.15"),
@@ -54,6 +62,59 @@ def _biggest(img: dict[str, Any]) -> str:
 
 
 PRICE_MARKS = {"Цена ниже рыночной", "Отличная цена", "Хорошая цена", "Рыночная цена"}
+
+
+def _digits(v: Any) -> float | None:
+    """«−20%», «20» -> 20."""
+    m = re.search(r"\d+(?:[.,]\d+)?", str(v)) if v is not None and not isinstance(v, bool) else None
+    return float(m[0].replace(",", ".")) if m else None
+
+
+def _pick(data: Any, keys: tuple[str, ...]) -> list[Any]:
+    """Значения по именам полей на любой глубине: вложенность у Avito меняется чаще, чем названия."""
+    if isinstance(data, list):
+        return [x for part in data for x in _pick(part, keys)]
+    if not isinstance(data, dict):
+        return []
+    return [v for k, v in data.items() if k in keys and isinstance(v, (int, float, str))] + \
+        [x for v in data.values() if isinstance(v, (dict, list)) for x in _pick(v, keys)]
+
+
+OLD_KEYS = ("old_string", "oldString", "oldPrice", "old_price", "stringWithoutDiscount", "priceWithoutDiscount")
+PERCENT_KEYS = ("percent", "discountPercent")
+NEW_KEYS = ("value", "price", "string", "fullString")
+
+
+def _sale(value: dict[str, Any], full: float | None) -> float | None:
+    """Цена со скидкой. На распродаже priceDetailed.value это цена ДО скидки, а сколько платить, написано рядом.
+
+    Верим только числам, которые сходятся между собой: иначе остаётся полная цена.
+    """
+    if not full:
+        return full
+    steps = (value.get("iva") or {}).get("PriceStep") if isinstance(value.get("iva"), dict) else None
+    detailed = value.get("priceDetailed") if isinstance(value.get("priceDetailed"), dict) else {}
+    flat = {k: value.get(k) for k in (*OLD_KEYS, *PERCENT_KEYS)}
+    places = [steps, detailed, flat]
+    olds = [n for v in _pick(places, OLD_KEYS) if (n := _num(v))]
+    percent = next((n for v in _pick(places, PERCENT_KEYS) if (n := _digits(v)) and 0 < n < 100), None)
+    if olds and not any(abs(old - full) <= 1 for old in olds):
+        return full  # зачёркнута другая цена: значит, full уже со скидкой
+    if not olds and not percent:
+        return full
+    lower = [n for v in _pick([steps, detailed], NEW_KEYS) if (n := _num(v)) and full * 0.05 <= n < full]
+    if percent:
+        wanted = full * (1 - percent / 100)
+        near = [n for n in lower if abs(n - wanted) <= max(1.0, full * 0.015)]
+        return min(near, key=lambda n: abs(n - wanted)) if near else float(round(wanted))
+    return min(lower) if len(set(lower)) == 1 else full
+
+
+def _unread(value: dict[str, Any]) -> dict[str, str]:
+    """Скидка в ответе есть, а цену не поняли: оставляем кусок в базе, чтобы было что разбирать."""
+    steps = (value.get("iva") or {}).get("PriceStep") if isinstance(value.get("iva"), dict) else None
+    text = json.dumps(steps, ensure_ascii=False) if steps else ""
+    return {"price_step": text[:1500]} if "discount" in text.lower() else {}
 
 
 def _mark(value: dict[str, Any]) -> str:
@@ -102,6 +163,7 @@ def _item_from_api(value: dict[str, Any]) -> Listing | None:
     city = loc.get("name") if isinstance(loc, dict) else str(loc or "")
     price_obj = value.get("priceDetailed") or {}
     price = _num(price_obj.get("value") if isinstance(price_obj, dict) else None) or _num(value.get("price"))
+    full, price = price, _sale(value, price)
     images = []
     for img in value.get("images") or []:
         if isinstance(img, dict):
@@ -119,7 +181,8 @@ def _item_from_api(value: dict[str, Any]) -> Listing | None:
         images=[i for i in images if i][:5],
         published_at=str(value.get("time") or value.get("sortTimeStamp") or ""),
         raw={"sortTimeStamp": value.get("sortTimeStamp"),
-             "reserved": bool(value.get("isReserved")), "user_id": seller_id, "mark": _mark(value)},
+             "reserved": bool(value.get("isReserved")), "user_id": seller_id, "mark": _mark(value),
+             **({"full_price": full} if full != price else _unread(value))},
     )
 
 

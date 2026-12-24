@@ -22,6 +22,7 @@ Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj and more. Ful
 
 Everyone runs their own copy: your own bot, your own filters, your data on your own computer.
 There is no shared server and no sign-up.
+The author only gets what you send with the “Report a problem” button.
 
 ## What it looks like
 
@@ -130,7 +131,9 @@ delete that folder if you no longer need the data.
 
 ## Responsibility
 
-Free software, provided as is (MIT, see `LICENSE`). The author runs no servers, cannot see your data
+Free software, provided as is (MIT, see `LICENSE`). The author's only server receives problem
+reports (`feedback_server/`): the app contacts it only when you press “Send”, after showing you everything that
+will be sent. The author cannot see your data
 and takes no part in deals. Following each site's rules, checking sellers, taxes and duties are up to
 you. Prices and profit are estimates from asking prices, not a promise.
 

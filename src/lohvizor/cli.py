@@ -41,6 +41,15 @@ def _boot(cfg_path: str):
     return cfg, db, fetcher, fx, notifier
 
 
+MIN_INTERVAL = 60  # сек: чаще площадки начинают отказывать
+
+
+def port_number(text: str) -> int:
+    if not text.isdigit() or not 1 <= int(text) <= 65535:
+        raise argparse.ArgumentTypeError(tr("порт это число от 1 до 65535"))
+    return int(text)
+
+
 FX_NOTES = {"live": "курсы ЦБ Узбекистана, только что",
             "cache": "курсы ЦБ Узбекистана из кэша",
             "stale": "ЦБ Узбекистана не ответил, курсы из старого кэша",
@@ -81,7 +90,7 @@ def cmd_once(args) -> int:
 
 def cmd_watch(args) -> int:
     cfg, db, fetcher, fx, notifier = _boot(args.config)
-    interval = max(10, args.interval)
+    interval = max(MIN_INTERVAL, args.interval)
     print(f"watch: {len(cfg.searches)} поиск(ов), интервал {interval}s, Ctrl+C остановит")
     try:
         while True:
@@ -335,7 +344,12 @@ def fixtures_dir() -> Path:
 def translate(parser: argparse.ArgumentParser) -> None:
     """Подсказки --help на языке системы: строки в коде русские, перевод в web/en.json."""
     parser.description = tr(parser.description) if parser.description else parser.description
+    parser._positionals.title, parser._optionals.title = tr("что указать"), tr("параметры")
     for action in parser._actions:
+        if isinstance(action, argparse._HelpAction):  # эти две строки argparse пишет сам и по-английски
+            action.help = "показать эту справку и выйти"
+        elif isinstance(action, argparse._VersionAction):
+            action.help = "показать версию и выйти"
         if action.help and action.help is not argparse.SUPPRESS:
             action.help = tr(action.help)
         if isinstance(action, argparse._SubParsersAction):
@@ -380,7 +394,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_stop)
     for web in (ui, st, la, sp):
         web.add_argument("--host", default="127.0.0.1", help="адрес страницы (по умолчанию только этот компьютер)")
-        web.add_argument("--port", type=int, default=8765, help="порт страницы")
+        web.add_argument("--port", type=port_number, default=8765, help="порт страницы")
         web.add_argument("--no-browser", action="store_true", help="не открывать браузер")
     se = sub.add_parser("setup", help="настроить бота: токен, чат, автозапуск")
     se.add_argument("--server", action="store_true", help="без вопросов о ярлыке и автозапуске")
@@ -420,7 +434,11 @@ def main(argv: list[str] | None = None) -> int:
              "Запусти программу командой lohvizor start (она создаст настройки) или укажи путь к своему config.yaml.")
         return 1
     load_env(env_path(args.config))
-    return args.func(args)
+    try:
+        return args.func(args)
+    except config_mod.ConfigError as exc:  # опечатка в настройках: человеку нужна строка, а не трассировка Python
+        echo(str(exc))
+        return 1
 
 
 if __name__ == "__main__":

@@ -6,6 +6,8 @@ from functools import lru_cache
 
 from rapidfuzz import fuzz
 
+from . import colors
+
 _PUNCT = re.compile(r"[^\wа-яё]+", re.IGNORECASE)
 _STOP = {
     "продам", "продаю", "продается", "продаётся", "продажа", "новый", "новая",
@@ -31,7 +33,9 @@ ALIASES = {
     "airwrap": "airwrap", "dyson": "dyson",
     # линейка модели по-русски: без этого «Айфон 13 Про Макс» считался обычным iPhone 13
     "про": "pro", "макс": "max", "промакс": "pro max", "promax": "pro max", "мини": "mini",
-    "плюс": "plus", "ультра": "ultra", "эйр": "air", "аир": "air",
+    "плюс": "plus", "ультра": "ultra", "эйр": "air", "аир": "air", "эир": "air",
+    "сдаю": "аренда", "сдам": "аренда", "сдается": "аренда", "сдаем": "аренда", "сдает": "аренда", "аренду": "аренда", "аренды": "аренда",
+    "ijara": "аренда", "ijaraga": "аренда",
     "аирподс": "airpods", "эйрподс": "airpods", "эирподс": "airpods",
     "ayfon": "iphone", "aifon": "iphone", "ayfoni": "iphone",  # так пишут на OLX.uz латиницей
     # бренды и модели, которые на площадках пишут по-русски: «Айпад», «Нинтендо Свитч», «Макбук М1»
@@ -72,7 +76,8 @@ _SPELLED = re.compile(r"(?<!\w)(?:play\s?(?:st?ation|staion|stion|statoin|staton
 CONSOLE = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?([1-5])(?!\d)")
 PS_PLUS = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?(?:plus|плюс)(?![a-zа-я])")
 GB = re.compile(r"(\d+)\s*(gb|гб|тб|tb|мб|mb)\b", re.IGNORECASE)
-GLUED = re.compile(r"((?<![a-z])(?:iphone|pixel|note|ipad|watch|promax)(?=\d)|(?<=\d)(?=(?:promax|pro|max|mini|plus|ultra|fe|lite)(?![a-z])))()", re.IGNORECASE)
+# «айфон13», «airpods pro2», «ноут12»: номер слитно и по-русски
+GLUED = re.compile(r"((?<![a-zа-я])(?:iphone|pixel|note|ipad|watch|promax|pro|айфон|айпад|редми|про|макс|самсунг|пиксель)(?=\d)|(?<=\d)(?=(?:promax|pro|max|mini|plus|ultra|fe|lite|промакс|про|макс|мини|плюс|ультра)(?![a-zа-я])))()", re.IGNORECASE)
 UNIT = {"gb": "g", "гб": "g", "тб": "t", "tb": "t", "мб": "m", "mb": "m"}
 INCH = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(\"|”|дюйм|inch)", re.IGNORECASE)
 # «S24+», «A54+»: плюс после модели это версия Plus. «iPhone 13 + чехол» с пробелом не трогаем
@@ -80,6 +85,15 @@ INCH = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(\"|”|дюйм|inch)", re.IGNORECASE)
 PLUS_SIGN = re.compile(r"(?<=[0-9a-z])(?<!(?<!\w)[a-z])(?<![gt]b)\+(?![\w+])")
 
 
+# «i phone 13»; «самсунг с23» с русской «с»; «редми ноут 12» это Redmi Note, а не ноутбук
+_I_PHONE = re.compile(r"(?<!\w)(?:i\s+phone|ай\s+фон)(?=\s?\d|\s|$)")
+_RU_GALAXY = re.compile(r"(?<!\w)((?:самсунг|samsung|галакси|galaxy)\s+)([са])\s?(?=\d{2}(?!\d))")
+_RU_NOTE = re.compile(r"(?<!\w)((?:редми|redmi)\s+)ноут(?=\s?\d)")
+# «2 комнаты», «двухкомнатная», «2-к. квартира»: одна и та же «2 комнатная»
+_ROOMS = re.compile(r"(?<!\w)(\d)\s?-?\s?(?:х|ух|ех)?\s?-?\s?(?:комнат\w*|к\.?(?=\s+(?:квартир|kvartir)))")
+_ROOM_WORD = re.compile(r"(?<!\w)(одно|двух|трех|четырех)комнатн\w+")
+_ROOM_NUM = {"одно": "1", "двух": "2", "трех": "3", "четырех": "4"}
+_INNER_QUOTE = re.compile(r"(?<=\w)['‘ʻ’ʼ`](?=\w)")  # «Levi's» и «levis»
 _TWINS = str.maketrans("аеорсухкмтвні", "aeopcyxkmtbhi")
 _MIXED = re.compile(r"[^\W_]+")
 
@@ -99,16 +113,69 @@ def one_script(text: str) -> str:
     return _MIXED.sub(fix, text)
 
 
+_CYRILLIC = re.compile(r"[а-яі]+")
+# окончания, по которым «коляску» и «коляска» это одно слово. «Домкрат» и «дом» разные: «крат» не окончание
+_ENDS = ("иями|ями|ами|ьями|ьев|ьям|ьях|ого|его|ому|ему|ыми|ими|иях|иям|ой|ей|ою|ею|ом|ем|ам|ям|ах|ях|ов|ев|ий|ый|ая|яя|ое|ее"
+         "|ую|юю|ым|им|ых|их|ье|ья|ью|ьи|ии|ию|ия|а|я|ы|и|у|ю|е|о|ь|й")
+_END = re.compile(rf"(?:{_ENDS})$")
+_MODEL_WORDS = {"pro", "max", "mini", "plus", "ultra", "air", "note", "series"}
+
+
+@lru_cache(maxsize=20000)
+def _alias(word: str) -> str:
+    """Общее имя слова: «айфон» и «айфоны» это iphone."""
+    if word in ALIASES:
+        return ALIASES[word]
+    if len(word) > 4 and _CYRILLIC.fullmatch(word):
+        for size in (1, 2, 3):
+            base = ALIASES.get(word[:-size]) if len(word) - size >= 4 and _END.fullmatch(word[-size:]) else None
+            if base and base not in _MODEL_WORDS:
+                return base
+    return word
+
+
+# «авто» это и «автомобиль»: такие слова всегда начало другого
+_PREFIXES = {"авто", "мото", "вело", "фото", "аудио", "видео", "кино", "радио", "электро"}
+_LATIN_ENDS = ("s|es|i|y|e|a|u|en|er|n|em|im|ow|ow|ni|ga|da|lar|lari|larni|ning")
+
+
+@lru_cache(maxsize=4000)
+def word_rx(word: str) -> re.Pattern[str]:
+    """Слово запроса в нормализованном названии: в любой форме, но не куском чужого слова."""
+    body = re.escape(word)
+    if len(word) <= 2:  # «s» в «xbox series s» иначе находилась бы внутри «series»
+        return re.compile(rf"(?<!\w){body}(?!\w)")
+    if _CYRILLIC.fullmatch(word):
+        if word in _PREFIXES:
+            return re.compile(rf"(?<!\w){body}")
+        end = next((m for size in (4, 3, 2, 1) if len(word) - size >= 3 and (m := _END.fullmatch(word[-size:]))), None)
+        stem = word[:-len(end[0])] if end else word
+        stems = {word, stem}
+        if len(stem) > 3 and re.search(r"[^аеиоуыэюяь][кнцлр]$", stem):  # «кроссовки» и «кроссовок»
+            stems |= {f"{stem[:-1]}{v}{stem[-1]}" for v in "ое"}
+        if len(stem) > 4 and re.search(r"[^аеиоуыэюя][ое][кнцлр]$", stem):  # «носок» и «носки»
+            stems.add(stem[:-2] + stem[-1])
+        forms = rf"(?<!\w)(?:{'|'.join(sorted(stems, key=len, reverse=True))})(?:{_ENDS})?(?!\w)"
+        return re.compile(f"{forms}|{body}" if len(word) > 4 else forms)
+    if not re.fullmatch(r"[a-z\u00df-\u024f]+", word) or len(word) > 5:
+        return re.compile(body)  # длинное слово случайно внутри другого не окажется
+    glued = "" if len(word) < 4 else rf"|{body}(?!\w)"  # «sofa» в «ecksofa»
+    return re.compile(rf"(?<!\w){body}(?:{_LATIN_ENDS}|\w*\d\w*)?(?!\w){glued}")
+
+
 @lru_cache(maxsize=20000)
 def norm_text(text: str) -> str:
     t = one_script((text or "").lower().replace("ё", "е"))
+    t = _INNER_QUOTE.sub("", t)
+    t = _ROOMS.sub(r"\1 комнатная", _ROOM_WORD.sub(lambda m: f"{_ROOM_NUM[m[1]]} комнатная", t))
     t = PLUS_SIGN.sub(" plus", t)
+    t = _RU_NOTE.sub(r"\1note", _RU_GALAXY.sub(lambda m: m[1] + ("s" if m[2] == "с" else "a"), _I_PHONE.sub("iphone", t)))
     # «128 гб» и «128GB» — один и тот же объём памяти
     t = GB.sub(lambda m: m.group(1) + UNIT[m.group(2).lower()], t)
     t = GLUED.sub(lambda m: f"{m[1]} {m[2]}", t)  # «iphone13» и «13mini» пишут слитно
     t = CONSOLE.sub(r"playstation \1", _PUNCT.sub(" ", respell(t))).strip()
     t = PS_PLUS.sub("psplus", t)  # подписка PS Plus, а не версия Plus
-    toks = [ALIASES.get(w, w) for w in t.split()]
+    toks = [_alias(w) for w in t.split()]
     return " ".join(w for w in toks if w and w not in _STOP)
 
 
@@ -151,10 +218,29 @@ def keyword_ok(title: str, must: list[str], exclude: list[str]) -> bool:
 # производитель, которого продавцы часто не пишут: «iPhone 13» без «Apple», «Pixel 7» без «Google»
 MAKER = {"apple": {"iphone", "ipad", "macbook", "airpods", "imac"}, "google": {"pixel"},
          "sony": {"playstation"}, "xiaomi": {"poco"}}
+# машины на OLX.uz тоже пишут без марки: «Cobalt 2020 4 pozitsiya»
+CARS = {"chevrolet": {"cobalt", "gentra", "nexia", "spark", "malibu", "damas", "matiz", "lacetti", "captiva", "tracker", "onix",
+                      "equinox", "tahoe", "traverse", "monza", "aveo", "cruze"},
+        "daewoo": {"nexia", "gentra", "matiz", "damas", "tico", "lacetti"},
+        "toyota": {"camry", "corolla", "prado", "highlander", "yaris"}, "hyundai": {"sonata", "elantra", "solaris", "tucson", "creta", "accent"},
+        "kia": {"k5", "sportage", "sorento", "cerato", "optima", "rio"}, "lada": {"priora", "vesta", "granta", "niva", "kalina", "largus"},
+        "volkswagen": {"polo", "tiguan", "passat", "jetta"}, "chery": {"tiggo"}, "geely": {"monjaro"}, "bmw": set(), "mercedes": set(),
+        "audi": set(), "lexus": set(), "haval": set(), "byd": set()}
+MAKER |= {maker: models for maker, models in CARS.items() if models}
+_CAR_WORDS = frozenset(CARS).union(*CARS.values())
+_CAR_TOYS = re.compile(r"(?<!\w)(?:футболк|рубашк|кофт|поло\s|велосипед|модельк|игрушк)", re.I)
+
+
+def is_car(query: str) -> bool:
+    """Ищут машину: у неё цену делает год."""
+    return bool(tokens(query) & _CAR_WORDS) and not _CAR_TOYS.search(query)
 
 
 def title_has(title: str, query: str) -> bool:
     """Все слова запроса есть в заголовке. Число «13» не находится внутри «130», модель «a5» внутри «a54»."""
+    query, asked = colors.split(query)  # цвет в заголовке пишут не все: без него подходит, с другим нет
+    if not colors.fits(title, asked):
+        return False
     norm = norm_text(title)
     words = norm_text(query).split()
     for word in words:
@@ -169,10 +255,7 @@ def title_has(title: str, query: str) -> bool:
                 + (r"(?!\d)" if word[-1].isdigit() else "")
             if not re.search(pattern, norm):
                 return False
-        elif len(word) <= 2:  # «s» в «xbox series s» иначе находилась бы внутри «series»
-            if not re.search(rf"(?<!\w){re.escape(word)}(?!\w)", norm):
-                return False
-        elif word not in norm:
+        elif not word_rx(word).search(norm):
             return False
     return True
 
