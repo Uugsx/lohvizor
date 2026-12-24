@@ -1,0 +1,15 @@
+lohvizor.jackdaw-mail.pro {
+	handle /v1/lohvizor/report {
+		request_body {
+			max_size 3MB
+		}
+		reverse_proxy 127.0.0.1:8093
+	}
+	handle {
+		respond 404
+	}
+	header -Server
+	log {
+		output discard
+	}
+}

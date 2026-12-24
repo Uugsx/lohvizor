@@ -32,6 +32,9 @@ const pct = (v) => (v * 100).toFixed(0) + "%";
 const state = { dir: "olx2avito", category: null, city: 4, sources: [], routes: [] };
 const jobTimers = {};
 
+/* последняя ошибка: её предложим отправить автору (report.js) */
+const trouble = { last: "" };
+function oops(why) { trouble.last = String(why || "").slice(0, 2000); document.dispatchEvent(new Event("oops")); }
 const OFFLINE = "Lot(h)vizor не отвечает: программа выключена или компьютер засыпал. Запусти её снова с ярлыка";
 async function api(path, opts = {}) {
   let r;
@@ -40,6 +43,7 @@ async function api(path, opts = {}) {
   if (!r.ok) {
     const text = await r.text();
     let why = text; try { const d = JSON.parse(text).detail; why = typeof d === "string" ? d : (Array.isArray(d) ? d.map((x) => String(x.msg || "").replace(/^Value error, /, "")).filter(Boolean).join("; ") : "") || "что-то не так с запросом"; } catch (e) { /* не JSON */ }
+    if (r.status >= 500) oops(why);
     throw new Error(why.slice(0, 200));
   }
   return r.headers.get("content-type")?.includes("json") ? r.json() : r.text();
@@ -432,7 +436,7 @@ function watchJob(jid, onTick) {
         const j = await api("/api/job/" + jid);
         onTick && onTick(j);
         if (j.state === "running") jobTimers[jid] = setTimeout(tick, 900);
-        else { delete jobTimers[jid]; j.state === "error" ? rej(new Error(j.error)) : res(j); }
+        else { delete jobTimers[jid]; j.state === "error" ? (oops(j.error), rej(new Error(j.error))) : res(j); }
       } catch (e) { rej(e); }
     };
     tick();

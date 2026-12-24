@@ -6,6 +6,8 @@ from functools import lru_cache
 
 from rapidfuzz import fuzz
 
+from . import colors
+
 _PUNCT = re.compile(r"[^\wа-яё]+", re.IGNORECASE)
 _STOP = {
     "продам", "продаю", "продается", "продаётся", "продажа", "новый", "новая",
@@ -155,6 +157,9 @@ MAKER = {"apple": {"iphone", "ipad", "macbook", "airpods", "imac"}, "google": {"
 
 def title_has(title: str, query: str) -> bool:
     """Все слова запроса есть в заголовке. Число «13» не находится внутри «130», модель «a5» внутри «a54»."""
+    query, asked = colors.split(query)  # цвет в заголовке пишут не все: без него подходит, с другим нет
+    if not colors.fits(title, asked):
+        return False
     norm = norm_text(title)
     words = norm_text(query).split()
     for word in words:

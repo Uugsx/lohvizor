@@ -161,8 +161,11 @@
     <p>Нужно круглосуточно? Поставь программу на компьютер, который не выключается, или на свой Linux-сервер. Инструкция: файл docs/SERVER.md на странице проекта в GitHub. Держи бота включённым только в одном месте.</p>
     <h2>Как считается перепродажа</h2>
     <p>Сначала видна чистая разница между ценой покупки и продажи. Доставку, пошлину, размещение и запас на торг включают галочки над результатом, суммы можно вписать свои. «Перепродать у себя» сравнивает объявление с похожими б/у в том же городе, а если их мало, то по всей стране. Ставки пошлин проверяй сам: они меняются.</p>
+    <h2>Что-то сломалось?</h2>
+    <p>Напиши автору прямо отсюда. Перед отправкой увидишь всё, что уйдёт.</p>
+    <p><button type="button" class="btn" id="btn-report">Сообщить о проблеме</button></p>
     <h2>Чьи это данные и кто за что отвечает</h2>
-    <p>Программа, бот и все данные находятся только на твоём компьютере, автор их не видит. Сделки, проверка продавцов, налоги, пошлины и правила площадок остаются на тебе. Программа показывает оценки, а не обещает прибыль.</p>
+    <p>Программа, бот и все данные находятся только на твоём компьютере, автор их не видит. Ему уходит только то, что ты отправишь кнопкой «Сообщить о проблеме». Сделки, проверка продавцов, налоги, пошлины и правила площадок остаются на тебе. Программа показывает оценки, а не обещает прибыль.</p>
   </section>
 
   <!-- ДОСТАВКА -->
@@ -264,6 +267,24 @@
 </main>
 
 <!-- НАСТРОЙКИ -->
+<div id="oops" class="oops" role="status" hidden></div>
+<dialog id="report" class="report" aria-labelledby="report-title">
+  <div class="report-head"><h2 id="report-title">Сообщить о проблеме</h2><button type="button" id="report-close" class="ghost" title="Закрыть" aria-label="Закрыть">✕</button></div>
+  <form id="report-form">
+    <label><span>Что случилось</span><textarea id="report-text" rows="5" minlength="3" maxlength="2500" required placeholder="Что ты делал(а), что ожидал(а) и что вышло"></textarea></label>
+    <label><span>Как тебе ответить, если хочешь</span><input id="report-contact" maxlength="120" autocomplete="off" placeholder="Например, @имя в Telegram"></label>
+    <div id="report-pic"><label><span>Снимок экрана, если нужен</span><input type="file" id="report-shot" accept="image/*"></label><img id="report-thumb" alt="Снимок, который уйдёт" hidden><button type="button" class="quiet" id="report-unshot" hidden>Убрать снимок</button></div>
+    <label class="check"><input type="checkbox" id="report-details" checked><span>Приложить последнюю ошибку программы</span></label>
+    <p class="report-note" id="report-note" role="status"></p>
+    <div class="report-row"><button type="submit" class="btn">Показать, что уйдёт</button></div>
+  </form>
+  <div id="report-check" hidden>
+    <p id="report-where"></p>
+    <pre id="report-body" tabindex="0"></pre>
+    <p class="report-note" id="report-result" role="status"></p>
+    <div class="report-row" id="report-acts"></div>
+  </div>
+</dialog>
 <div id="drawer" class="drawer">
   <div class="drawer-in">
     <div class="drawer-head">
@@ -348,5 +369,6 @@
 <script src="/static/shops.js"></script>
 <script src="/static/demand.js"></script>
 <script src="/static/pet.js"></script>
+<script src="/static/report.js"></script>
 </body>
 </html>

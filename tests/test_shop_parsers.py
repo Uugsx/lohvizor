@@ -107,3 +107,35 @@ def test_wildberries_and_ozon_stock():
     tile["items"][0]["multiButton"] = {"ozonButton": {"type": "notify", "text": "Узнать о поступлении"}}
     shop["widgetStates"][key] = json.dumps(tile)
     assert len(ozon.parse(shop)) == 1
+
+
+def test_mvideo_bonus_is_not_glued_to_price():
+    """Живой случай: iPhone за 22 миллиарда, 22 100 бонусов приклеились к 441 990 ₽."""
+    for text, price in (("+22 100 441 990 ₽", 441_990), ("22 100 441 990 ₽", 441_990), ("+5 369 105 223 ₽", 105_223),
+                        ("+125 105 223 ₽", 105_223), ("+1 250 25 000 ₽", 25_000), ("+300 бонусов +125 92 999 ₽", 92_999),
+                        ("1 250 000 ₽", 1_250_000), ("105 223 ₽", 105_223)):
+        assert mvideo._price(text) == price, text
+
+
+def test_saved_glued_prices_are_repaired(tmp_path):
+    from lohvizor.db import Db
+
+    db = Db(tmp_path / "x.db")
+    for uid, price in (("mvideo:1", 22_100_441_990), ("mvideo:2", 92_999), ("olx:1", 18_687_730)):
+        source, ext = uid.split(":")
+        db.conn.execute("INSERT INTO price_log (uid, price, currency, ts) VALUES (?, ?, 'RUB', 1)", (uid, price))
+        assert source and ext
+    db.conn.commit()
+    assert db.unglue() == 1 and db.unglue() == 0
+    assert [r[0] for r in db.conn.execute("SELECT price FROM price_log ORDER BY uid")] == [441_990, 92_999, 18_687_730]
+    db.close()
+
+
+def test_photo_hosts():
+    from lohvizor.sources import wildberries
+
+    # пары vol и сервер сверены с настоящими фото 24.12.2026
+    for vol, host in ((2002, 13), (4893, 27), (8497, 38), (10478, 42), (12894, 45), (16059, 49), (20001, 54), (23545, 59), (24930, 60),
+                      (143, 1), (144, 2), (4565, 25), (9605, 40), (33413, 71)):
+        assert f"basket-{host:02d}." in wildberries.photo({"id": vol * 100_000 + 7}), vol
+    assert mvideo.parse(MVIDEO)[0].images == ["https://c.mvideo.ru/1.webp"]

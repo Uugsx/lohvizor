@@ -10,7 +10,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from typing import Any
 
-from . import auto, cities, consoles, dup, flags, flip, goods, match, routes, sites, sources
+from . import auto, cities, colors, consoles, dup, flags, flip, goods, match, routes, sites, sources
 from .analysis import listing_dict, median
 from .config import Config
 from .db import Db, fresh_since
@@ -30,6 +30,7 @@ SHOP_FRESH = 86400  # старее суток цены магазина не п�
 MIN_SAMPLE = 3     # меньше объявлений: связку не считаем, это не рынок
 OUTLIER = 0.4      # дешевле 40% опорной цены: аксессуар, запчасть или приманка
 MARKET_GAP = 0.25  # вчетверо дешевле других стран: это уже другой товар, а не выгода
+ABSURD = 10        # вдесятеро дороже самой дешёвой площадки: сайт отдал не цену
 CEILING = 3        # втрое дороже обычного: комплект, опечатка или другой товар
 COPY_SPREAD = 3.0  # во сколько раз копия дешевле обычной цены: ниже этой границы — уже другой товар
 COPY_MIN = 2       # сколько копий должно быть, чтобы верить, что это правда копии
@@ -216,7 +217,8 @@ def align(markets: dict[str, Items], exact: Callable[[str], bool] | None = None)
     meds = [median([p for _, p in items]) or 0 for items in markets.values() if len(items) >= MIN_SAMPLE]
     common = median(meds) if len(meds) > 2 else max(meds, default=0)
     floor = (common or 0) * MARKET_GAP
-    return {key: [x for x in items if x[1] >= floor or (exact and exact(x[0].title))]
+    roof = min(meds) * ABSURD if len(meds) > 1 else float("inf")
+    return {key: [x for x in items if x[1] <= roof and (x[1] >= floor or (exact and exact(x[0].title)))]
             for key, items in markets.items()}
 
 
@@ -492,4 +494,6 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                               "doubtful": deal.margin >= TOO_GOOD})
     links.sort(key=lambda x: (x["deal"]["profit_rub"] <= 0, x["doubtful"],
                               -x["deal"]["profit_rub"]))
-    return {"query": query, "mixed": not goods.key(query), "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}
+    asked = colors.split(query)[1]
+    plain = sum(not colors.named(x["title"]) for m in markets for x in m["items"]) if asked else 0
+    return {"query": query, "no_color": plain, "mixed": not goods.key(query), "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}

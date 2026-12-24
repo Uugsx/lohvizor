@@ -219,6 +219,17 @@ class Db:
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_listings_photo ON listings(photo)")
         self.conn.commit()
         self.refresh_norm()
+        self.unglue()
+
+    def unglue(self) -> int:
+        """До 1.6.5 цена М.Видео склеивалась с бонусами: «22 100» и «441 990» давали 22 100 441 990. Возвращаем настоящую."""
+        fixed = 0
+        for table, cols in (("listings", ("price", "price_rub")), ("price_log", ("price",)), ("sub_seen", ("price",))):
+            for col in cols:
+                fixed += self.conn.execute(f"UPDATE {table} SET {col} = CAST({col} AS INTEGER) % 1000000 "
+                                           f"WHERE uid LIKE 'mvideo:%' AND {col} >= 10000000").rowcount
+        self.conn.commit()
+        return fixed
 
     def refresh_norm(self) -> int:
         """Правила разбора названий поменялись в новой версии: пересчитать `norm` и отпечаток фото у сохранённых объявлений.

@@ -16,6 +16,8 @@ async function open(lang) {
   const dom = await JSDOM.fromURL(base, {
     runScripts: "dangerously", resources: "usable", pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
+      w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };  // jsdom окна не умеет
+      w.HTMLDialogElement.prototype.close = function () { this.open = false; };
       w.fetch = (u, o) => fetch(new URL(u, base), o);
       w.localStorage.setItem("lang", lang);
       w.matchMedia = (q) => ({ matches: q.includes("light"), addEventListener() {} });  // система со светлой темой
@@ -79,6 +81,14 @@ async function russian() {
   check($("#joke").textContent && $("#joke").textContent !== joke, "мамонт не шутит");
   for (let i = 0; i < 6; i++) $("#mammoth").click();
   check(d.querySelectorAll(".herd svg").length === 9, "стадо не вышло");
+  $("#btn-report").click(); check($("#report").open, "форма о проблеме не открылась");
+  $("#report-text").value = "Окно пустое"; $("#report-contact").value = "@vasya"; w.oops("нет «ps5 самарканд»");
+  $("#report-form").requestSubmit(); await sleep(500);
+  const shown = $("#report-body").textContent;
+  check(/Окно пустое/.test(shown) && /@vasya/.test(shown) && /Версия/.test(shown) && !/самарканд/.test(shown), "не показано, что уйдёт: " + shown);
+  $("#report-acts .btn").click(); await sleep(400);
+  check(/abc123/.test($("#report-result").textContent), "сообщение о проблеме не ушло");
+  $("#report-close").click(); w.oops("ой"); check(!$("#oops").hidden, "рядом с ошибкой нет кнопки"); $("#oops .quiet").click();
   await pet(w, d);
   $("#theme").value = "dark";
   $("#theme").dispatchEvent(new w.Event("change"));
@@ -93,12 +103,12 @@ async function russian() {
   check(all("#home-result .lot").length === 12, "после поиска не 12 карточек: " + all("#home-result .lot").length);
   check(all(".spread rect").length > 0, "нет столбиков разброса цен");
   // таблица цен: площадка фильтрует список, самая низкая цена ведёт на то самое объявление
-  const cells = all("#home-result .tablewrap tr").slice(1).map((r) => ({ name: r.querySelector("button"), low: r.querySelector("a") }));
-  check(cells.length === 2 && cells.every((c) => c.name && c.low), "таблица цен не нажимается");
+  const cells = all("#home-result .tablewrap tr").slice(1).map((r) => ({ name: r.cells[0], show: r.querySelector("button"), low: r.querySelector("a") }));
+  check(cells.length === 2 && cells.every((c) => c.show && c.low), "таблица цен не нажимается");
   const cheap = all("#home-result .answer a")[0]?.href;
   check(cheap && cheap === $("#home-result .lots .lot-actions a").href, "«Открыть самое дешёвое» ведёт не туда");
   for (const c of cells) {
-    c.name.click();
+    c.show.click();
     check($("#home-result .lots .lot-actions a").href === c.low.href, "самая низкая цена и список площадки расходятся: " + c.name.textContent);
     check(all("#home-result .lots .lot-place").every((p) => c.name.textContent.includes(p.textContent.split(",")[0])), "в списке чужая площадка");
   }

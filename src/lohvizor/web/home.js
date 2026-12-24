@@ -366,15 +366,17 @@ const cheapest = (lots) => lots.filter((l) => l.price_rub && !isGone(l)).sort((a
 /* цена открывает само объявление, площадка оставляет в списке ниже только свои */
 function priceTable(d) {
   const rows = d.markets.filter((m) => m.count).sort((a, b) => a.median_rub - b.median_rub);
-  const name = (m) => {
-    const text = place(m.source) + ", " + m.title + (m.town && m.city ? ", " + m.town : "");
-    return d.mode === "resell" ? text : { node: button("cell-link", text, () => home.only?.(m.source)) }; // там список только одной страны
+  const name = (m) => place(m.source) + ", " + m.title + (m.town && m.city ? ", " + m.town : "");
+  // рядом с ценой видно, куда нажать: отдельная подсказка под таблицей никому не помогала
+  const low = (m) => {
+    const lot = cheapest(m.items || []); if (!lot) return cash(m.min_rub);
+    const cell = el("span", "cell-act"), open = outLink("cell-link", "открыть", lot.url); open.setAttribute("aria-label", "Открыть самое дешёвое: " + name(m));
+    cell.append(el("span", null, cash(lot.price_rub)), open); return { node: cell };
   };
-  const low = (m) => { const lot = cheapest(m.items || []); return lot ? { node: outLink("cell-link", cash(lot.price_rub), lot.url) } : cash(m.min_rub); };
-  const t = table(["Где", "Обычная цена", "Дешевле всего", "Объявлений"], rows.map((m, i) =>
-    [name(m), { text: cash(m.median_rub), cls: i ? "" : "best" }, low(m), m.count]));
+  const all = (m) => d.mode === "resell" ? m.count : { node: button("cell-link", "показать " + m.count, () => home.only?.(m.source)) }; // там список только одной страны
   const box = el("div");
-  box.append(t); if (rows.some((m) => (m.items || []).length)) box.append(el("p", "muted table-hint", d.mode === "resell" ? "Нажми на самую низкую цену, чтобы открыть объявление." : "Нажми на самую низкую цену, чтобы открыть объявление, или на площадку, чтобы увидеть только её список."));
+  box.append(table(["Где", "Обычная цена", "Дешевле всего", "Объявлений"], rows.map((m, i) =>
+    [name(m), { text: cash(m.median_rub), cls: i ? "" : "best" }, low(m), all(m)])));
   return box;
 }
 function missing(d) {
@@ -771,6 +773,7 @@ function renderHome(d) {
   if (d.mode === "flip") box.append(el("p", "muted", "Это просто список с сайта, без расчёта прибыли. Выгодное показано выше."));
   box.append(lotsBlock(d, pool, typical, from));
   if (lost) box.append(lost);
+  if (d.no_color) box.append(el("p", "muted", "Цвет в названии пишут не все. Объявлений без цвета: " + d.no_color + ". Смотри на фото."));
   box.append(watchBox(d));
 }
 

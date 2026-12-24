@@ -20,3 +20,13 @@ def test_few_sites_are_named(bot, monkeypatch):
     say(bot, "/compare iphone 13")
     text = [p["text"] for m, p in bot.tg.calls if m == "sendMessage"][-1]
     assert text.startswith("Сравниваю: OLX")
+
+
+def test_absurd_market_is_dropped():
+    from lohvizor import compare
+
+    class X:
+        title = "iPhone 17"
+    good, bad = [(X(), 107_000.0 + i) for i in range(4)], [(X(), 22e9 + i) for i in range(4)]
+    out = compare.align({"ozon": good, "mvideo": bad}, lambda t: True)
+    assert out["ozon"] == good and out["mvideo"] == []

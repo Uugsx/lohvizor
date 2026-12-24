@@ -136,3 +136,6 @@ curl -s 'http://127.0.0.1:8765/api/analysis?min_margin=0&min_profit=0&limit=20' 
 объявления о продаже. `GET /api/demand?source=olx`: спрос, модели со скоростью продажи, ценой и лучшей находкой.
 `POST /api/demand` `{"source": "olx"}` собирает ходовые товары (ответ `{"job": …}`), `POST /api/demand/auto`
 `{"source": "olx", "on": true}` включает сбор раз в день. `GET /api/digest`, `POST /api/digest` `{"on": true}`: утренняя сводка бота.
+
+`POST /api/report/preview` `{"text", "contact", "error", "hide", "lang", "details"}`: что уйдёт автору, ответ
+`{"draft", "body", "ready", "issue"}`, ничего не отправляет. `POST /api/report/send` `{"draft", "shot"}`: отправить показанное.

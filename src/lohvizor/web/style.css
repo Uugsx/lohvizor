@@ -453,3 +453,12 @@ html { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { .mammoth, .mammoth *, .herd { animation: none !important; } .herd { display: none; } }
 .demand-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 16px 0 8px; } .demand-tools .check { min-height: 44px; display: flex; align-items: center; gap: 8px; } .demand-tools[hidden], .fld:has(#demand-sort[hidden]) { display: none; }
 #demand-body td { vertical-align: top; } #demand-body td .muted, .mood { display: block; font-size: 14px; } .mood.fast { color: var(--ok); font-weight: 600; } .mood.slow { color: var(--muted); }
+/* сообщить о проблеме */
+.report { width: min(600px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 20px; border: 1px solid var(--line2); background: var(--card, var(--bg)); color: var(--text); overflow: auto; } .report::backdrop { background: rgb(0 0 0 / .5); }
+.report-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; } .report-head h2 { margin: 0; }
+.report form:not([hidden]), #report-check:not([hidden]) { display: grid; gap: 14px; } .report form > label:not(.check), #report-pic label { display: grid; gap: 6px; } .report textarea, .report input:not([type="checkbox"]) { width: 100%; font: inherit; }
+.report p { margin: 0; } .report-note:empty { display: none; } #report-pic { display: grid; gap: 8px; justify-items: start; } #report-pic label { width: 100%; } #report-thumb { max-width: 100%; max-height: 160px; border: 1px solid var(--line2); }
+.report pre { margin: 0; padding: 12px; max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--line2); background: var(--field); color: var(--text); font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.report-row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
+.oops { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 30; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; width: max-content; max-width: calc(100vw - 24px); padding: 12px 16px; background: var(--field); color: var(--text); border: 2px solid var(--hot); } .oops[hidden] { display: none; }
+.cell-act { display: inline-flex; flex-wrap: wrap; gap: 0 12px; justify-content: flex-end; align-items: baseline; }

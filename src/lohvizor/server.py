@@ -42,6 +42,7 @@ from . import (
     life,
     match,
     photos,
+    report,
     sections,
     shops,
     sites,
@@ -269,6 +270,20 @@ class UpdateIn(BaseModel):
     on: bool | None = None
     skip: Annotated[str, Field(max_length=20)] | None = None
     check: bool = False
+
+
+class ReportIn(BaseModel):
+    text: str = Field(min_length=3, max_length=2500)
+    contact: str = Field(default="", max_length=120)
+    error: str = Field(default="", max_length=2000)
+    hide: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=20)] = []  # запросы со страницы: их вырезаем, дальше не шлём
+    lang: Literal["ru", "en"] = "ru"
+    details: bool = True
+
+
+class ReportSend(BaseModel):
+    draft: str = Field(max_length=40)
+    shot: str = Field(default="", max_length=2_800_000)
 
 
 class TokenIn(BaseModel):
@@ -1078,6 +1093,33 @@ def create_app(cfg_path: str) -> FastAPI:
             db().set_meta("update_skip", "")  # спросил сам: покажем и пропущенную
             return updates.state(db(), by_hand=True)
         return updates.state(db(), ask=bool(payload.on))
+
+    drafts: dict[str, dict[str, str]] = {}
+
+    @api.post("/api/report/preview")
+    def preview_report(payload: ReportIn) -> dict[str, Any]:
+        """Показать, что уйдёт автору. Здесь ничего не отправляется."""
+        body = report.build(payload.text, payload.contact, payload.error, payload.hide, payload.lang,
+                            app.db.path.parent / "lohvizor.log", payload.details)
+        drafts.clear()
+        key = uuid.uuid4().hex
+        drafts[key] = body
+        return {"draft": key, "body": body, "ready": bool(report.RECEIVER), "issue": report.issue(body)}
+
+    @api.post("/api/report/send")
+    def send_report(payload: ReportSend) -> dict[str, Any]:
+        """Отправить показанное, слово в слово."""
+        body = drafts.get(payload.draft)
+        if body is None:
+            raise HTTPException(409, "Открой форму ещё раз")
+        try:
+            shot = report.picture(payload.shot)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        got = report.send(body, shot)
+        if got["ok"]:
+            drafts.pop(payload.draft, None)
+        return got
 
     @api.post("/api/update/install")
     def install_update() -> dict[str, Any]:
