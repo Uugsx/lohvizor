@@ -253,7 +253,7 @@ async function russian() {
   phones?.click();
   await sleep(2500);
   check(all("#cat-panel .flip").length > 0 && all("#cat-panel .lot").length > 5, "в разделе нет находок: " + $("#cat-panel").textContent.slice(0, 160));
-  check(w.location.hash.includes("q=iphone"), "в адресе нет ссылки на поиск");
+  check(w.location.hash === "#market", "вкладка не попала в адрес: " + w.location.hash);
   // бюджет и прибыль: дороже бюджета не показывается ни в находках, ни в списке
   $('.tab[data-view="home"]').click();
   $('#modes [data-mode="flip"]').click();
@@ -263,6 +263,7 @@ async function russian() {
   const sums = all("#home-result .lot-price").map((x) => Number(x.textContent.replace(/\D/g, "")));
   check(!$("#flip-terms").hidden && sums.length > 0 && sums.every((x) => x <= 4010000), "бюджет не ограничил находки: " + sums.slice(0, 8));
   $("#home-budget").value = $("#home-gain").value = "";
+  check(w.location.hash.includes("q=iphone"), "в адресе нет ссылки на поиск");
   // склад: своя вещь, доплата и продажа с прибылью
   const press = (sel, rx) => all(sel).find((b) => rx.test(b.textContent))?.click();
   const fill = async (value) => { $("#stock .saved-row input").value = value; $("#stock .saved-row form").dispatchEvent(new w.Event("submit", { cancelable: true })); await sleep(700); };
@@ -361,9 +362,111 @@ async function tabs() {
   w.close();
 }
 
-await russian();
-await english();
-await tabs();
+// пункты 39-57 списка неточностей: то, что видно только на странице
+async function issues() {
+  const page = await open("ru");
+  const { w, d } = page, $ = (s) => d.querySelector(s), all = (s) => [...d.querySelectorAll(s)], text = (s) => $(s).textContent.replace(/\s+/g, " ");
+  const fire = (n, type) => n.dispatchEvent(new w.Event(type, { cancelable: true, bubbles: true })), real = w.fetch;
+  const pick = async (code) => { $("#home-country").value = code; fire($("#home-country"), "change"); await sleep(300); };
+  const patchJob = (fix) => { w.fetch = async (u, o) => { const r = await real(u, o); if (!String(u).includes("/api/job/")) return r; const j = await r.json(); if (j.state === "done") fix(j); return new Response(JSON.stringify(j), { headers: { "Content-Type": "application/json" } }); }; };
+  const only = (...keys) => all(".board input").forEach((i) => { i.checked = keys.includes(i.value); });
+  await pick("UZ"); only("olx");
+  // 39: страну сменили посреди поиска
+  $("#home-q").value = "iphone 13 128"; fire($("#home-form"), "submit"); await sleep(50);
+  check($("#home-go").disabled, "39: поиск не начался");
+  await pick("RU");
+  check(!$("#home-go").disabled, "39: «Найти» осталась серой после смены страны");
+  await sleep(2500);
+  check(!$("#home-result .lot"), "39: показан ответ прежней страны");
+  await search(page, "iphone 13 128");
+  check($("#home-result .lot"), "39: новый поиск не запустился");
+  // 41: режим сменили посреди поиска
+  await pick("UZ"); only("olx");
+  fire($("#home-form"), "submit"); await sleep(50);
+  $('#modes [data-mode="flip"]').click();
+  check(!$("#home-go").disabled && /нажми «Найти»/.test($("#home-status").textContent), "41: после смены режима не сказано искать заново");
+  await sleep(2500);
+  check(!$("#home-result").textContent, "41: ответ прежнего режима нарисован в новом");
+  // 56: бюджет меньше нуля
+  $("#home-budget").value = "-100"; fire($("#home-form"), "submit"); await sleep(50);
+  check(/меньше нуля/.test($("#home-status").textContent) && !$("#home-go").disabled, "56: бюджет -100 молча принят");
+  $("#home-budget").value = ""; $('#modes [data-mode="buy"]').click(); only("olx", "avito");
+  await search(page, "iphone 13 128");
+  const [lo, hi] = all(".filters input[type=number]"), count = () => text(".filters-info");
+  lo.value = "4000000"; fire(lo, "input"); hi.value = "6000000"; fire(hi, "input"); const right = count();
+  lo.value = "6000000"; fire(lo, "input"); hi.value = "4000000"; fire(hi, "input");
+  check(count() === right && /^Подходит/.test(right), "56: перевёрнутые границы цены: " + count() + " вместо " + right);
+  // 45: адрес, порядок, «Назад» и ссылки на вкладки
+  const order = all(".filters select").find((s) => [...s.options].some((o) => o.value === "dear"));
+  order.value = "dear"; fire(order, "change");
+  check(/sort=dear/.test(w.location.hash), "45: порядок не попал в адрес: " + w.location.hash);
+  const first = $("#home-result .lot");
+  $('.tab[data-view="stock"]').click(); await sleep(300);
+  check(w.location.hash === "#stock", "45: вкладка не попала в адрес");
+  w.history.back(); await sleep(500);
+  check($("#view-home").classList.contains("active") && $("#home-result .lot") && $("#home-result .lotsbox").isConnected && first.isConnected !== undefined && !$("#home-go").disabled, "45: «Назад» не вернул к найденному");
+  for (const tab of ["demand", "search", "stock"]) { w.location.hash = tab; await sleep(400); check($("#view-" + tab).classList.contains("active"), "45: ссылка #" + tab + " не открылась"); }
+  w.location.hash = "q=iphone+13&sort=dear"; await sleep(500);
+  for (let i = 0; i < 60 && $("#home-go").disabled; i++) await sleep(250);
+  const sums = all("#home-result .lotsbox .lot-price").map((x) => Number(x.textContent.replace(/\D/g, "")));
+  check(sums.length > 2 && sums.every((x, i) => !i || sums[i - 1] >= x), "45: порядок из ссылки потерян: " + sums.slice(0, 5));
+  // 40: после пустой выдачи прежние фильтры не попадают в слежение
+  const f = all(".filters input[type=number]"); f[0].value = "4000000"; fire(f[0], "input"); f[1].value = "5000000"; fire(f[1], "input");
+  await search(page, "холодильник artel");
+  check(/ничего не нашлось/.test(text("#home-result")), "40: ожидалась пустая выдача");
+  let sent; w.fetch = (u, o) => { if (String(u).endsWith("/api/watch") && o?.method === "POST") sent = JSON.parse(o.body); return real(u, o); };
+  all("button").find((b) => /^Следить за/.test(b.textContent)).click(); await sleep(700);
+  check(sent && sent.price_min === null && sent.price_max === null && sent.condition === "", "40: слежение взяло фильтры прошлого поиска: " + JSON.stringify(sent));
+  // 42: промолчала главная площадка
+  patchJob((j) => { const m = j.result?.markets?.find((x) => x.source === "avito"); if (m) Object.assign(m, { error: "нет связи", count: 0, items: [] }); });
+  await search(page, "холодильник artel");
+  check(/^Не ответили: Avito/.test(text("#home-result .nothing h2")) && !/латиницей/.test(text("#home-result")) && all("#home-result button").some((b) => /Повторить поиск/.test(b.textContent)), "42: совет вместо «Avito не ответила»: " + text("#home-result").slice(0, 160));
+  w.fetch = real;
+  // 46: текст и ноль в настройках, комиссия без хвоста
+  await real("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ econ: { fees_pct: 0.07 } }) });
+  $("#btn-settings").click(); await sleep(400);
+  check($("#in-fees").value === "7", "46: комиссия открылась как " + $("#in-fees").value);
+  const save = async () => { $("#btn-save").click(); await sleep(400); return text("#save-note"); };
+  $("#in-fees").value = "abc"; check(/впиши число: Сборы/.test(await save()), "46: текст сохранён как ноль: " + text("#save-note"));
+  $("#in-fees").value = "7"; $("#in-score").value = "0"; check(/порог схожести/.test(await save()), "46: ноль в похожести: " + text("#save-note"));
+  $("#in-score").value = "5"; check(/порог схожести/.test(await save()), "46: похожесть 5: " + text("#save-note"));
+  $("#in-score").value = "0.55"; check(/^сохранено/.test(await save()), "46: верное не сохранилось: " + text("#save-note"));
+  // 47: проверка Avito всегда чем-то кончается
+  w.fetch = (u, o) => (String(u).includes("/api/probe") ? Promise.reject(new TypeError("нет")) : real(u, o));
+  $("#btn-probe").click(); await sleep(200);
+  check(/не отвечает/.test(text("#probe-note")) && !$("#btn-probe").disabled, "47: ошибка проверки не показана: " + text("#probe-note"));
+  w.fetch = (u, o) => (String(u).includes("/api/probe") ? new Promise(() => {}) : real(u, o));
+  w.eval("state.probeWait = 200"); $("#btn-probe").click(); await sleep(500);
+  check(/нет ответа/.test(text("#probe-note")), "47: проверка зависла: " + text("#probe-note"));
+  // 49: ошибки по-русски
+  w.fetch = real; $("#drawer").classList.remove("open"); $('.tab[data-view="stock"]').click(); await sleep(400);
+  $("#own-name").value = "а"; $("#own-buy").value = "0"; fire($("#stock .own-form"), "submit"); await sleep(400);
+  check(/Название: нужно/.test(text("#stock")) && !/should/.test(text("#stock")), "49: английская ошибка на складе: " + text("#stock").slice(-160));
+  // 54: продал в минус
+  await real("/api/stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Чайник", buy_rub: 1000 }) });
+  $('.tab[data-view="stock"]').click(); await sleep(500);
+  all("#stock button").find((b) => /Продал/.test(b.textContent)).click();
+  $("#stock .saved-row input").value = String(500 / w.eval("home.rates.UZS")); fire($("#stock .saved-row form"), "submit"); await sleep(600);
+  check(/в минус на 50%/.test(text("#stock")) && !/-50%/.test(text("#stock")), "54: убыток назван прибылью: " + text("#stock").slice(0, 200));
+  // 53: у валюты показа нет курса
+  $('.tab[data-view="home"]').click(); await search(page, "iphone 13 128");
+  w.eval("delete home.rates.JPY; home.cur = 'JPY'; renderHome(home.last)");
+  check($(".filters input[type=number]").placeholder === "₽" && /₽/.test(text("#home-result .lot-price")), "53: значок ¥ у цен в рублях");
+  // 57: сначала проверка файла, потом вопрос
+  let asked = 0; w.confirm = () => { asked += 1; return false; };
+  const give = async (blob) => { Object.defineProperty($("#restore-file"), "files", { configurable: true, value: [blob] }); $("#restore-file").onchange({ target: { files: [blob], value: "" } }); await sleep(600); };
+  const zip = (body) => { w.fetch = (u, o) => real(u, { ...o, ...(String(u).includes("/api/restore") ? { body } : {}) }); };
+  zip("не копия"); await give(new w.Blob(["x"]));
+  check(asked === 0 && /не копия/.test(text("#backup-note")), "57: спросил про замену до проверки файла: " + text("#backup-note"));
+  w.fetch = (u, o) => (String(u).includes("check=1") ? Promise.resolve(new Response('{"ok":true}')) : real(u, o));
+  await give(new w.Blob(["x"])); check(asked === 1, "57: про верную копию не спросил");
+  page.errors.forEach((e) => problems.push("ошибка JS (пункты 39-57): " + e));
+  w.close();
+}
+
+// без имён идут все части; с именами только названные: их можно гонять рядом, каждую со своей программой
+const parts = { russian, english, tabs, issues }, asked = process.argv.slice(3);
+for (const name of asked.length ? asked : Object.keys(parts)) await parts[name]();
 if (problems.length) {
   console.log("Страница: найдено " + problems.length);
   problems.forEach((p) => console.log(" - " + p));

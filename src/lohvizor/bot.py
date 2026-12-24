@@ -34,7 +34,7 @@ from . import (
     updates,
     zone,
 )
-from .cities import city_id, filters, fits, latin, split_words, tail_city
+from .cities import city_id, district, filters, fits, known, latin, split_words, tail_city
 from .config import Config, load
 from .db import Db
 from .engine import best_deal
@@ -57,6 +57,8 @@ DROP = 0.97          # снижение цены от 3% считаем ново
 COPY_LIMIT = 256     # предел Telegram для кнопки копирования
 DIGEST_TICK = 300.0  # сек: как часто смотреть, не пора ли слать сводку
 SCAN_WORKERS = 4     # сколько площадок обходим одновременно
+MAX_QUERY = 100      # знаков в запросе подписки
+MAX_TEMPLATE = 180   # знаков в сообщении продавцу: с названием ещё влезает в кнопку Telegram
 STOP_AFTER_SEEN = 5  # столько знакомых подряд: дальше листать нечего
 FRESH_GAP = 8.0      # пауза, пока лента отдаёт новые: секунды, а не минут
 HOT_FLOOR = {"avito": 60.0}  # сек, чаще не ходим даже за новыми
@@ -87,6 +89,7 @@ HELP = (
 COMMANDS = [("new", "новая подписка"), ("hunt", "охота на выгодное"), ("compare", "сравнить цены"),
             ("list", "мои подписки"), ("deals", "сделки"), ("digest", "сводка за сутки"),
             ("text", "шаблон сообщения"), ("status", "состояние площадок")]
+TOO_LONG = "Запрос длинный, взял только начало. Чем он короче, тем больше найдётся."
 NOTHING = "Это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум"
 PROMPTS = {
     "query": "Что искать? Например: iphone 13 128",
@@ -147,6 +150,8 @@ def parse_price(text: str, default_cur: str = "RUB") -> tuple[float | None, floa
         raise ValueError("не вижу числа")
     # «5-12 млн», «5 млн - 12»: множитель относится к обоим числам. Полную сумму «500 000 - 1 млн» не трогаем
     shared = next((t for _, t in reversed(found[:2]) if t > 1), 1.0)
+    if len(found) > 1 and found[0][1] == 1 < found[1][1] and found[0][0] > found[1][0]:
+        shared = 1.0  # «от 10 до 5 млн»: десять миллионов тут никто не называл
     nums = [n * (t if t > 1 or n >= 1000 else shared) for n, t in found[:2]]
     if len(nums) == 2:
         return min(nums), max(nums), cur
@@ -244,6 +249,15 @@ def money(value: float | None, cur: str = "RUB") -> str:
     if not value:
         return "цена не указана"
     return f"{value:,.0f}".replace(",", " ") + f" {SIGNS.get(cur, cur)}"
+
+
+def whole_words(text: str, limit: int = MAX_QUERY) -> str:
+    """Начало длинного запроса, не обрывая слово посередине."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    head, _, _ = text[:limit + 1].rpartition(" ")
+    return head or text[:limit]
 
 
 def cut(text: str, limit: int) -> str:
@@ -623,6 +637,10 @@ class Bot:
     def default_cur(self, keys: list[str]) -> str:
         """Валюта цены, написанной без валюты: одной площадки или страны пользователя."""
         return REGISTRY[keys[0]].currency if len(keys) == 1 and not self.cfg.cur else self.home_cur()
+
+    def sub_cur(self, sub: Any) -> str:
+        """Валюта подписки: в какой назвали цену или прибыль, в той и продолжаем."""
+        return sub["price_cur"] if sub["price_min"] or sub["price_max"] or sub["gain"] else self.default_cur(sub_sources(sub))
 
     def home_cur(self) -> str:
         if self.cfg.cur:  # выбрана на странице: «Цены в»
@@ -1036,9 +1054,12 @@ class Bot:
         keys = ",".join(k for k in self.cfg.sources if k in REGISTRY) or "both"
         query, price, condition, city = split_filters(query, self.default_cur(sub_sources({"source": keys})))
         lo, hi, cur_code = price or (None, None, "RUB")
+        short = whole_words(query)
+        if short != " ".join(query.split()):
+            self.say(chat, TOO_LONG)
         cur = self.db.execute("INSERT INTO subs (chat_id, query, source, price_min, price_max, price_cur, condition,"
                               " city) VALUES (?,?,?,?,?,?,?,?)",
-                              (chat, query[:100], keys, lo, hi, cur_code, condition, city[:100]))
+                              (chat, short, keys, lo, hi, cur_code, condition, city[:100]))
         sub = self.sub(chat, str(cur.lastrowid))
         if hunting:
             self.ask(chat, "gain", str(cur.lastrowid), PROMPTS["gain"])
@@ -1102,7 +1123,10 @@ class Bot:
             self.start_compare(chat, text)
             return
         if field == "text":
-            self.db.set_meta(f"bot_text:{chat}", text[:180])
+            if len(text) > MAX_TEMPLATE:
+                self.ask(chat, "text", "", f"Получилось знаков: {len(text)}, а можно до {MAX_TEMPLATE}. Сократи и пришли ещё раз.")
+                return
+            self.db.set_meta(f"bot_text:{chat}", text)
             self.say(chat, "Сохранил. В новых карточках будет этот текст.")
             return
         if field in ("buy", "sell", "extra"):
@@ -1113,7 +1137,7 @@ class Bot:
             self.say(chat, "Этой подписки уже нет.")
             return
         if field == "price":
-            default = self.default_cur(sub_sources(sub))
+            default = self.sub_cur(sub)
             try:
                 lo, hi, cur = (None, None, default) if clear else parse_price(text, default)
             except ValueError:
@@ -1134,8 +1158,10 @@ class Bot:
                 self.ask(chat, field, target, PROMPTS["query"])
                 return
             # как в /new: названные цена, состояние и город меняют фильтр, неназванные остаются прежними
-            query, price, condition, city = split_filters(text, self.default_cur(sub_sources(sub)))
-            new: dict[str, Any] = {"query": query[:100]}
+            query, price, condition, city = split_filters(text, self.sub_cur(sub))
+            new: dict[str, Any] = {"query": whole_words(query)}
+            if new["query"] != " ".join(query.split()):
+                self.say(chat, TOO_LONG)
             if price:
                 gain = price_to(sub["gain"], sub["price_cur"], price[2], self.fx) if sub["gain"] else None
                 new |= {"price_min": price[0], "price_max": price[1], "price_cur": price[2], "gain": gain}
@@ -1145,11 +1171,23 @@ class Bot:
                 new["city"] = city[:100]
             self.update_sub(sub["id"], reset=True, **new)
         elif field == "city":
-            self.update_sub(sub["id"], reset=True, city="" if clear else text[:100])
+            self.update_sub(sub["id"], reset=True, city="" if clear else self.pick_city(chat, text))
         elif field == "stop":
-            self.update_sub(sub["id"], stop="" if clear else text[:300])
+            self.update_sub(sub["id"], stop="" if clear else whole_words(", ".join(split_words(text)), 300).rstrip(" ,"))
         sub = self.sub(chat, target)
         self.say(chat, sub_text(sub), sub_keyboard(sub))
+
+    def pick_city(self, chat: str, text: str) -> str:
+        """Районы заменяем городом, о незнакомых названиях предупреждаем."""
+        out: list[str] = []
+        for name in split_words(text):
+            if town := district(name):
+                self.say(chat, f"«{html.escape(name)}» это район, а площадки знают только город целиком: ищу по всему городу {town.capitalize()}.")
+            elif not known(name):
+                self.say(chat, f"Город «{html.escape(name)}» мне не знаком. Проверь, нет ли опечатки: искать буду ровно так.")
+            if (place := town or name) not in out:
+                out.append(place)
+        return whole_words(", ".join(out)).rstrip(" ,")
 
     def set_gain(self, chat: str, sub: Any, text: str) -> None:
         """Прибыль храним в валюте цены. Пустой текст выключает охоту."""
@@ -1157,7 +1195,7 @@ class Bot:
             self.say(chat, hunt.NO_HUNT)
             return
         priced = sub["price_min"] or sub["price_max"]
-        cur = sub["price_cur"] if priced else self.default_cur(sub_sources(sub))
+        cur = self.sub_cur(sub)
         gain = None
         if text:
             try:

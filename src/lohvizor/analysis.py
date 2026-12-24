@@ -61,6 +61,11 @@ def local_listings(db: Db, category: str | None, city_id: int | None, q: str | N
                            [*args, limit]).fetchall()
 
 
+def _bad(row: Any) -> bool:
+    """Продавец сам написал, что вещь заблокирована, сломана или копия: дешёвой ценой это не находка."""
+    return flags.bad(row["title"] or "", row["description"] or "")
+
+
 def local_prices(db: Db, category: str | None, q: str | None, since: int = 0,
                  source: str = "olx") -> list[float]:
     """Все цены рынка: медиана по срезу самых дешёвых занижена."""
@@ -112,7 +117,7 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
     checked = 0  # посмотрели, но пары не нашлось
     for row in buys:
         buy_rub = row["price_rub"]
-        if not buy_rub or junk(row["title"] or "", q or ""):
+        if not buy_rub or junk(row["title"] or "", q or "") or _bad(row):
             continue  # «Куплю iPhone 13» или «донор» за копейки дали бы выдуманную выгоду
         cands = [r for r in db.candidates(sell_src, buy_rub, window, 600, since)
                  if r["price_rub"] and not junk(r["title"] or "", q or "")]
@@ -120,6 +125,7 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
         head = match.generation(row["title"])
         if head:
             cands = [r for r in cands if match.generation(r["title"]) == head]
+        cands = [r for r in cands if not _bad(r)]
         # тот же отбор, что в прогоне: Pro/Max не выдаём за обычную модель
         scored = match.pick(row["title"], cands, min_score, 1)
         if scored:
@@ -182,7 +188,7 @@ def cheap_local(db: Db, fx: Fx, category: str | None, q: str | None,
 
     items = []
     for row in rows:
-        if not row["price_rub"] or not med or junk(row["title"] or "", q or ""):
+        if not row["price_rub"] or not med or junk(row["title"] or "", q or "") or _bad(row):
             continue  # «Куплю» и чехлы всегда «дешевле рынка», но это не находка
         below = 1 - row["price_rub"] / med
         if below <= 0.05:

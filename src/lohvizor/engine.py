@@ -5,7 +5,7 @@ import time
 from dataclasses import replace
 from typing import Any
 
-from . import match, routes, sources
+from . import flags, match, routes, sources
 from .compare import junk
 from .config import Config, Search
 from .db import Db, fresh_since
@@ -92,7 +92,7 @@ def best_deal(cfg: Config, db: Db, fx: Fx, title: str, price: float | None, curr
     found = []
     for target in sell_targets(cfg, source):
         cands = [c for c in db.candidates(target, price_rub, window, 600, fresh_since(cfg.match.get("max_age_days")))
-                 if not junk(c["title"] or "")]
+                 if not junk(c["title"] or "") and not flags.bad(c["title"] or "", c["description"] or "")]
         picked = match.pick(title, cands, float(cfg.match.get("min_score") or 0.55), 1)
         if picked:
             sell = picked[0][0]
@@ -150,13 +150,14 @@ def pair_direction(cfg: Config, db: Db, fx: Fx, notifier: Notifier, search: Sear
             "SELECT * FROM listings WHERE source=? AND last_seen>=?"
             " ORDER BY last_seen DESC LIMIT 300", (buy_src, since)).fetchall():
         if not keyword_ok(buy_row["title"], search.must_keywords, search.exclude_keywords) \
-                or junk(buy_row["title"] or "", search.query):
-            continue  # «Куплю», муляж, чехол или «на запчасти» не покупка для перепродажи
+                or junk(buy_row["title"] or "", search.query) \
+                or flags.bad(buy_row["title"] or "", buy_row["description"] or ""):
+            continue  # «Куплю», муляж, чехол или «на запчасти» не покупка для перепродажи, заблокированный тоже
         cands = [
             {"uid": r["uid"], "title": r["title"], "price": r["price"],
              "currency": r["currency"], "price_rub": r["price_rub"]}
             for r in db.candidates(sell_src, buy_row["price_rub"], window, since=since)
-            if not junk(r["title"] or "", search.query)
+            if not junk(r["title"] or "", search.query) and not flags.bad(r["title"] or "", r["description"] or "")
         ]
         for cand, sc in match.pick(buy_row["title"], cands, min_score, max_pairs):
             deal = routes.best(buy_row["price"], buy_row["currency"], cand["price"],

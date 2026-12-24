@@ -23,6 +23,8 @@ from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -157,6 +159,55 @@ class CompareIn(BaseModel):
     towns: dict[Annotated[str, Field(max_length=2)], Annotated[str, Field(max_length=100)]] = {}  # город для каждой страны
 
 
+FIELDS = {"name": "Название", "buy_rub": "Цена покупки", "extra_rub": "Вложено", "price_rub": "Цена", "price_min": "Цена от", "price_max": "Цена до",
+          "target": "Цена", "max_rub": "Цена до", "url": "Ссылка", "words": "Товар", "query": "Запрос", "q": "Запрос", "city": "Город", "stop": "Стоп-слова", "text": "Текст", "contact": "Контакт",
+          "pages": "Страниц", "fixed": "За посылку", "per_kg": "За кг", "percent": "% от цены", "min": "Минимум", "weight_kg": "Вес по умолчанию, кг",
+          "weight": "Вес", "days": "Дней в пути", "duty_limit": "Без пошлины до", "duty_rate": "Пошлина, %", "gain": "Прибыль", "budget_rub": "Бюджет"}
+
+
+def explain(err: dict[str, Any]) -> str:
+    """Ошибку проверки полей видит человек: по-русски и с названием поля."""
+    kind, ctx = str(err.get("type") or ""), err.get("ctx") or {}
+    if kind == "value_error":
+        return str(err.get("msg") or "").removeprefix("Value error, ")
+    name = next((FIELDS[x] for x in reversed(err.get("loc") or ()) if x in FIELDS), "")
+    times = 100 if (err.get("loc") or ("",))[-1] in ("percent", "duty_rate") else 1  # на странице это проценты
+
+    def limit(key: str) -> str:
+        return f"{ctx.get(key, 0) * times:g}"
+    if kind == "string_too_short":
+        text = f"нужно хотя бы знаков: {ctx.get('min_length')}"
+    elif kind == "string_too_long":
+        text = f"слишком длинно, можно знаков: {ctx.get('max_length')}"
+    elif kind == "greater_than":
+        text = f"число должно быть больше {limit('gt')}"
+    elif kind == "greater_than_equal":
+        text = f"число не должно быть меньше {limit('ge')}"
+    elif kind == "less_than_equal":
+        text = f"число не должно быть больше {limit('le')}"
+    elif kind.startswith(("int", "float", "finite")):
+        text = "нужно число"
+    elif kind == "missing":
+        text = "нужно заполнить"
+    else:
+        text = "так не подходит"
+    return f"{name}: {text}" if name else text
+
+
+def check_routes(rows: list[RouteIn]) -> None:
+    """Опечатки, с которыми доставка посчитается неверно."""
+    names: set[str] = set()
+    for r in rows:
+        key = " ".join(r.name.lower().split())
+        if key in names:
+            raise HTTPException(422, f"маршрут «{r.name}» уже есть, назови второй иначе")
+        names.add(key)
+        if r.source == r.target != "*":
+            raise HTTPException(422, f"в маршруте «{r.name}» откуда и куда совпадают")
+        if r.percent > 1:
+            raise HTTPException(422, f"в маршруте «{r.name}» процент от цены больше 100")
+
+
 def merged(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
     """Рекурсивное слияние: ключи, которых нет в форме настроек, не теряются."""
     out = dict(base)
@@ -178,6 +229,8 @@ def check_numbers(data: dict[str, Any]) -> None:
     for key, val in data.items():
         if key in PARTS | AMOUNTS and not number(val):
             raise HTTPException(422, "в настройках нужны числа не меньше нуля")
+        if key == "min_score" and not 0 < val <= 1:
+            raise HTTPException(422, "порог схожести: число больше 0 и не больше 1, например 0.55")
         if key in PARTS and val > 1:
             raise HTTPException(422, "процент не бывает больше 100")
         if key == "price_window" and not (isinstance(val, list) and len(val) == 2 and all(map(number, val)) and val[0] < val[1]):
@@ -219,7 +272,7 @@ class ScanIn(BaseModel):
     slug: str | None = None
     query: str = ""
     city_id: int = DEFAULT_CITY
-    pages: int = 3
+    pages: int = Field(default=3, ge=1, le=10)  # больше сайты всё равно не отдают, а отказывать начинают
     with_avito: bool = True
     whole: bool = False  # вся страна, без города OLX.uz
     sources: Keys | None = None  # свои площадки; без них прежний сбор OLX.uz и Avito
@@ -297,8 +350,14 @@ class ReportSend(BaseModel):
     shot: str = Field(default="", max_length=2_800_000)
 
 
+def _token(value: str) -> str:
+    if len(value) > 100 or not re.fullmatch(r"\d+:[A-Za-z0-9_-]{20,}", value):
+        raise ValueError("Это не похоже на токен. Нужен вид 123456:ABC…")
+    return value
+
+
 class TokenIn(BaseModel):
-    token: str = Field(pattern=r"^\d+:[A-Za-z0-9_-]{20,}$", max_length=100)
+    token: Annotated[str, AfterValidator(_token)]
 
 
 class WatchIn(BaseModel):
@@ -566,6 +625,11 @@ def create_app(cfg_path: str) -> FastAPI:
             if kind != "application/json":
                 return JSONResponse({"detail": "только со страницы программы"}, status_code=403)
         return await call_next(request)
+
+    @api.exception_handler(RequestValidationError)
+    async def wrong_input(request: Request, exc: RequestValidationError) -> JSONResponse:
+        rows = [{**e, "msg": explain(e)} for e in exc.errors()]
+        return JSONResponse({"detail": jsonable_encoder(rows)}, status_code=422)
 
     def db() -> Db:
         return app.db
@@ -875,7 +939,8 @@ def create_app(cfg_path: str) -> FastAPI:
         return {"path": str(backup.save(db(), app.cfg))}
 
     @api.post("/api/restore")
-    async def restore_backup(request: Request) -> dict[str, Any]:
+    async def restore_backup(request: Request, check: bool = False) -> dict[str, Any]:
+        """check: только посмотреть, копия ли это, ничего не меняя."""
         parts, size = [], 0
         async for chunk in request.stream():
             size += len(chunk)
@@ -884,10 +949,13 @@ def create_app(cfg_path: str) -> FastAPI:
             parts.append(chunk)
 
         def apply() -> dict[str, Any]:
+            if check:
+                backup.check(b"".join(parts))
+                return {"ok": True}
             old = backup.restore(db(), b"".join(parts))
             for name, value in old.items():
                 with contextlib.suppress(ValueError, HTTPException):  # настройка из другой версии не подошла: остальные нужны
-                    set_settings(SettingsIn(**{name: value}))
+                    store_settings(SettingsIn(**{name: value}))
             return {"count": db().counts()["listings"]}
         try:
             return await run_in_threadpool(apply)
@@ -1182,6 +1250,10 @@ def create_app(cfg_path: str) -> FastAPI:
 
     @api.post("/api/settings")
     def set_settings(payload: SettingsIn) -> dict[str, Any]:
+        check_routes(payload.routes or [])  # из копии прежних настроек маршруты берём как были
+        return store_settings(payload)
+
+    def store_settings(payload: SettingsIn) -> dict[str, Any]:
         data: dict[str, Any] = {}
         check_numbers({**(payload.econ or {}), **(payload.match or {})})
         if any(re.search(r"\s", p.strip()) for p in payload.proxies or []):

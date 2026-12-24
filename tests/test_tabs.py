@@ -9,8 +9,10 @@ def test_hash_opens_tab_after_boot():
     boot = (WEB / "home.js").read_text(encoding="utf-8")
     assert 'location.hash.slice(1)' in boot
     assert 'document.querySelector(\'.tab[data-view="\'' in boot
-    for view in ("markets", "saved", "shops", "sites"):
-        assert '"' + view + '"' in boot.split("const TABS", 1)[1].split(")", 1)[0]
+    assert '.tab[data-view]' in boot.split("const TABS", 1)[1].split(";", 1)[0]  # список берётся из самих вкладок
+    page = (WEB / "index.html").read_text(encoding="utf-8")
+    for view in ("markets", "saved", "shops", "sites", "demand", "search"):
+        assert f'data-view="{view}"' in page
 
 
 def test_search_link_wins_over_tab():

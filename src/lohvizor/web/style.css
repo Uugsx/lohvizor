@@ -461,3 +461,5 @@ html { overflow-x: clip; }
 .report-row { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
 .oops { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 30; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; width: max-content; max-width: calc(100vw - 24px); padding: 12px 16px; background: var(--field); color: var(--text); border: 2px solid var(--hot); } .oops[hidden] { display: none; }
 .cell-act { display: inline-flex; flex-wrap: wrap; gap: 0 12px; justify-content: flex-end; align-items: baseline; }
+.nothing > .btn { margin: 4px 0 12px; }
+#drawer .grid2 { align-items: end; }

@@ -60,6 +60,9 @@ WEAK_BATTERY = 80
 _TWINS = re.compile(r"air\s?pods|airpods|айрподс|аирподс|эрподс|наушник\w*\s+air", re.I)
 _TWIN_WORD = re.compile(r"\bпремиум\b|\bpremium\b|\bлюкс\b|\bкачеств\w*|\bqc\b|\bтоп\b|\bэлит\w*", re.I)
 
+# «iPhone 13 icloud» в названии: так на досках Средней Азии продают привязанный к чужой учётке. «icloud чистый» это обычный
+_ICLOUD = re.compile(r"(?=.*(?:iphone|айфон|ipad|айпад|macbook|макбук|watch)).*\b(?:icloud|айклауд)", re.I)
+_CLEAN = re.compile(r"чист|свобод|отвяз|выйд|вышел|открыт|\bесть\b|\bок\b|\bok\b|toza|ochiq|bo.?sh\b|clean|free|unlocked|\b(?:без|нет)\b", re.I)
 _PARTS = re.compile(_PART + r"|аккум", re.I)
 _TAG = re.compile(r"<[^>]+>")
 
@@ -105,6 +108,8 @@ def find(text: str) -> tuple[tuple[str, str], ...]:
                 a, b = max(a, m.start() - 60), min([*stops, m.end() + 60, len(clean)])
                 out[kind] = " ".join(clean[a:b].split())
     title, _, rest = clean.partition("\n")
+    if LOCKED not in out and _ICLOUD.search(title) and not _CLEAN.search(title):
+        out[LOCKED] = title.strip()
     if _several(title, rest):
         out[SEVERAL] = title.strip()
     worn = [int(m[1]) for m in _BATTERY.finditer(clean) if 30 <= int(m[1]) < WEAK_BATTERY]

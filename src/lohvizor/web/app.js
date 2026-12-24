@@ -21,7 +21,7 @@ function refreshMoney(change) {
     if (home.last) ["budget", "gain"].forEach((f) => { if (home.last[f]) home.last[f] = turn(home.last[f]); });
   }
   ids.forEach((id, n) => setMoney(id, was[n]));
-  document.querySelectorAll(".cur-sign").forEach((x) => { x.textContent = CUR_SIGN[home.cur] || home.cur; });
+  document.querySelectorAll(".cur-sign").forEach((x) => { x.textContent = curSign(); });
 }
 const uzs = (v, cur) => cur === "UZS" ? Math.round(v).toLocaleString(LOCALE) + " сум"
   : Math.round(v).toLocaleString(LOCALE) + " " + (cur || "");
@@ -29,7 +29,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeA
 const cssUrl = (v) => "url(" + JSON.stringify(String(v)) + ")";
 const pct = (v) => (v * 100).toFixed(0) + "%";
 
-const state = { dir: "olx2avito", category: null, city: 4, sources: [], routes: [] };
+const state = { dir: "olx2avito", category: null, city: 4, sources: [], routes: [], probeWait: 60000 };
 const jobTimers = {};
 
 /* последняя ошибка: её предложим отправить автору (report.js) */
@@ -443,17 +443,18 @@ function watchJob(jid, onTick) {
 }
 
 /* ---------- настройки ---------- */
+const percent = (v) => +((v ?? 0) * 100).toFixed(4); // 0.07 * 100 в браузере это 7.000000000000001
 async function openSettings() {
   const s = await api("/api/settings");
   const e = state.econ = s.econ || {}, d = e.duty || {};
   $("#in-proxies").value = (s.proxies || []).join("\n");
   setMoney("#in-ship", e.shipping_rub ?? 0);
-  $("#in-fees").value = (e.fees_pct ?? 0) * 100;
-  $("#in-res").value = (e.reserve_pct ?? 0) * 100;
+  $("#in-fees").value = percent(e.fees_pct);
+  $("#in-res").value = percent(e.reserve_pct);
   $("#in-lim-rf").value = d.rf?.free_limit_eur ?? 0;
-  $("#in-rate-rf").value = (d.rf?.rate ?? 0) * 100;
+  $("#in-rate-rf").value = percent(d.rf?.rate);
   $("#in-lim-uz").value = d.uz?.free_limit_usd ?? 0;
-  $("#in-rate-uz").value = (d.uz?.rate ?? 0) * 100;
+  $("#in-rate-uz").value = percent(d.uz?.rate);
   $("#in-score").value = (s.match || {}).min_score ?? 0.55;
   const w = (s.match || {}).price_window || [0.45, 3.2];
   $("#in-win-lo").value = w[0]; $("#in-win-hi").value = w[1];
@@ -463,7 +464,7 @@ async function openSettings() {
 function autoCosts() {
   const e = state.econ || {}, d = e.duty || {};
   if (!Array.isArray(e.auto)) return {};
-  const now = (id) => Number($(id).value) || 0, same = (a, b) => Math.abs(a - (b || 0)) < 1e-9;
+  const now = (id) => Number($(id).value) || 0, same = (a, b) => Math.abs(a - (b || 0)) < 1e-6;
   const kept = { shipping: same(getMoney("#in-ship"), e.shipping_rub), fees: same(now("#in-fees") / 100, e.fees_pct), reserve: same(now("#in-res") / 100, e.reserve_pct),
     duty: same(now("#in-lim-rf"), d.rf?.free_limit_eur) && same(now("#in-rate-rf") / 100, d.rf?.rate) && same(now("#in-lim-uz"), d.uz?.free_limit_usd) && same(now("#in-rate-uz") / 100, d.uz?.rate) };
   return { auto: e.auto.filter((k) => kept[k] !== false) };
@@ -473,7 +474,11 @@ $("#btn-settings").onclick = openSettings;
 $("#btn-close-drawer").onclick = () => $("#drawer").classList.remove("open");
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#drawer").classList.remove("open"); });
 
+const SETTING_FIELDS = ["#in-ship", "#in-fees", "#in-res", "#in-lim-rf", "#in-rate-rf", "#in-lim-uz", "#in-rate-uz", "#in-score", "#in-win-lo", "#in-win-hi"];
 $("#btn-save").onclick = async () => {
+  // текст вместо числа браузер отдаёт как пустое поле: нулём его не считаем
+  const wrong = SETTING_FIELDS.map((id) => $(id)).find((i) => i.value.trim() === "" || !Number.isFinite(Number(i.value)));
+  if (wrong) { $("#save-note").textContent = "Не сохранилось, впиши число: " + tr(wrong.closest(".fld").querySelector("span").textContent); wrong.focus(); return; }
   const body = {
     proxies: $("#in-proxies").value.split("\n").map((x) => x.trim()).filter(Boolean),
     econ: {
@@ -486,8 +491,8 @@ $("#btn-save").onclick = async () => {
         uz: { free_limit_usd: Number($("#in-lim-uz").value) || 0, rate: (Number($("#in-rate-uz").value) || 0) / 100 },
       },
     },
-    match: { min_score: Number($("#in-score").value) || 0.55,
-      price_window: [Number($("#in-win-lo").value) || 0.45, Number($("#in-win-hi").value) || 3.2] },
+    match: { min_score: Number($("#in-score").value),
+      price_window: [Number($("#in-win-lo").value), Number($("#in-win-hi").value)] },
   };
   try { await api("/api/settings", { method: "POST", body: JSON.stringify(body) }); }
   catch (e) { $("#save-note").textContent = "Не сохранилось: " + e.message; return; }
@@ -496,9 +501,14 @@ $("#btn-save").onclick = async () => {
 };
 
 $("#btn-probe").onclick = async () => {
-  $("#probe-note").textContent = "пробую…";
-  const r = await api("/api/probe/avito", { method: "POST" });
-  $("#probe-note").textContent = r.ok ? "Avito отвечает, объявлений: " + r.items.length : "Avito: " + r.error;
+  const note = $("#probe-note"), b = $("#btn-probe"); let timer;
+  b.disabled = true; note.textContent = "пробую, это займёт до минуты…";
+  try {
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(tr("нет ответа, попробуй позже"))), state.probeWait); });
+    const r = await Promise.race([api("/api/probe/avito", { method: "POST" }), late]);
+    note.textContent = r.ok ? "Avito отвечает, объявлений: " + r.items.length : "Avito: " + r.error;
+  } catch (e) { note.textContent = "Avito: " + e.message; }
+  clearTimeout(timer); b.disabled = false;
   refreshState();
 };
 
