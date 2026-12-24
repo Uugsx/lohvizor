@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from lohvizor import cities, compare, server, sources
+from lohvizor import cities, compare, server, sources, zone
 from lohvizor.bot import (
     compare_text,
     matches,
@@ -422,9 +422,11 @@ def test_edited_query_is_parsed(bot):
 
 
 # 34
-def test_currency_follows_the_clock(bot, monkeypatch):
+@pytest.mark.parametrize("place", ["Asia/Tashkent", "West Asia Standard Time"])  # так пояс называют Mac с Linux и Windows
+def test_currency_follows_the_clock(bot, monkeypatch, place):
+    monkeypatch.setattr(zone, "name", lambda: "Etc/UTC")
     assert bot.home_cur() == "RUB"
-    monkeypatch.setenv("TZ", "Asia/Tashkent")
+    monkeypatch.setattr(zone, "name", lambda: place)
     assert bot.home_cur() == "UZS"
     bot.cfg.home = "KZ"
     assert bot.home_cur() == "KZT"
