@@ -1113,7 +1113,7 @@
 "Вышла версия {}": "Version {} is out",
 "У тебя {}. Поставь новую поверх, настройки и база сохранятся.": "You have {}. Install the new one over it, your settings and data stay.",
 "Что нового": "What's new",
-"Пропустить эту версию": "Skip this version",
+"Пропустить": "Skip",
 "Вышла новая версия Lot(h)vizor: {}": "A new version of Lot(h)vizor is out: {}",
 "Поставь поверх старой, настройки и база сохранятся.": "Install it over the old one, your settings and data stay.",
 "Скачать": "Download",

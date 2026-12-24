@@ -892,7 +892,7 @@ function drawUpdate(u) {
       say("Ставлю. Окно закроется и откроется само, это займёт до двух минут.");
     } catch (e) { box.querySelectorAll("button, a").forEach((b) => { b.hidden = false; }); install.replaceWith(outLink("btn", "Скачать", u.file)); say("Не обновилось: " + e.message); }
   });
-  box.replaceChildren(text, u.can ? install : outLink("btn", "Скачать", u.file), outLink("quiet", "Что нового", u.page), button("quiet", "Пропустить эту версию", async () => {
+  box.replaceChildren(text, u.can ? install : outLink("btn", "Скачать", u.file), outLink("quiet", "Что нового", u.page), button("quiet", "Пропустить", async () => {
     box.hidden = true;
     try { await api("/api/update", { method: "POST", body: JSON.stringify({ skip: u.version }) }); } catch (e) { console.warn(e); }
   }));

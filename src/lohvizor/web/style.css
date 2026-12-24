@@ -45,9 +45,7 @@ p { margin: 0; }
 .stat span { display: block; font-variant-numeric: tabular-nums; font-weight: 650; font-size: 16px; }
 .stat small { color: var(--muted); font-size: 11px; }
 .topActions { display: flex; align-items: center; gap: 10px; }
-.update { display: flex; gap: 10px 16px; align-items: center; flex-wrap: wrap; margin: 10px 24px 0; padding: 12px 16px;
-  border: 1px solid var(--accent); border-radius: var(--radius); background: var(--pick); }
-.update[hidden] { display: none; } .update > div { flex: 1 1 280px; }
+.update { display: flex; align-items: center; flex-wrap: wrap; } .update[hidden] { display: none; }
 .badge { font-size: 11px; padding: 4px 9px; border-radius: 99px; border: 1px solid var(--line);
   color: var(--muted); }
 .badge.ok { color: var(--ok); border-color: var(--ok-line); }
@@ -330,7 +328,7 @@ summary.cat { cursor: pointer; font-weight: 600; } .cats-wait { padding: 10px; }
 @media (min-width: 721px) and (max-width: 1120px) { .rates { position: static; } .rates-box { top: 100%; right: 20px; left: auto; } }
 .fld:has(+ .lots) { margin-bottom: 14px; }
 .lot-actions .quiet { padding: 9px 4px; font-size: 14px; } .lot-actions .btn { padding: 9px 13px; }
-@media (max-width: 720px) { .rates-box .where { flex-wrap: wrap; } .rates-box select { min-width: 0; max-width: 100%; } .update { margin: 10px 12px 0; } }
+@media (max-width: 720px) { .rates-box .where { flex-wrap: wrap; } .rates-box select { min-width: 0; max-width: 100%; } }
 .cell-link { border: 0; background: none; padding: 4px 0; font: inherit; color: inherit; text-align: inherit; text-decoration: underline; text-decoration-color: var(--line2); text-underline-offset: 4px; cursor: pointer; }
 .cell-link:hover { color: var(--accent); text-decoration-color: currentColor; } .table-hint { margin-top: 8px; font-size: 14px; } .answer .cell-link { justify-self: start; }
 .filters { scroll-margin-top: 130px; }
@@ -465,3 +463,13 @@ html { overflow-x: clip; }
 #drawer .grid2 { align-items: end; }
 #home-go[hidden], #home-halt[hidden] { display: none; }
 .hero-row .halt { background: var(--on-tag); color: var(--tag); border: 0; font-weight: 650; }
+/* новая версия: тонкая полоса над шапкой, одинаковая в обеих темах */
+.update { padding: 7px var(--edge); gap: 4px 14px; background: var(--on-tag); color: #fff; }
+.update > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; flex: 1 1 260px; min-width: 0; }
+.update strong { color: var(--tag); font-size: 15px; } .update p, .update .muted { margin: 0; font-size: 13.5px; color: #c9c7bb; }
+.update .btn { background: var(--tag); color: var(--on-tag); border: 0; padding: 6px 16px; min-height: 32px; font-weight: 650; }
+.update .btn:hover { background: var(--tag); filter: brightness(1.08); }
+.update .quiet, .update a:not(.btn) { background: none; border: 0; padding: 6px 4px; min-height: 32px; font-size: 13.5px; color: #c9c7bb; text-decoration: none; }
+.update .quiet:hover, .update a:not(.btn):hover { color: #fff; text-decoration: underline; }
+.update :focus-visible { outline: 2px solid var(--tag); outline-offset: 2px; }
+@media (max-width: 720px) { .update { padding: 10px 16px; } }
