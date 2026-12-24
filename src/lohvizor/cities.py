@@ -30,7 +30,11 @@ SAME = [{"киев", "київ", "kyiv", "kiev"}, {"харьков", "харкі
         {"будапешт", "budapest"}, {"вена", "wien", "vienna"}, {"мюнхен", "munchen", "münchen", "munich"},
         {"кёльн", "кельн", "koln", "köln", "cologne"}, {"тбилиси", "tbilisi", "თბილისი"},
         {"ереван", "yerevan", "երևան"}, {"кишинёв", "кишинев", "chisinau", "chișinău"},
-        {"алматы", "алма-ата", "almaty"}, {"астана", "astana", "нур-султан"}]
+        {"алматы", "алма-ата", "almaty"}, {"астана", "astana", "нур-султан"},
+        {"шымкент", "shymkent"}, {"караганда", "қарағанды", "karaganda"}, {"бишкек", "bishkek"}]
+# чей это город: «Алматы» не должен опустошать Avito, как и «Ташкент»
+_LANDS = ["UA"] * 5 + ["PL"] * 4 + ["CZ", "RO", "HU", "AT", "DE", "DE", "GE", "AM", "MD"] + ["KZ"] * 4 + ["KG"]
+_LAND = {n: land for names, land in zip(SAME, _LANDS, strict=True) for n in names}
 _SAME = {_n: g for g in SAME for _n in g}
 
 
@@ -48,7 +52,12 @@ def cities_for(city: str, source: str) -> list[str]:
     own = CITIES.get(source, {})
     other = {c for key, names in CITIES.items() if key != source for c in names} - set(own)
     wanted = (ENGLISH.get(x.lower(), x.lower()) for x in split_words(city))
-    return [c for c in wanted if c not in other]
+    return [c for c in wanted if c not in other and _LAND.get(c, REGISTRY[source].country) == REGISTRY[source].country]
+
+
+def known_city(word: str) -> bool:
+    """Город соседней страны, которого нет в списках OLX.uz и Avito. «Днепр» ещё и мотоцикл, его не берём."""
+    return word.lower() in _SAME and word.lower() != "днепр"
 
 
 def city_id(city: str, source: str) -> int | None:

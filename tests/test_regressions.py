@@ -161,12 +161,12 @@ def test_settings_keep_unlisted_keys(web):
     assert econ["duty"]["rf"] == {"free_limit_eur": 200, "rate": 0.2}
 
 
-def test_analysis_rejects_other_variant_and_excludes_synthetic(web):
+def test_analysis_rejects_other_variant(web):
     app, client = web
     put(app.db, "olx", "1", "iPhone 13 128GB", 20000.0)
     put(app.db, "avito", "2", "iPhone 13 Pro 128GB", 55000.0)
     res = client.get("/api/analysis?min_margin=-9&min_profit=-999999").json()
-    assert res["items"][0]["synthetic"] is True
+    assert res["items"] == []  # пары нет: прибыль не выдумываем
     assert (res["live"], res["total_profit"], res["best_margin"]) == (0, 0, 0)
 
 
@@ -174,6 +174,8 @@ def test_analysis_query_filters_avito_buys(web):
     app, client = web
     put(app.db, "avito", "1", "iPhone 13 128GB", 20000.0)
     put(app.db, "avito", "2", "Dyson Airwrap", 20000.0)
+    put(app.db, "olx", "3", "Dyson Airwrap", 30000.0)
+    put(app.db, "olx", "4", "iPhone 13 128GB", 30000.0)
     res = client.get("/api/analysis?direction=avito2olx&q=dyson&min_margin=-9&min_profit=-999999").json()
     assert [i["buy"]["uid"] for i in res["items"]] == ["avito:2"]
     assert client.get("/api/analysis?direction=x").status_code == 422
@@ -189,9 +191,10 @@ def test_median_uses_whole_market(web):
 def test_csv_escapes_formula(web):
     app, client = web
     put(app.db, "olx", "1", "=HYPERLINK(1)", 20000.0)
+    put(app.db, "avito", "2", "=HYPERLINK(1)", 30000.0)
     text = client.get("/api/export.csv?min_margin=-9&min_profit=-999999").text
     assert "'=HYPERLINK" in text
-    assert "демо" in text
+    assert text.splitlines()[1].endswith(";30000.0 RUB")  # цена продажи, а не слово «живая»
 
 
 def test_scan_without_avito(web, monkeypatch):

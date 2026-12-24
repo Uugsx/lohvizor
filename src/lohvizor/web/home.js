@@ -362,7 +362,10 @@ function watchBox(d) {
 }
 
 /* самое дешёвое из показанных: скрытое пользователем не предлагаем */
-const cheapest = (lots) => lots.filter((l) => l.price_rub && !isGone(l)).sort((a, b) => a.price_rub - b.price_rub)[0];
+const cheapest = (lots) => { // копии, сломанные и заблокированные идут, только если других нет
+  const all = lots.filter((l) => l.price_rub && !isGone(l)).sort((a, b) => a.price_rub - b.price_rub);
+  return all.find((l) => !l.copy && !(l.flags || []).some((f) => f.level === "bad")) || all[0];
+};
 /* цена открывает само объявление, площадка оставляет в списке ниже только свои */
 function priceTable(d) {
   const rows = d.markets.filter((m) => m.count).sort((a, b) => a.median_rub - b.median_rub);
@@ -380,9 +383,10 @@ function priceTable(d) {
   return box;
 }
 function missing(d) {
-  const bad = d.markets.filter((m) => m.error && !m.count && !m.closed && !m.old_at).map((m) => m.title), none = d.markets.filter((m) => !m.error && !m.count && !m.others).map((m) => m.title);
+  const bad = d.markets.filter((m) => m.error && !m.count && !m.closed && !m.old_at).map((m) => m.title), none = d.markets.filter((m) => !m.error && !m.count && !m.others && !m.unpriced).map((m) => m.title);
   const parts = [];
   if (none.length) parts.push("Ничего не нашлось: " + none.join(", ") + ".");
+  const norate = d.markets.filter((m) => m.unpriced).map((m) => m.title + " (" + m.no_rate + ")");
   if (bad.length) parts.push("Не ответили: " + bad.join(", ") + ". Попробуй позже.");
   const shut = d.markets.filter((m) => m.closed).map((m) => m.title);
   if (shut.length) parts.push("Не пускают программы: " + shut.join(", ") + ". Эти сайты можно смотреть только самому в браузере.");
@@ -392,7 +396,11 @@ function missing(d) {
   if (old.length) parts.push((bad.length ? "Вместо неответивших показываю собранное раньше: " : "Показываю собранное раньше: ") + old.join(", ") + ".");
   const all = d.markets.filter((m) => m.count && !m.city).map((m) => m.title);
   if (all.length) parts.push("Показаны по всей стране, город там не указан: " + all.join(", ") + ".");
-  return parts.length ? el("p", "muted", parts.join(" ")) : null;
+  if (!parts.length && !norate.length) return null;
+  const box = el("div");
+  if (parts.length) box.append(el("p", "muted", parts.join(" ")));
+  if (norate.length) box.append(el("p", "muted", "Нет курса валюты, цены не пересчитать: " + norate.join(", ") + ". Повтори поиск через несколько минут."));
+  return box;
 }
 
 /* ---------- расходы: по умолчанию чистая разница цен, остальное включает пользователь ---------- */
@@ -460,6 +468,8 @@ function resellCard(x, first) {
   c.append(el("p", "deal-way", place(x.buy) + " → " + place(x.sell)));
   c.append(el("p", "deal-sum", leftText(d)));
   c.append(el("p", null, "Купить на " + src(x.buy).title + " примерно за " + cash(d.buy_rub) + ", продать на " + src(x.sell).title + " примерно за " + cash(d.sell_rub) + "."));
+  const size = (x.memory || "").replace("g", " ГБ").replace("t", " ТБ").replace("m", " МБ");
+  if (size) c.append(el("p", "muted", "Сравнил одинаковые: " + size + "."));
   if (x.doubtful || d.margin >= 1) c.append(el("p", "tag warn", "Слишком выгодно. Открой объявления и проверь, что это один и тот же товар."));
   if (d.route && d.shipping_rub) c.append(el("p", "muted", "Везёт: " + d.route + (d.days ? ", " + d.days + " дн." : "")));
   if (d.no_duty) c.append(el("p", "note", "Пошлину этой страны программа не знает. Впиши свой процент."));
@@ -674,7 +684,7 @@ function lotsBlock(d, pool, typical, markets) {
   const rate = () => home.rates[home.cur] || 1;
   function picked() {
     const lo = f.min === "" ? 0 : Number(f.min) * rate(), hi = f.max === "" ? Infinity : Number(f.max) * rate();
-    const out = pool.filter((l) => !isGone(l) && l.price_rub >= lo && l.price_rub <= hi && (!f.cond || l.cond === f.cond)
+    const out = pool.filter((l) => !isGone(l) && l.price_rub >= lo && l.price_rub <= hi && (!f.cond || !l.cond || l.cond === f.cond)
       && (!f.seller || (f.seller === "business") === !!l.is_business) && (!f.photo || (l.images || []).length) && (!f.src || l.source === f.src));
     const by = { cheap: (a, b) => a.price_rub - b.price_rub, dear: (a, b) => b.price_rub - a.price_rub, fresh: (a, b) => when(b) - when(a),
       typical: (a, b) => Math.abs(a.price_rub - (typical[a.source] || 0)) - Math.abs(b.price_rub - (typical[b.source] || 0)) }[f.sort];
@@ -685,6 +695,7 @@ function lotsBlock(d, pool, typical, markets) {
     const note = d.mode === "flip" ? pickNote(markets, d) : () => "";
     grid.replaceChildren(...show.map((l) => {
       const card = lotCard(l, d.mode === "flip" && d.mixed ? 0 : typical[l.source]), text = note(l); // средняя по разным моделям одной вещи не мерка
+      if (f.cond && !l.cond) $(".lot-actions", card).before(el("p", "lot-why", "Состояние не указано, спроси у продавца."));
       if (text) $(".lot-actions", card).before(el("p", "lot-why", text));
       return card;
     }));
@@ -724,6 +735,7 @@ function renderHome(d) {
     else e.append(el("h2", null, "По запросу «" + d.query + "» ничего не нашлось"),
       el("p", null, d.city ? "В городе «" + d.city + "» объявлений нет. Убери город или выбери его из подсказки: так он называется на площадке."
         : /[а-яё]/i.test(d.query) && d.markets.every((m) => !RUSSIAN_LANDS.includes(m.country)) ? "Здесь пишут на местном языке или по-английски. Напиши запрос так же, например «bike» вместо «велосипед»." : "Напиши короче или латиницей, например «iphone 13» вместо полного названия. Или отметь больше стран."));
+    if (d.price_left) e.append(el("p", null, "Не понял цену «" + d.price_left + "» и искал её как слова. Напиши так: до 5 млн сум."));
     if (lost) e.append(lost);
     if (d.city && d.cities.length) {
       const near = el("div", "examples"); near.append(el("span", null, "Есть в других местах:"));
@@ -744,6 +756,7 @@ function renderHome(d) {
       box.append(el("p", "muted", "Это оценка по ценам из объявлений. Продать обычно получается дешевле, поэтому сначала проверь спрос."
         + (costs.on.some((k) => ["shipping", "duty"].includes(k)) && good.some((x) => !x.deal.route) ? " Средние доставка и пошлина примерные: перед сделкой проверь тариф и правила ввоза." : "")));
     } else if (pays.length) box.append(el("p", null, "Выгодное есть, но меньше, чем ты задал. Снизь прибыль или маржу."));
+    else if (found.length > 1 && !d.links.length && !d.mixed) box.append(el("p", null, "На двух площадках сразу мало объявлений с одинаковой памятью и состоянием, поэтому прибыль не считаю. Допиши память, например «iphone 13 128», или отметь больше площадок."));
     else box.append(el("p", null, found.length < 2 ? "Объявления нашлись только в одной стране, сравнить не с чем." : (costs.on.length ? "Выбранные расходы съедают всю разницу. Сними лишние галочки или попробуй другой товар." : "Цены почти одинаковые, разницы нет. Попробуй другой товар.")));
     return [box];
     });

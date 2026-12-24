@@ -33,7 +33,7 @@ ALIASES = {
     "airwrap": "airwrap", "dyson": "dyson",
     # линейка модели по-русски: без этого «Айфон 13 Про Макс» считался обычным iPhone 13
     "про": "pro", "макс": "max", "промакс": "pro max", "promax": "pro max", "мини": "mini",
-    "плюс": "plus", "ультра": "ultra", "эйр": "air", "аир": "air",
+    "плюс": "plus", "ультра": "ultra", "эйр": "air", "аир": "air", "эир": "air",
     "аирподс": "airpods", "эйрподс": "airpods", "эирподс": "airpods",
     "ayfon": "iphone", "aifon": "iphone", "ayfoni": "iphone",  # так пишут на OLX.uz латиницей
     # бренды и модели, которые на площадках пишут по-русски: «Айпад», «Нинтендо Свитч», «Макбук М1»
@@ -74,7 +74,8 @@ _SPELLED = re.compile(r"(?<!\w)(?:play\s?(?:st?ation|staion|stion|statoin|staton
 CONSOLE = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?([1-5])(?!\d)")
 PS_PLUS = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?(?:plus|плюс)(?![a-zа-я])")
 GB = re.compile(r"(\d+)\s*(gb|гб|тб|tb|мб|mb)\b", re.IGNORECASE)
-GLUED = re.compile(r"((?<![a-z])(?:iphone|pixel|note|ipad|watch|promax)(?=\d)|(?<=\d)(?=(?:promax|pro|max|mini|plus|ultra|fe|lite)(?![a-z])))()", re.IGNORECASE)
+# «айфон13», «airpods pro2», «ноут12»: номер слитно и по-русски
+GLUED = re.compile(r"((?<![a-zа-я])(?:iphone|pixel|note|ipad|watch|promax|pro|айфон|айпад|редми|про|макс|самсунг|пиксель)(?=\d)|(?<=\d)(?=(?:promax|pro|max|mini|plus|ultra|fe|lite|промакс|про|макс|мини|плюс|ультра)(?![a-zа-я])))()", re.IGNORECASE)
 UNIT = {"gb": "g", "гб": "g", "тб": "t", "tb": "t", "мб": "m", "mb": "m"}
 INCH = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(\"|”|дюйм|inch)", re.IGNORECASE)
 # «S24+», «A54+»: плюс после модели это версия Plus. «iPhone 13 + чехол» с пробелом не трогаем
@@ -82,6 +83,10 @@ INCH = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(\"|”|дюйм|inch)", re.IGNORECASE)
 PLUS_SIGN = re.compile(r"(?<=[0-9a-z])(?<!(?<!\w)[a-z])(?<![gt]b)\+(?![\w+])")
 
 
+# «i phone 13»; «самсунг с23» с русской «с»; «редми ноут 12» это Redmi Note, а не ноутбук
+_I_PHONE = re.compile(r"(?<!\w)(?:i\s+phone|ай\s+фон)(?=\s?\d|\s|$)")
+_RU_GALAXY = re.compile(r"(?<!\w)((?:самсунг|samsung|галакси|galaxy)\s+)([са])\s?(?=\d{2}(?!\d))")
+_RU_NOTE = re.compile(r"(?<!\w)((?:редми|redmi)\s+)ноут(?=\s?\d)")
 _TWINS = str.maketrans("аеорсухкмтвні", "aeopcyxkmtbhi")
 _MIXED = re.compile(r"[^\W_]+")
 
@@ -105,6 +110,7 @@ def one_script(text: str) -> str:
 def norm_text(text: str) -> str:
     t = one_script((text or "").lower().replace("ё", "е"))
     t = PLUS_SIGN.sub(" plus", t)
+    t = _RU_NOTE.sub(r"\1note", _RU_GALAXY.sub(lambda m: m[1] + ("s" if m[2] == "с" else "a"), _I_PHONE.sub("iphone", t)))
     # «128 гб» и «128GB» — один и тот же объём памяти
     t = GB.sub(lambda m: m.group(1) + UNIT[m.group(2).lower()], t)
     t = GLUED.sub(lambda m: f"{m[1]} {m[2]}", t)  # «iphone13» и «13mini» пишут слитно

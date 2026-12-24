@@ -119,8 +119,7 @@ function card(it) {
   const buy = it.buy || {}, sell = it.sell || {};
   $(".dir-tag", t).textContent = it.direction === "local" ? "рынок УЗ" : dirTitle(it.direction);
   const sc = $(".score-tag", t);
-  if (it.synthetic) { sc.textContent = "демо-цена: живой пары нет"; sc.classList.add("synth"); }
-  else sc.textContent = "схожесть " + pct(it.score || 0);
+  sc.textContent = "схожесть " + pct(it.score || 0);
 
   const a = $(".title a", t);
   a.textContent = buy.title || sell.title || "–";
@@ -130,7 +129,7 @@ function card(it) {
 
   const prices = $(".prices", t);
   const pin = el("div", "price in"); pin.innerHTML = rub(buy.price_rub) + "<small>вход · " + esc(uzs(buy.price || buy.price_rub, buy.currency)) + "</small>";
-  const pout = el("div", "price out"); pout.innerHTML = rub(sell.price_rub) + "<small>выход" + (it.synthetic ? " (демо)" : "") + " · " + esc(sell.city || "–") + "</small>";
+  const pout = el("div", "price out"); pout.innerHTML = rub(sell.price_rub) + "<small>выход" + " · " + esc(sell.city || "–") + "</small>";
   const pm = el("div", "price margin"); pm.innerHTML = pct(it.margin) + "<small>маржа · " + rub(it.profit_rub) + " профит</small>";
   prices.append(pin, pout, pm);
 

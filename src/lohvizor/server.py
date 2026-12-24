@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import itertools
 import json
 import math
 import os
@@ -52,7 +53,7 @@ from . import (
     upgrade,
 )
 from . import setup as setup_mod
-from .bot import Telegram, announcer, split_filters, sub_sources
+from .bot import Telegram, announcer, price_left, split_filters, sub_sources
 from .bot import run as run_bot
 from .cities import CITIES
 from .config import Config, Search, SourceQuery, load
@@ -134,8 +135,17 @@ class RouteIn(BaseModel):
     enabled: bool = True
 
 
+def query_size(text: str) -> str:
+    """Ответ по-русски: его видит человек."""
+    if len(text) < 2:
+        raise ValueError("напиши хотя бы две буквы")
+    if len(text) > 100:
+        raise ValueError("запрос длиннее 100 знаков, сократи его")
+    return text
+
+
 class CompareIn(BaseModel):
-    query: str = Field(min_length=2, max_length=100)
+    query: Annotated[str, AfterValidator(query_size)]
     sources: Keys
     stop: list[str] = []
     weight: Amount | None = None
@@ -291,7 +301,7 @@ class TokenIn(BaseModel):
 
 
 class WatchIn(BaseModel):
-    query: str = Field(min_length=2, max_length=100)
+    query: Annotated[str, AfterValidator(query_size)]
     sources: Keys
     stop: str = Field(default="", max_length=300)
     city: str = Field(default="", max_length=100)
@@ -705,6 +715,8 @@ def create_app(cfg_path: str) -> FastAPI:
                 out["price"] = {"min": price[0], "max": price[1], "cur": price[2]}
             if condition:
                 out["condition"] = condition
+            if left := price_left(query):
+                out["price_left"] = left
             return out
         return {"job": app.run_async("compare", fn)}
 
@@ -781,9 +793,6 @@ def create_app(cfg_path: str) -> FastAPI:
                  "fresh": "last_seen DESC"}.get(sort, "price_rub ASC")
         sql = "SELECT * FROM listings WHERE price_rub IS NOT NULL"
         args: list[Any] = []
-        if q:  # LIKE в SQLite не знает регистра кириллицы: ищем ещё по нормализованному названию
-            sql += " AND (norm LIKE ? OR title LIKE ?)"
-            args += [f"%{norm_text(q)}%", f"%{q}%"]
         if source:
             keys = source.split(",")
             sql += f" AND source IN ({','.join('?' * len(keys))})"
@@ -793,9 +802,10 @@ def create_app(cfg_path: str) -> FastAPI:
             args.append(str(category))
         sql += (" AND NOT EXISTS (SELECT 1 FROM hidden h WHERE h.key='uid:' || listings.uid OR"
                 " (listings.seller_id<>'' AND h.key='seller:' || listings.source || ':' || listings.seller_id))")
-        sql += f" ORDER BY {order} LIMIT ?"
-        args.append(max(1, min(limit, 200)))
-        return [analysis.listing_dict(r) for r in db().conn.execute(sql, args)]
+        sql += f" ORDER BY {order}"
+        # слова запроса сверяем сами: LIKE находил «iPhone 130» и «13 Pro Max», а «%» понимал как «что угодно»
+        fit = (r for r in db().conn.execute(sql, args) if not q.strip() or compare.same_model(r["title"] or "", q.strip()))
+        return [analysis.listing_dict(r) for r in itertools.islice(fit, max(1, min(limit, 200)))]
 
     def seller_facts(row: sqlite3.Row) -> dict[str, Any] | None:
         """Сколько всего продаёт этот человек: перекупщика видно по десяткам городов и перезаливам.
@@ -1225,7 +1235,7 @@ def create_app(cfg_path: str) -> FastAPI:
                         it["profit_rub"], f"{it['below_local'] * 100:.0f}%",
                         csv_safe(it["buy"].get("city")), it["buy"].get("url"),
                         it["sell"].get("url"),
-                        "демо" if it["synthetic"] else "живая"])
+                        csv_safe(f"{it['sell'].get('price') or ''} {it['sell'].get('currency') or ''}".strip())])
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="lohvizor.csv"'})
 

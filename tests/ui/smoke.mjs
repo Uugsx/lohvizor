@@ -135,6 +135,7 @@ async function russian() {
   const cond = all(".filters select")[0];
   cond.value = "used";
   cond.dispatchEvent(new w.Event("change"));
+  check(/Состояние не указано/.test($(".lots").textContent), "фильтр «б/у» спрятал объявления без состояния");
   const top = all(".filters input[type=number]")[1];
   top.value = "6000000";
   top.dispatchEvent(new w.Event("input"));

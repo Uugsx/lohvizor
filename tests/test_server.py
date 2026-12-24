@@ -83,15 +83,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertAlmostEqual(rows[0]["price_rub"], 3000000 / 155.0, places=2)
 
-    def test_analysis_synthetic_and_market(self):
+    def test_analysis_without_pair_has_no_profit(self):
         for it in OLX_ITEMS:
             self.app.db.upsert_listing(it.to_row(), it.title.lower(),
                                        self.app.fx.to_rub(it.price, it.currency))
         res = self.client.get("/api/analysis?min_margin=0&min_profit=0").json()
         self.assertEqual(res["checked"], 2)
         self.assertEqual(res["market"]["count"], 2)
-        self.assertTrue(all(i["synthetic"] for i in res["items"]))
-        self.assertGreater(res["items"][0]["sell"]["price_rub"], 0)
+        self.assertEqual(res["items"], [])  # продать не с чем сравнить: цену не выдумываем
 
     def test_analysis_with_avito_pair(self):
         buy = OLX_ITEMS[0]
@@ -112,6 +111,8 @@ class ServerTest(unittest.TestCase):
         cheap = self.client.get("/api/cheap").json()
         self.assertTrue(cheap["items"])
         self.assertGreater(cheap["items"][0]["below_local"], 0.2)
+        sell = Listing(source="avito", ext_id="9", title="iPhone 13 128Gb", url="https://avito.ru/9", price=55000, currency="RUB")
+        self.app.db.upsert_listing(sell.to_row(), "iphone 13 128gb", 55000.0)
         csv = self.client.get("/api/export.csv?min_margin=0&min_profit=0")
         self.assertIn("закупка", csv.text)
         self.assertIn("iPhone 13", csv.text)

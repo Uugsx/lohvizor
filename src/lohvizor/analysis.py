@@ -1,7 +1,6 @@
 """Сборка анализа: местный рынок, сопоставление, экономика сделок."""
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 from typing import Any
@@ -39,12 +38,6 @@ def median(values: list[float]) -> float | None:
         return None
     mid = len(vals) // 2
     return vals[mid] if len(vals) % 2 else (vals[mid - 1] + vals[mid]) / 2
-
-
-def synthetic_factor(seed: str) -> float:
-    """Стабильная «надбавка рынка» 0.82–1.95 для демо-цены без сети."""
-    h = int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16)
-    return 0.82 + (h % 113) / 100
 
 
 def _where(source: str, category: str | None, q: str | None,
@@ -116,6 +109,7 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
     from .compare import junk  # compare сам берёт отсюда listing_dict
 
     out: list[dict[str, Any]] = []
+    checked = 0  # посмотрели, но пары не нашлось
     for row in buys:
         buy_rub = row["price_rub"]
         if not buy_rub or junk(row["title"] or "", q or ""):
@@ -132,16 +126,10 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
             best, sc = scored[0]
             deal = routes.best(row["price"], row["currency"], best["price"], best["currency"],
                                buy_src, sell_src, fx, econ, cfg.routes)
-            synthetic = False
             sell = listing_dict(best)
         else:
-            factor = synthetic_factor(f"{row['uid']}|{direction}")
-            deal = routes.best(row["price"], row["currency"], buy_rub * factor, "RUB",
-                               buy_src, sell_src, fx, econ, cfg.routes)
-            synthetic = True
-            sc = 0.0
-            sell = {"title": row["title"], "price_rub": round(buy_rub * factor),
-                    "city": "—", "url": "", "source": sell_src, "synthetic": True}
+            checked += 1
+            continue  # такого же на второй площадке нет: цену продажи не выдумываем
         if deal is None:
             continue
         below_local = (1 - buy_rub / local_median) if local_median else 0.0
@@ -151,7 +139,7 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
             "buy": listing_dict(row),
             "sell": sell,
             "score": round(sc, 3),
-            "synthetic": synthetic,
+            "synthetic": False,  # поле осталось для тех, кто читает API: выдуманных цен больше нет
             "deal": deal.as_dict(),
             "margin": deal.margin,
             "profit_rub": deal.profit_rub,
@@ -161,16 +149,15 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
         })
 
     ok = [o for o in out if o["profit_rub"] >= min_profit and o["margin"] >= min_margin]
-    # сначала живые пары: у синтетики цена продажи выдумана
-    ok.sort(key=lambda o: (o["synthetic"], -o["index"]))  # False < True: живые идут первыми
-    live = [o for o in ok if not o["synthetic"]]
+    ok.sort(key=lambda o: -o["index"])
+    live = ok
 
     reviewed = [o for o in out if o["deal"]["buy_rub"] > 0]
     return {
         "direction": direction,
         "market": market_snapshot(db, category, q, since, local),
         "median_local": round(local_median) if local_median else None,
-        "checked": len(reviewed),
+        "checked": len(reviewed) + checked,
         "passed": len(ok),
         "live": len(live),
         "items": ok[:limit],

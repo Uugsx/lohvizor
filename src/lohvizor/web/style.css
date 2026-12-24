@@ -97,7 +97,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--line2); bor
 .dir-tag { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--raise);
   color: var(--soft); }
 .score-tag { font-size: 11px; color: var(--muted); }
-.score-tag.synth { color: var(--accent); }
 .title { font-size: 15px; margin-bottom: 6px; }
 .title a:hover { color: var(--accent); }
 .meta { color: var(--muted); font-size: 12px; margin-bottom: 8px; }
