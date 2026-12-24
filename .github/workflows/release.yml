@@ -120,4 +120,5 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then echo "релиз уже вышел"; exit 0; fi
           packaging/collect.sh parts files
           (cd files && sha256sum * > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Lot(h)vizor ${GITHUB_REF_NAME#v}" --notes-file packaging/notes.md
+          (cat "packaging/news/${GITHUB_REF_NAME#v}.md"; echo; cat packaging/notes.md) > notes.md
+          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --title "Lot(h)vizor ${GITHUB_REF_NAME#v}" --notes-file notes.md
