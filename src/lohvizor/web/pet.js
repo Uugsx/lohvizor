@@ -272,3 +272,11 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { if 
 
 window.pet = { acts: ACTS, life, play, halt };
 age(); piles(); meters(); save(); plan(-2500);
+
+/* ---------- Новый год ---------- */
+/* гирлянда под вкладками и шапка на мамонте: сами появляются 15 декабря и уходят после 14 января */
+function festive(day) { const m = day.getMonth(), d = day.getDate(); return (m === 11 && d >= 15) || (m === 0 && d <= 14); }
+if (festive(new Date())) {
+  $("#garland").hidden = false;
+  put(BODY, "g", "xhat", shape("M113 17c5-9-1-13-11-8C107-5 126-7 136-3c8 4 11 12 11 20z", RED) + dot(102, 10, 5.5, "#fff") + `<rect x="109" y="13" width="42" height="9" rx="4.5" fill="#fff"/>`);
+}

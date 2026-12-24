@@ -48,6 +48,9 @@ async function pet(w, d) {
   const feed = $("#pet-feed");
   check(feed && /^https:\/\/github\.com\/sponsors\//.test(feed.href), "нет кнопки чаевых");
   check($("#tip-top")?.href === feed.href && $("#more-menu #theme") && $("#more-menu #btn-off"), "в шапке нет чаевых или меню «Ещё»");
+  const days = [[11, 14, false], [11, 15, true], [0, 1, true], [0, 14, true], [0, 15, false], [6, 1, false]];
+  check(days.every(([m, day, on]) => w.festive(new Date(2027, m, day)) === on), "гирлянда висит не в те дни");
+  check($("#garland").hidden === !w.festive(new Date()) && !$(".xhat") === $("#garland").hidden, "гирлянда и шапка мамонта разошлись с датой");
   feed.addEventListener("click", (e) => e.preventDefault(), { once: true }); feed.click();
   check(Date.now() - w.pet.life.tipped < 5000, "после чаевых мамонт не наелся"); await sleep(5); said.add($("#joke").textContent); said.add(feed.textContent);
   check(names.length >= 50, "мало дел у мамонта: " + names.length);
