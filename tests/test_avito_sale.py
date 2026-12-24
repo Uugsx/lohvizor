@@ -1,8 +1,11 @@
 """Скидка на Avito: платить нужно меньше, чем написано в priceDetailed.value (наушники AKG, 24.12.2026)."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
+from lohvizor.db import Db
 from lohvizor.sources import avito
 
 
@@ -42,3 +45,12 @@ def test_unknown_sale_layout_is_kept_for_a_look():
     lot = price(470, iva=step({"component": "discountBadge", "payload": {"text": "376"}}))
     assert lot.price == 470 and "discountBadge" in lot.raw["price_step"]
     assert "price_step" not in price(470, iva=step({"component": "price", "payload": {"value": 470}})).raw
+
+
+def test_sale_details_reach_the_base(tmp_path):
+    db = Db(tmp_path / "a.sqlite3")
+    for lot in (price(470), price(470, iva=step({"component": "discountBadge", "payload": {"text": "376"}}))):
+        db.upsert_listing(lot.to_row(), "наушники akg", lot.price)
+        kept = json.loads(db.conn.execute("SELECT raw FROM listings").fetchone()["raw"])
+        assert list(kept) == (["price_step"] if "price_step" in lot.raw else [])
+    db.close()
