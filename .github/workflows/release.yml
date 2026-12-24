@@ -20,9 +20,7 @@ jobs:
       matrix:
         include:
           - {os: windows-2022, file: Lohvizor-Setup.exe}
-          # один и тот же файл на двух видах Маков: хватит того, который освободится
           - {os: macos-26, file: Lohvizor-Apple-Silicon.dmg}
-          - {os: macos-15, file: Lohvizor-Apple-Silicon.dmg}
           - {os: macos-15-intel, file: Lohvizor-Intel.dmg}
           - {os: ubuntu-22.04, file: Lohvizor-x86_64.AppImage}
     steps:
@@ -77,9 +75,36 @@ jobs:
           path: dist/${{ matrix.file }}
           if-no-files-found: error
 
-  release:
+  # основной Mac не дождался очереди: тот же файл собираем на другом виде Маков. В обычный день этого шага нет
+  spare:
     needs: build
-    if: always() && startsWith(github.ref, 'refs/tags/')  # один из двух Маков мог не дождаться очереди
+    if: always() && needs.build.result != 'success' && startsWith(github.ref, 'refs/tags/')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: сборка
+        run: |
+          pip install . "pyinstaller==6.22.3"
+          pyinstaller --noconfirm packaging/lohvizor.spec
+          codesign --verify --deep --strict "dist/Lot(h)vizor.app"
+          python packaging/smoke.py "dist/Lot(h)vizor.app/Contents/MacOS/Lohvizor"
+          mkdir build/dmg && cp -R "dist/Lot(h)vizor.app" build/dmg/ && ln -s /Applications build/dmg/Applications
+          hdiutil create -volname "Lot(h)vizor" -srcfolder build/dmg -format UDZO -ov dist/Lohvizor-Apple-Silicon.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spare-apple-silicon
+          overwrite: true
+          retention-days: 3
+          path: dist/Lohvizor-Apple-Silicon.dmg
+          if-no-files-found: error
+
+  release:
+    needs: [build, spare]
+    if: always() && startsWith(github.ref, 'refs/tags/')  # чего не хватает, скажет collect.sh
     runs-on: ubuntu-latest
     permissions:
       contents: write
