@@ -57,6 +57,7 @@ class Search:
     # свежесть: если выдача идёт по времени, обход рвётся, когда пошло сплошь знакомое
     known: Callable[[Listing], bool] | None = None
     stop_after: int = 0  # 0 — листать до limit
+    swap: bool = False  # ищут обмен: нужны и объявления без цены
 
     def source_query(self, key: str) -> SourceQuery:
         if key in ("olx", "avito"):

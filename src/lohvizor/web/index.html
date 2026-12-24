@@ -44,6 +44,7 @@
 <nav class="tabs">
   <button class="tab active" data-view="home">Поиск</button>
   <button class="tab" id="tab-resale" data-view="market">Что перепродать</button>
+  <button class="tab" data-view="swap">Обмен</button>
   <button class="tab" data-view="demand">Спрос</button>
   <button class="tab" data-view="saved">Сохранённое</button>
   <button class="tab" data-view="shops">Слежение</button>
@@ -137,6 +138,25 @@
     <p id="demand-at" class="muted"></p>
     <div id="demand-body"></div>
   </div></section>
+  <section id="view-swap" class="view"><div class="narrow">
+    <h2>Обмен</h2>
+    <p class="muted">Найду, кто готов меняться, оценю обе вещи и посчитаю, кто кому и сколько доплачивает.</p>
+    <form id="swap-form" class="swap-form">
+      <label class="fld"><span>Что отдаю</span><input id="swap-mine" list="swap-things" maxlength="100" autocomplete="off" placeholder="Например, iPhone 13 128"></label>
+      <button type="button" id="swap-flip" class="quiet" title="Поменять местами">⇄</button>
+      <label class="fld"><span>Что хочу</span><input id="swap-want" maxlength="200" autocomplete="off" placeholder="iPhone 15, Steam Deck или пусто"></label>
+      <button class="btn" id="swap-go">Найти обмен</button><button type="button" class="btn halt" id="swap-halt" hidden>Остановить</button>
+      <datalist id="swap-things"></datalist>
+    </form>
+    <p class="muted swap-hint">Не знаешь, на что поменять? Оставь «Что хочу» пустым: покажу всех, кому нужна твоя вещь. Несколько желаний пиши через запятую.</p>
+    <details class="more" id="swap-more"><summary>Город, площадки, своя оценка</summary><div class="swap-extra">
+      <label class="fld"><span>Город</span><input id="swap-city" list="swap-towns" maxlength="100" autocomplete="off" placeholder="вся страна"></label><datalist id="swap-towns"></datalist>
+      <label class="fld"><span id="swap-worth-name">Моя вещь стоит</span><input id="swap-worth" type="number" min="0" step="any" placeholder="посчитаю сам"></label>
+      <div id="swap-sites" class="swap-sites"></div></div></details>
+    <p id="swap-recent" class="examples" hidden></p>
+    <p id="swap-status" class="note" role="status"></p>
+    <div id="swap-body"></div>
+  </div></section>
   <section id="view-stock" class="view"><div id="stock" class="narrow"></div></section>
 
   <!-- ПЛОЩАДКИ -->
@@ -153,6 +173,9 @@
     <h2>Как найти дешевле</h2>
     <p>Во вкладке «Поиск» напиши товар коротко, например «iPhone 13 128», и нажми «Найти». «Обычная цена» показывает, за сколько его чаще всего продают. Фильтры над объявлениями сужают выдачу по цене, состоянию, продавцу и площадке, а «Скачать таблицей» сохраняет то, что видно, для Excel. Если объявление намного дешевле, сначала проверь продавца.</p>
     <p>Цену, состояние и город можно написать прямо в запросе: «iPhone 13 б/у до 5 млн сум Самарканд» или «Nexia 3 до 10000 у.е.». Они сразу станут фильтрами.</p>
+    <h2>Как найти обмен</h2>
+    <p>Открой «Обмен», впиши, что отдаёшь и что хочешь. Программа найдёт тех, кто пишет про обмен, оценит обе вещи по обычной цене и скажет, кто кому доплачивает: ты, тебе или ключ в ключ. Тех, кто против обмена, не покажет.</p>
+    <p>Не знаешь, на что поменять? Оставь «Что хочу» пустым: увидишь всех, кому нужна твоя вещь. «Текст продавцу» скопирует готовое сообщение, а «Следить за обменами» пришлёт новые варианты в Telegram. Доплата это оценка по объявлениям, окончательно решаете вы вдвоём.</p>
     <h2>Как получать новые объявления в Telegram</h2>
     <ol>
       <li>Под результатами поиска нажми «Подключить Telegram» и сделай три шага. Это нужно один раз.</li>
@@ -373,6 +396,7 @@
 <script src="/static/home.js"></script>
 <script src="/static/shops.js"></script>
 <script src="/static/demand.js"></script>
+<script src="/static/swap.js"></script>
 <script src="/static/pet.js"></script>
 <script src="/static/report.js"></script>
 </body>

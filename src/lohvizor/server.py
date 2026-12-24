@@ -51,6 +51,7 @@ from . import (
     sites,
     sources,
     stock,
+    swap,
     updates,
     upgrade,
 )
@@ -160,7 +161,7 @@ class CompareIn(BaseModel):
 
 
 FIELDS = {"name": "Название", "buy_rub": "Цена покупки", "extra_rub": "Вложено", "price_rub": "Цена", "price_min": "Цена от", "price_max": "Цена до",
-          "target": "Цена", "max_rub": "Цена до", "url": "Ссылка", "words": "Товар", "query": "Запрос", "q": "Запрос", "city": "Город", "stop": "Стоп-слова", "text": "Текст", "contact": "Контакт",
+          "target": "Цена", "max_rub": "Цена до", "url": "Ссылка", "words": "Товар", "query": "Запрос", "q": "Запрос", "mine": "Что отдаю", "want": "Что хочу", "mine_rub": "Своя оценка", "city": "Город", "stop": "Стоп-слова", "text": "Текст", "contact": "Контакт",
           "pages": "Страниц", "fixed": "За посылку", "per_kg": "За кг", "percent": "% от цены", "min": "Минимум", "weight_kg": "Вес по умолчанию, кг",
           "weight": "Вес", "days": "Дней в пути", "duty_limit": "Без пошлины до", "duty_rate": "Пошлина, %", "gain": "Прибыль", "budget_rub": "Бюджет"}
 
@@ -371,6 +372,29 @@ class WatchIn(BaseModel):
     condition: Literal["", "new", "used"] = ""
     private_only: bool = False
     gain: Amount | None = None  # охота: только выгодное, прибыль не меньше этой
+    swap: str = Field(default="", max_length=100)  # обмен: что отдаю взамен
+
+
+class SwapIn(BaseModel):
+    """Обмен: что отдаю, что хочу (можно пусто) и своя оценка вещи."""
+
+    mine: Annotated[str, AfterValidator(query_size)]
+    want: str = Field(default="", max_length=200)
+    sources: Keys
+    mine_rub: Amount | None = None
+    city: str = Field(default="", max_length=100)
+
+
+class SwapRow(BaseModel):
+    ask_rub: Amount = 0
+    value_rub: Amount = 0
+    side: Literal["", "you", "them", "both", "even"] = ""
+    amount_rub: Amount = 0
+
+
+class RecountIn(BaseModel):
+    mine_rub: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    rows: list[SwapRow] = Field(max_length=300)
 
 
 MAX_UPLOAD = 1_000_000_000
@@ -798,6 +822,25 @@ def create_app(cfg_path: str) -> FastAPI:
             return out
         return {"job": app.run_async("compare", fn)}
 
+    # ---------- обмен ----------
+    @api.post("/api/swap")
+    def find_swaps(payload: SwapIn) -> dict[str, Any]:
+        mine, want = payload.mine.strip(), swap.wanted(payload.want)
+        if not norm_text(mine) or nothing_asked(mine):
+            raise HTTPException(422, "напиши, что отдаёшь, например: iPhone 13 128")
+        if payload.want.strip() and not want:
+            raise HTTPException(422, "напиши, что хочешь взамен, или оставь поле пустым")
+        keys = [k for k in payload.sources if not REGISTRY[k].retail]
+        if not keys:
+            raise HTTPException(422, "в магазинах не меняются, выбери доску объявлений")
+        return {"job": app.run_async("swap", lambda job: swap.run(app.cfg, db(), app.fx, app.fetcher, app.relay, mine, want, keys,
+                                                                 payload.mine_rub or None, payload.city.strip(), job.add))}
+
+    @api.post("/api/swap/recount")
+    def recount_swaps(payload: RecountIn) -> list[dict[str, Any]]:
+        """Своя вещь оценена иначе: пересчитать доплаты без нового поиска."""
+        return swap.recount([r.model_dump() for r in payload.rows], payload.mine_rub)
+
     # ---------- скан ----------
     @api.post("/api/scan")
     def scan(payload: ScanIn) -> dict[str, Any]:
@@ -825,7 +868,7 @@ def create_app(cfg_path: str) -> FastAPI:
         j = app.jobs.get(jid)
         if not j:
             raise HTTPException(404, "нет такого задания")
-        if j.kind != "compare":  # обновление и сбор обрывать на середине нельзя
+        if j.kind not in ("compare", "swap"):  # обновление и сбор обрывать на середине нельзя
             raise HTTPException(409, "это задание не остановить")
         j.halt = True
         return {"ok": True}
@@ -1090,7 +1133,7 @@ def create_app(cfg_path: str) -> FastAPI:
         return [{"id": r["id"], "query": r["query"], "city": r["city"], "stop": r["stop"], "active": bool(r["active"]),
                  "sources": sub_sources(r), "price_min": r["price_min"], "price_max": r["price_max"],
                  "price_cur": r["price_cur"], "condition": r["condition"], "private_only": bool(r["private_only"]),
-                 "gain": r["gain"]}
+                 "gain": r["gain"], "swap": r["swap"] or ""}
                 for r in rows]
 
     @api.post("/api/watch")
@@ -1102,8 +1145,8 @@ def create_app(cfg_path: str) -> FastAPI:
             raise HTTPException(422, hunt.NO_HUNT)
         keys = ",".join(payload.sources)
         old = db().conn.execute("SELECT id FROM subs WHERE chat_id=? AND query=? AND source=? AND stop=? AND city=?"
-                                " AND (gain IS NOT NULL)=?",  # охота и обычное слежение живут рядом
-                                (chat, payload.query, keys, payload.stop, payload.city.strip(), int(bool(payload.gain)))).fetchone()
+                                " AND (gain IS NOT NULL)=? AND COALESCE(swap, '')=?",  # охота, обмен и обычное слежение живут рядом
+                                (chat, payload.query, keys, payload.stop, payload.city.strip(), int(bool(payload.gain)), payload.swap.strip())).fetchone()
         lo, hi = payload.price_min or None, payload.price_max or None
         if lo and hi and lo > hi:  # «от 500 до 100» значит «от 100 до 500», так же понимает бот
             lo, hi = hi, lo
@@ -1118,8 +1161,8 @@ def create_app(cfg_path: str) -> FastAPI:
                          (*terms, old["id"]))  # фильтры со страницы новее прежних
             return {"id": old["id"], "existed": True}
         cur = db().execute("INSERT INTO subs (chat_id, query, source, stop, city, price_min, price_max, price_cur, condition,"
-                           " private_only, gain, active, started) VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)",
-                           (chat, payload.query, keys, payload.stop, payload.city.strip(), *terms, int(time.time())))
+                           " private_only, gain, swap, active, started) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
+                           (chat, payload.query, keys, payload.stop, payload.city.strip(), *terms, payload.swap.strip() or None, int(time.time())))
         return {"id": cur.lastrowid, "existed": False}
 
     @api.delete("/api/watch/{sub_id}")

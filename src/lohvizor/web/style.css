@@ -494,3 +494,13 @@ html { overflow-x: clip; }
 @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { #garland i { display: none; } }
 .mammoth svg:has(.worn) .xhat { display: none; }
+/* обмен */
+.swap-form { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 10px; align-items: end; margin-top: 16px; } .swap-form .btn { min-height: 44px; padding: 0 24px; } .swap-form input { width: 100%; min-height: 44px; } .swap-form [hidden] { display: none; }
+#swap-go { background: var(--hot); color: var(--on-hot); } #swap-halt { background: var(--fill); color: var(--on-fill); } #swap-flip { font-size: 20px; min-height: 44px; }
+.swap-hint { margin: 10px 0 4px; font-size: 15px; } .swap-extra { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 12px 16px; padding: 8px 0 14px; } .swap-sites { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.swap-worth { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; padding: 16px 0; margin-top: 12px; border-top: 1px solid var(--line2); } .swap-worth > div { display: grid; gap: 2px; flex: 1 1 300px; } .swap-worth strong { font: 700 34px/1.1 var(--num); } .swap-worth input { width: 190px; }
+.swap-tools { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: end; padding: 14px 0; border-top: 1px solid var(--line); } .swap-tools .modes { display: flex; flex-wrap: wrap; } .swap-tools .modes small { opacity: .7; } .swap-tools .fld { max-width: 250px; }
+.swap-deal { display: grid; gap: 3px; width: 100%; padding: 8px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; font-size: 14px; } .swap-deal > strong { font-size: 18px; line-height: 1.2; } .swap-deal.even > strong, .swap-deal.get > strong, .swap-plus { color: var(--ok); } .swap-plus, .swap-minus { font-weight: 650; } .swap-minus { color: var(--bad); }
+.swap-tags { display: flex; flex-wrap: wrap; gap: 2px 12px; } .swap-deal q { overflow-wrap: anywhere; } .swap-text { width: 100%; margin: 8px 0; font: inherit; }
+#view-swap .lots { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); } #view-swap ul { padding-left: 20px; display: grid; gap: 6px; } #view-swap h2 { margin: 22px 0 12px; }
+@media (max-width: 720px) { .swap-form { grid-template-columns: 1fr; } #swap-flip { justify-self: start; min-height: 0; } .swap-extra { grid-template-columns: 1fr; } .swap-tools .modes button { flex: 1 1 45%; } }

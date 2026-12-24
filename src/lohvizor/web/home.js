@@ -87,6 +87,7 @@ function setCountry(code) {
   const was = state.dir; pickDir(...savedPair(), false); if (state.dir !== was) loadDeals(); // без своей пары берём площадку страны
   if ($("#view-markets").classList.contains("active")) loadMarkets(); // список магазинов страны другой
   if ($("#view-shops").classList.contains("active")) loadShops();
+  if ($("#view-swap").classList.contains("active")) loadSwap();
   if (home.last) renderHome(home.last);
 }
 function pickBoards() {
@@ -290,7 +291,7 @@ function lotCard(lot, typical) {
   const pic = outLink("lot-pic", "", lot.url); pic.tabIndex = -1; pic.setAttribute("aria-hidden", "true");
   if ((lot.images || [])[0]) pic.style.backgroundImage = cssUrl(lot.images[0]); else pic.textContent = "без фото";
   const b = el("div", "lot-body");
-  b.append(el("strong", "lot-price", cash(lot.price_rub)));
+  b.append(el("strong", "lot-price", lot.price_rub ? cash(lot.price_rub) : "Без цены"));
   const own = src(lot.source).currency;
   if (own !== home.cur && lot.price) b.append(el("span", "lot-own", plain(lot.price, lot.currency)));
   if (lot.copy) b.append(el("span", "tag warn", "похоже на копию"));
@@ -378,7 +379,7 @@ function watchBox(d) {
     } catch (e) { go.disabled = false; note.textContent = "Не получилось: " + e.message; }
   });
   const draw = () => { // за этим запросом уже следят: кнопка обновит условия, а не создаст второе слежение
-    const hunt = hunting.checked, old = list.find((w) => !!w.gain === hunt && w.query === d.query && w.sources.join(",") === d.keys.join(",")
+    const hunt = hunting.checked, old = list.find((w) => !w.swap && !!w.gain === hunt && w.query === d.query && w.sources.join(",") === d.keys.join(",")
       && (w.city || "") === (d.city || "").trim() && (w.stop || "") === (d.stop || ""));
     sums.hidden = !hunt; go.disabled = false;
     go.textContent = old ? (hunt ? "Обновить условия охоты" : "Обновить условия слежения") : hunt ? "Охотиться за " + name : "Следить за " + name;
@@ -924,6 +925,7 @@ async function loadSaved() {
     const money = (v) => plain(v, w.price_cur);
     if (w.price_min && w.price_max) terms.push(money(w.price_min) + " – " + money(w.price_max));
     else if (w.price_max) terms.push("до " + money(w.price_max)); else if (w.price_min) terms.push("от " + money(w.price_min));
+    if (w.swap) terms.unshift("обмен, отдаю: " + w.swap);
     if (w.gain) terms.unshift("охота, прибыль от " + money(w.gain));
     if (w.condition) terms.push({ new: "новое", used: "б/у" }[w.condition]);
     if (w.private_only) terms.push("только частники");
@@ -1010,7 +1012,7 @@ $("#home-cur").onchange = (e) => {
   refreshMoney(() => { home.cur = home.pref || state.sources.find((s) => s.country === home.country)?.currency || "RUB"; });
   renderRates(); if (home.last) renderHome(home.last);
   if (home.redrawCat) home.redrawCat();
-  const at = document.querySelector(".view.active").id, load = { "view-feed": loadFeed, "view-deals": loadDeals, "view-saved": loadSaved, "view-stock": loadStock, "view-shops": loadShops, "view-routes": loadRoutes, "view-demand": loadDemand }[at];
+  const at = document.querySelector(".view.active").id, load = { "view-feed": loadFeed, "view-deals": loadDeals, "view-saved": loadSaved, "view-stock": loadStock, "view-shops": loadShops, "view-routes": loadRoutes, "view-demand": loadDemand, "view-swap": loadSwap }[at];
   if (load) load(); // открытая вкладка сразу в новой валюте
   api("/api/settings", { method: "POST", body: JSON.stringify({ cur: home.pref }) }).catch((err) => { $("#home-status").textContent = "Валюта не запомнилась: " + err.message; });
 };

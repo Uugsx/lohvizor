@@ -47,6 +47,7 @@ The author only gets what you send with the “Report a problem” button.
 - **At home.** What sells well below the market and how much is left after costs.
 - **Abroad.** Countries compared with shipping, duty and your own routes ([docs/ROUTES.md](docs/ROUTES.md)).
 - **A whole category.** Scan a section of a site: the app finds the models and works out the profit.
+- **Swap.** Who is open to a swap, for what, and who adds how much cash. Not sure what you want? See everyone who needs your item.
 - **Demand.** Which models sell fast, in how many days, for how much, and where there is profit right now.
 - **My stock.** What you bought, spent and earned, with a forecast of the price and the time to sell.
 - **Listing text.** A title, a price and a description for the item you are selling.

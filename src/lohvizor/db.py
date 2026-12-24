@@ -121,7 +121,8 @@ CREATE TABLE IF NOT EXISTS subs (
   active INTEGER NOT NULL DEFAULT 0,
   started INTEGER NOT NULL DEFAULT 0,
   primed TEXT NOT NULL DEFAULT '',
-  gain REAL  -- охота: наименьшая прибыль в price_cur, NULL у обычного слежения
+  gain REAL,  -- охота: наименьшая прибыль в price_cur, NULL у обычного слежения
+  swap TEXT  -- обмен: что отдаю взамен, NULL у обычного слежения
 );
 
 CREATE TABLE IF NOT EXISTS sub_seen (
@@ -180,7 +181,7 @@ CREATE TABLE IF NOT EXISTS hidden (
 
 # столбцы, которых нет в базах до 1.2.5
 ADDED = (("listings", "look", "TEXT"), ("deals", "plan_rub", "REAL"), ("listings", "seller_id", "TEXT"), ("listings", "mark", "TEXT"), ("listings", "photo", "TEXT"),
-         ("subs", "gain", "REAL"), ("deals", "extra_rub", "REAL"), ("deals", "name", "TEXT"),
+         ("subs", "gain", "REAL"), ("subs", "swap", "TEXT"), ("deals", "extra_rub", "REAL"), ("deals", "name", "TEXT"),
          ("deals", "bought_at", "INTEGER"), ("deals", "sold_at", "INTEGER"))
 DEAL_STATUSES = ("work", "bought", "sold", "dropped")
 DEFAULT_MAX_AGE_DAYS = 14

@@ -84,7 +84,13 @@ def photo_url(photo: dict) -> str:
     return link.replace("{width}", "800").replace("{height}", "800")
 
 
-def parse_offer(offer: dict[str, Any], source: str = "olx") -> Listing | None:
+def swap_only(offer: dict) -> bool:
+    """Вместо цены продавец выбрал «Обмен»."""
+    return ((_param(offer, "price") or {}).get("value") or {}).get("type") == "exchange"
+
+
+def parse_offer(offer: dict[str, Any], source: str = "olx", swap: bool = False) -> Listing | None:
+    """swap: ищут обмен, тогда объявление без цены тоже нужно."""
     try:
         oid = str(offer["id"])
         url = offer.get("url") or ""
@@ -92,7 +98,7 @@ def parse_offer(offer: dict[str, Any], source: str = "olx") -> Listing | None:
     except KeyError:
         return None
     price, cur = price_of(offer)
-    if not title or not url or price is None:  # без цены арбитраж не считается
+    if not title or not url or (price is None and not (swap and swap_only(offer))):  # без цены арбитраж не считается
         return None
     loc = offer.get("location") or {}
     cat = offer.get("category") or {}
@@ -113,7 +119,7 @@ def parse_offer(offer: dict[str, Any], source: str = "olx") -> Listing | None:
         description=(offer.get("description") or "")[:2000],
         images=[u for u in map(photo_url, offer.get("photos") or []) if u][:5],
         published_at=offer.get("created_time") or "",
-        raw={"user_id": user.get("id"), "params": offer.get("params"), "promotion": offer.get("promotion")},
+        raw={"user_id": user.get("id"), "params": offer.get("params"), "promotion": offer.get("promotion"), **({"swap": True} if swap_only(offer) else {})},
     )
 
 
@@ -160,7 +166,7 @@ def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterat
         if not offers:
             return
         for offer in offers:
-            item = parse_offer(offer, site.key)
+            item = parse_offer(offer, site.key, True) if search.swap else parse_offer(offer, site.key)
             if item:
                 got += 1
                 yield item

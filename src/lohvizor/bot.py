@@ -31,6 +31,7 @@ from . import (
     shops,
     sites,
     stock,
+    swap,
     updates,
     zone,
 )
@@ -216,9 +217,32 @@ def price_to(value: float, src: str, dst: str, fx: Fx) -> float:
     return rub / unit
 
 
+def swap_of(sub: Any) -> str:
+    """Что отдают взамен. Пусто у обычного слежения."""
+    return (sub["swap"] or "") if "swap" in sub.keys() else ""  # noqa: SIM118 -- sqlite3.Row отдаёт значения
+
+
+def swap_lines(item: Listing) -> list[str]:
+    """Что продавец хочет взамен и кто доплачивает."""
+    offer = swap.terms(item)
+    out = [f"🔁 хочет: {cut(offer.wants, 90)}" if offer.wants else "🔁 готов меняться, рассмотрит варианты"]
+    if offer.pay in SIDES:
+        out.append(f"💵 {SIDES[offer.pay]}")
+    return out
+
+
+SIDES = {"you": "доплата с тебя", "them": "доплатит сам", "both": "доплата в любую сторону", "even": "без доплаты"}
+
+
 def matches(sub: Any, item: Listing, fx: Fx) -> bool:
     # тот же отбор, что в сравнении цен: без «куплю», чехлов, других моделей и игр к приставке
-    if not compare.relevant(item.title, sub["query"], split_words(sub["stop"])):
+    give = swap_of(sub)
+    if give and not swap.suits(item, give):
+        return False  # следим за обменом: продавец не меняется или хочет другое
+    if give and swap.anyone(sub["query"], give):
+        if compare.stopped(item.title, split_words(sub["stop"])) or not compare.for_sale(item.title.lower()):
+            return False
+    elif not compare.relevant(item.title, sub["query"], split_words(sub["stop"])):
         return False
     if consoles.asked(sub["query"]) and (cost := fx.to_rub(item.price, item.currency)) \
             and not consoles.only([(item, cost)], sub["query"], compare.is_broken):
@@ -304,6 +328,7 @@ def sub_text(sub: Any) -> str:
              f"площадки: {titles(sub_sources(sub)) or 'не выбраны'}",
              f"цена: {price_label(sub)}",
              *([f"🎯 охота: прибыль от {money(sub['gain'], sub['price_cur'])}"] if sub["gain"] else []),
+             *([f"🔁 обмен: отдаю {html.escape(swap_of(sub))}"] if swap_of(sub) else []),
              f"город: {html.escape(sub['city'] or 'любой')}",
              f"состояние: {CONDITIONS[sub['condition']]}",
              f"продавец: {'только частники' if sub['private_only'] else 'любой'}",
@@ -690,6 +715,7 @@ class Bot:
                   for v in ((None, None) if sub["gain"] else (sub["price_min"], sub["price_max"])))  # охоте нужен весь рынок
         search = simple_search(source, sub["query"], PAGE, lo, hi, city_id(sub["city"], source),
                                latin(sub["city"]))
+        search.swap = bool(swap_of(sub))
         twins = self.twins(sub, source)
         if not any(s["gain"] for s in twins):  # охоте нужен весь рынок, обычной подписке — только новые
             search.known = lambda item: self._known(item, twins)
@@ -713,7 +739,7 @@ class Bot:
     def query_key(self, sub: Any, source: str) -> tuple:
         """Подписки с одинаковым ключом делят один запрос к площадке."""
         limits = (None, None, "") if sub["gain"] else (sub["price_min"], sub["price_max"], sub["price_cur"])
-        return (norm_text(sub["query"]), *limits, city_id(sub["city"], source), latin(sub["city"]))
+        return (norm_text(sub["query"]), *limits, city_id(sub["city"], source), latin(sub["city"]), *(("swap",) if swap_of(sub) else ()))
 
     def twins(self, sub: Any, source: str) -> list[Any]:
         key = self.query_key(sub, source)
@@ -833,6 +859,12 @@ class Bot:
             tpl += f" Would you take {price}?" if abroad else f" Отдадите за {price}?"
         return tpl.replace("{title}", cut(title, 80))[:COPY_LIMIT]
 
+    def swap_text(self, give: str, item: Listing) -> str:
+        title = cut(item.title, 80)
+        if self.cfg.lang == "en" or item.source in world.SITES:
+            return f"Hi! Would you trade your {title} for my {give}? I can send photos."[:COPY_LIMIT]
+        return f"Здравствуйте! Интересует обмен: мой {give} на ваш {title}. Пришлю фото, всё расскажу."[:COPY_LIMIT]
+
     def pace(self, chat: str) -> None:
         """Карточки из параллельных обходов идут в чат по одной в секунду, без ответа 429."""
         with self._send_lock:
@@ -868,10 +900,11 @@ class Bot:
         if isinstance(got_at, (int, float)):
             # секунды от выдачи площадки до пуша: главная метрика скорости
             self.db.set_meta(f"latency:{item.source}", f"{max(0.0, time.time() - got_at):.1f}")
+        give = swap_of(sub)
         price = money(item.price, item.currency)
         if item.currency != self.home_cur() and rub:
             price += f" (≈ {self.cash(rub)})"
-        lines = [f"{'📉 Цена снижена' if old_price else '🎯 Охота' if deal else '🆕'} · {REGISTRY[item.source].title} · "
+        lines = [f"{'📉 Цена снижена' if old_price else '🎯 Охота' if deal else '🔁 Обмен' if give else '🆕'} · {REGISTRY[item.source].title} · "
                  f"{html.escape(cut(sub['query'], 60))}",
                  f"<b>{html.escape(cut(item.title, 120))}</b>", f"<b>{html.escape(price)}</b>"]
         if old_price:
@@ -881,7 +914,7 @@ class Bot:
                 item.seller, kind]
         lines.append(html.escape(cut(" · ".join(m for m in meta if m), 150)))
         # охота уже посчитала прибыль на этой площадке, вторая оценка рядом только путает
-        found = None if deal else best_deal(self.cfg, self.db, self.fx, item.title, item.price, item.currency, item.source)
+        found = None if deal or give else best_deal(self.cfg, self.db, self.fx, item.title, item.price, item.currency, item.source)
         if found:
             pair, sell = found
             way = f", {html.escape(pair.route)}" if pair.route else ""
@@ -890,7 +923,8 @@ class Bot:
                          if pair.profit_rub > 0 else "по похожим объявлениям прибыли нет")
         lines += [html.escape(f"{'⛔️' if f['level'] == 'bad' else '⚠️'} {f['label']}: {cut(f['quote'], 90)}")
                   for f in flags.public(item.title, item.description)]
-        local = flip_line(deal, self.cash) if deal else self.flip_text(sub, item, rub, items or [])
+        lines += [html.escape(x) for x in swap_lines(item)] if give else []
+        local = flip_line(deal, self.cash) if deal else "" if give else self.flip_text(sub, item, rub, items or [])
         if deal and not deal["doubtful"]:
             local += f"\n{TRUST[deal['trust']]}, похожих: {deal['like']}"
         if deal and deal.get("pace"):
@@ -907,7 +941,7 @@ class Bot:
             lines += ["", f"<i>{html.escape(cut(plain(item.description), 250))}</i>"]
         url = item.url.split("?")[0]
         rows = [[{"text": "🔗 Открыть", "url": url},
-                 {"text": "📋 Текст", "copy_text": {"text": self.seller_text(chat, item.title, item.source, money(start_price, item.currency) if start_price else "")}}],
+                 {"text": "📋 Текст", "copy_text": {"text": self.swap_text(give, item) if give else self.seller_text(chat, item.title, item.source, money(start_price, item.currency) if start_price else "")}}],
                 [button("✅ В работу", f"work:{item.uid}"), button("🙈 Скрыть", f"hide:{item.uid}")]]
         if seller_key(item):
             rows.append([button("🚫 Скрыть продавца", f"hs:{item.uid}")])

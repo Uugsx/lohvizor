@@ -482,7 +482,45 @@ async function issues() {
 }
 
 // без имён идут все части; с именами только названные: их можно гонять рядом, каждую со своей программой
-const parts = { russian, english, tabs, issues }, asked = process.argv.slice(3);
+/* раздел «Обмен»: поиск с желанием и без, доплаты, своя оценка, тот же экран по-английски */
+async function swap() {
+  for (const lang of ["ru", "en"]) {
+    const { w, d, errors } = await open(lang), $ = (q) => d.querySelector(q), all = (q) => [...d.querySelectorAll(q)];
+    const country = $("#home-country"); country.value = "UZ"; country.dispatchEvent(new w.Event("change")); await sleep(300);
+    $('.tab[data-view="swap"]').click(); await sleep(400);
+    const find = async (mine, want) => {
+      $("#swap-mine").value = mine; $("#swap-want").value = want; $("#swap-form").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true }));
+      for (let i = 0; i < 80 && !$(".swap-worth"); i++) await sleep(200);
+    };
+    $("#swap-form").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true })); await sleep(50);
+    check(/iPhone 13 128/.test($("#swap-status").textContent), "пустая форма обмена промолчала");
+    await find("iPhone 13 128GB", "iPhone 15");
+    const cards = () => all("#swap-body .swap-deal"), text = () => $("#swap-body").textContent;
+    check(cards().length >= 5, "обменов мало: " + cards().length + " " + $("#swap-status").textContent);
+    check(!/чёрный/.test(text()), "показан тот, кто против обмена");
+    check(!/undefined|NaN|null/.test(text()), "в обмене пустые числа: " + (text().match(/.{20}(undefined|NaN|null).{20}/) || [])[0]);
+    if (lang === "en") {
+      const left = new Set(); const walk = d.createTreeWalker($("#view-swap"), 4);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (/[а-яё]/i.test(n.textContent) && !n.parentElement.closest(".lot-title,.lot-meta,.lot-place,textarea,.watch ol")) left.add(n.textContent.trim().slice(0, 80));
+      check(!left.size, "в «Обмене» не переведено: " + [...left].join(" | ")); check(!errors.length, errors.join("\n")); w.close(); continue;
+    }
+    check(/Готовы меняться: 2/.test(text()) && /хочет именно твою вещь/.test(text()) && /Магазины, берут вещь в зачёт: 1/.test(text()), "группы обмена: " + text().slice(0, 300));
+    check(/Без цены/.test(text()), "обмен без цены потерялся");
+    const press = (name) => all(".swap-tools .modes button").find((b) => b.textContent.startsWith(name)).click();
+    press("Мне доплатят"); check(!cards().some((c) => c.classList.contains("pay")), "фильтр доплаты не сработал"); press("Все");
+    const before = $(".swap-deal.pay strong").textContent; $(".swap-worth input").value = "1000000"; $(".swap-worth").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true })); await sleep(400);
+    check($(".swap-deal.pay strong").textContent !== before && /твоя оценка/.test(text()), "своя оценка не пересчитала доплату");
+    $(".swap-worth").remove(); await find("iPhone 13 128GB", "");
+    check(/PlayStation 5 Slim/.test(text()) && /Xiaomi 15/.test(text()) && !/Steam Deck/.test(text()), "без желания показано не то: " + text().slice(0, 300));
+    check(all("#swap-recent button").length === 2, "недавние обмены не запомнились");
+    $("#swap-flip").click(); check($("#swap-want").value === "iPhone 13 128GB", "стрелка не меняет местами");
+    country.value = "RU"; country.dispatchEvent(new w.Event("change")); await sleep(300);
+    check(!$("#swap-body").children.length && all("#swap-sites input").some((i) => i.value === "avito"), "сменили страну, а обмены прежние");
+    check(!errors.length, errors.join("\n")); w.close();
+  }
+}
+
+const parts = { russian, english, tabs, issues, swap }, asked = process.argv.slice(3);
 for (const name of asked.length ? asked : Object.keys(parts)) await parts[name]();
 if (problems.length) {
   console.log("Страница: найдено " + problems.length);
