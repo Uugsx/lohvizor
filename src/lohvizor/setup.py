@@ -111,7 +111,7 @@ def wait_chat(tg: Any, code: str, timeout: float = LINK_TIMEOUT) -> str | None:
 
 def ask_token() -> tuple[str, str] | None:
     """Токен и имя бота. Ввод скрыт, пустая строка пропускает шаг."""
-    echo("\nНужен свой бот, это минута:\n"
+    echo("\nНужен свой бот, это займёт минуту:\n"
           "  1. Открой в Telegram https://t.me/BotFather и отправь /newbot\n"
           "  2. Придумай имя и адрес, который кончается на bot\n"
           "  3. Скопируй токен вида 123456:ABC и вставь сюда\n"

@@ -460,7 +460,7 @@ function resellCard(x, first) {
   c.append(el("p", null, "Купить на " + src(x.buy).title + " примерно за " + cash(d.buy_rub) + ", продать на " + src(x.sell).title + " примерно за " + cash(d.sell_rub) + "."));
   if (x.doubtful || d.margin >= 1) c.append(el("p", "tag warn", "Слишком выгодно. Открой объявления и проверь, что это один и тот же товар."));
   if (d.route && d.shipping_rub) c.append(el("p", "muted", "Везёт: " + d.route + (d.days ? ", " + d.days + " дн." : "")));
-  if (d.no_duty) c.append(el("p", "note", "Ставку ввоза в эту страну программа не знает. Впиши свой процент пошлины."));
+  if (d.no_duty) c.append(el("p", "note", "Пошлину этой страны программа не знает. Впиши свой процент."));
   const more = el("details"); more.append(el("summary", null, "Как посчитано"), calcList(d)); c.append(more);
   return c;
 }
@@ -510,7 +510,7 @@ function offerLine(lot, d) {
 function repairBlock(found) {
   const list = found.flatMap((m) => m.repairs || []), box = el("details", "repair"), cost = el("input"), grid = el("div", "lots"), l = el("label", "fld");
   cost.type = "number"; cost.min = 0; cost.step = "any"; cost.placeholder = "0"; cost.id = "repair-cost"; cost.value = saved("repair");
-  l.append(el("span", null, "Ремонт обойдётся в, " + (CUR_SIGN[home.cur] || home.cur)), cost);
+  l.append(el("span", null, "Цена ремонта, " + (CUR_SIGN[home.cur] || home.cur)), cost);
   const draw = () => {
     const spend = (Number(cost.value) || 0) * (home.rates[home.cur] || 1);
     const pass = list.map((x) => ({ ...x, left: x.deal.sell_rub - x.deal.buy_rub - spend })).filter((x) => x.left > 0).sort((a, b) => b.left - a.left).slice(0, 12);
@@ -778,7 +778,7 @@ function renderHome(d) {
 function autoBox() {
   const l = el("label", "check auto"), i = el("input"), t = el("span", null, "Включать Lot(h)vizor вместе с компьютером, чтобы бот работал сам");
   i.type = "checkbox"; i.disabled = true; l.append(i, t);
-  const note = el("p", "muted", "Бот пишет, пока компьютер включён и не спит. Как сделать круглосуточно, написано в «Помощи».");
+  const note = el("p", "muted", "Бот пишет, пока компьютер включён и не спит. Как сделать, чтобы он работал круглосуточно, написано в «Помощи».");
   api("/api/autostart").then((r) => { i.checked = r.on; i.disabled = false; }).catch((e) => { note.textContent = "Автозапуск недоступен: " + e.message; });
   i.onchange = async () => {
     i.disabled = true;
@@ -1060,7 +1060,7 @@ async function advertBox(x) {
   const copy = (label, from) => { const b = button("quiet", label, async () => { try { await navigator.clipboard.writeText(from.value); b.textContent = "Скопировано"; } catch (e) { from.focus(); from.select(); } setTimeout(() => { b.textContent = tr(label); }, 1500); }); return b; };
   const acts = el("div", "saved-act"); acts.append(copy("Скопировать название", title), copy("Скопировать текст", text), button("quiet", "Закрыть", () => box.remove()));
   box.append(el("h3", null, "Объявление о продаже"), prices, note, ask, fld("Название", title), fld("Текст, можно править", text));
-  if (d.fair_rub && (x.buy_rub || 0) + (x.extra_rub || 0) > d.quick_rub) note.after(el("p", "note", "Ты вложил " + cash((x.buy_rub || 0) + (x.extra_rub || 0)) + ": за быструю цену уйдёшь в минус."));
+  if (d.fair_rub && (x.buy_rub || 0) + (x.extra_rub || 0) > d.quick_rub) note.after(el("p", "note", "Ты вложил " + cash((x.buy_rub || 0) + (x.extra_rub || 0)) + ": при быстрой продаже уйдёшь в минус."));
   if (d.topics.length) { const p = el("p", "muted", "В похожих объявлениях пишут: "); d.topics.forEach((k, i) => { if (i) p.append(", "); p.append(el("span", null, k)); }); p.append("."); box.append(p); }
   box.append(el("p", "muted", "Фото сделай сам: чужие снимки отпугивают покупателей."), acts);
   return box;
@@ -1131,7 +1131,7 @@ function drawSites(rows) {
     r.append(name, info, tag);
   });
   if (hidden.children.length) {
-    shut.append(el("summary", null, "Не пускают программы: " + hidden.children.length), el("p", "muted", "Эти сайты отказывают программам и просят подтвердить, что ты человек. Lot(h)vizor пробует обход через читалку и переводчик, а если не выходит — смотри их сам в браузере. Иногда они открываются снова, тогда площадка вернётся в список."), hidden);
+    shut.append(el("summary", null, "Не пускают программы: " + hidden.children.length), el("p", "muted", "Эти сайты отказывают программам и просят подтвердить, что ты человек. Lot(h)vizor пробует обход через читалку и переводчик, а если не выходит, смотри их сам в браузере. Иногда они открываются снова, тогда площадка вернётся в список."), hidden);
     t.append(shut);
   }
   $("#sites").replaceChildren(t);

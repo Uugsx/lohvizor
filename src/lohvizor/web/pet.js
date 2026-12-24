@@ -55,7 +55,7 @@ const ACTS = {
   meditate: { kind: "rest", s: 8, say: ["Ом-м-м. Отпускаю переплату"], shut: 1, bare: 1, by: shape("M40 138h110v4h-110z", INK), move: [["body", ["translateY(-6%)", "translateY(-15%)", "translateY(-6%)"], 2600]], pose: [["legs", "scaleY(.4)"]], give: { rest: 12, joy: 5 } },
   grass: { kind: "eat", s: 7, say: ["Жую траву. Бесплатно и без доставки", "Хрум-хрум. Местная, самовывоз"], bare: 1, by: fx("gone", 7000, 0, line("M156 140q-3-14-9-18M163 140v-24M170 140q3-14 9-18M176 140q5-8 10-10", GRASS, 4)), move: [CHEW], give: { food: 25, belly: 1 } },
   tag: { kind: "eat", s: 6, say: ["Съел ценник. Теперь даром", "Ценник вкусный, а цена нет"], bare: 1, by: fx("gone", 6000, 0, shape("M154 108h20l7 8v25h-34v-25z", RED) + dot(164, 115, 3, INK) + shape("M152 123h24v10h-24z", "#fff")), move: [CHEW], give: { food: 15, belly: 1 } },
-  melon: { kind: "eat", s: 7, say: ["Арбуз! Не с рук, из огорода"], bare: 1, by: fx("gone", 7000, 0, shape("M144 116h48q-2 24-24 25-22-1-24-25z", GRASS) + shape("M149 116h38q-2 18-19 19-17-1-19-19z", RED) + dot(161, 122, 1.8, INK) + dot(169, 126, 1.8, INK) + dot(176, 121, 1.8, INK)), move: [CHEW], give: { food: 30, belly: 1 } },
+  melon: { kind: "eat", s: 7, say: ["Арбуз! Не с рук, а с огорода"], bare: 1, by: fx("gone", 7000, 0, shape("M144 116h48q-2 24-24 25-22-1-24-25z", GRASS) + shape("M149 116h38q-2 18-19 19-17-1-19-19z", RED) + dot(161, 122, 1.8, INK) + dot(169, 126, 1.8, INK) + dot(176, 121, 1.8, INK)), move: [CHEW], give: { food: 30, belly: 1 } },
   cake: { kind: "eat", s: 7, say: ["Тортик. У меня день рождения каждый четверг"], bare: 1, by: fx("gone", 7000, 600, shape("M146 120h44v21h-44z", "#fff") + shape("M146 120h44v7q-5 5-11 0-5 5-11 0-5 5-11 0-6 5-11 0z", RED) + line("M168 119v-10", INK, 3) + dot(168, 105, 3, RED)), worn: shape("M112 10l14-30 16 27z", WATER) + dot(126, -20, 4, RED), move: [CHEW], give: { food: 25, joy: 10, belly: 1 } },
   noodles: { kind: "eat", s: 7, say: ["Лапша. С ушей снял, продавец навешал"], bare: 1, by: shape("M146 122h46q-3 19-14 19h-18q-11 0-14-19z", RED) + fx("bob", 900, 0, line("M156 121q4-12 0-22M165 121q-4-12 0-24M174 121q4-12 0-22M182 121q-3-10 0-18", BONE, 3.5)), move: [CHEW], give: { food: 30, belly: 1 } },
   drink: { kind: "eat", s: 6, say: ["Пью из ведра. Ведро б/у, торг уместен"], bare: 1, by: shape("M146 118h38l-5 23h-28z", "#8b8f94") + shape("M149 118h32v4h-32z", WATER), move: [["trunk", ["rotate(-4deg)", "rotate(-4deg) scaleY(.93)", "rotate(-4deg)"], 700]], give: { food: 8, belly: 1 } },
@@ -99,7 +99,7 @@ const ACTS = {
   spy: { kind: "mood", s: 7, say: ["Я не мамонт, я обычный покупатель"], worn: dot(145, 58, 13, "none", INK) + dot(168, 58, 9, "none", INK) + line("M158 58h2M132 55l-16-4", INK, 3) + shape("M150 78q12-10 24 0 10-4 12 3-10 7-24 2-14 5-24-2 2-7 12-3z", INK), move: [there(-90, 7000), ...MARCH], give: { joy: 9 } },
   snow: { kind: "mood", s: 8, say: ["Снег! Наконец-то нормальная погода"], by: snow, worn: shape("M106 14q22-26 48 2l-3 6q-22-10-42 0z", RED) + dot(128, -6, 6, "#fff"), move: [["body", ["none", "rotate(1.5deg)", "rotate(-1.5deg)", "none"], 160]], give: { joy: 10 } },
   rain: { kind: "mood", s: 8, say: ["Дождь. А вот зонт за полцены"], bare: 1, by: rain, worn: line("M128 14v-20", INK, 4) + shape("M62 2q66-56 132 0-11-7-22 0-11-7-22 0-11-7-22 0-11-7-22 0-11-7-22 0-11-7-22 0z", RED), give: { joy: 2 } },
-  cry: { kind: "mood", s: 6, say: ["Внёс предоплату. Прадедушка. Не дождался"], shut: 1, by: fx("spray", 1100, 0, drop(150, 72)) + fx("spray", 1100, 500, drop(140, 74)) + shape("M136 139q20-5 44 0v3h-44z", WATER), move: [["body", ["none", "translateY(1.5%)", "none"], 500]], give: { joy: -4 } },
+  cry: { kind: "mood", s: 6, say: ["Прадедушка внёс предоплату. До сих пор ждёт"], shut: 1, by: fx("spray", 1100, 0, drop(150, 72)) + fx("spray", 1100, 500, drop(140, 74)) + shape("M136 139q20-5 44 0v3h-44z", WATER), move: [["body", ["none", "translateY(1.5%)", "none"], 500]], give: { joy: -4 } },
   mouse: { kind: "mood", s: 5, say: ["Мышь! Нет, компьютерная. Нет, живая!"], by: fx("dash", 2500, 0, shape("M196 140q2-14 18-13 12 1 13 13z", "#8b8f94") + dot(202, 129, 4, "#8b8f94") + dot(202, 135, 1.6, INK) + line("M227 138q12 0 14-8", "#8b8f94", 2.5)), move: [["body", ["none", "translateY(-15%)", "none"], 420], ["trunk", ["rotate(-80deg)", "rotate(-115deg)", "rotate(-80deg)"], 300]], give: { joy: -3 } },
   love: { kind: "mood", s: 5, say: ["Люблю тебя. И скидки. Скидки сильнее"], by: fx("rise", 1600, 0, heart(172, 34)) + fx("rise", 1600, 500, heart(188, 52)) + fx("rise", 1600, 1000, heart(156, 18)), move: [ROCK], give: { joy: 12 } },
   party: { kind: "mood", s: 6, say: ["Праздник! Никто сегодня не развёл"], by: party, worn: shape("M112 10l14-30 16 27z", WATER) + dot(126, -20, 4, RED), pose: UP, move: [JUMP], give: { joy: 16 } },
@@ -242,7 +242,7 @@ new MutationObserver(() => {
   const busy = $("#home-status").classList.contains("busy");
   if (busy === searching) return;
   searching = busy; clearTimeout(nextTimer);
-  if (busy) { halt(); say("Иду по следу дешёвых цен"); return; }
+  if (busy) { halt(); say("Иду по следу низких цен"); return; }
   setTimeout(() => {
     if (searching || act) return;
     const found = document.querySelector("#home-results .lot, #view-home .lot");

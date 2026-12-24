@@ -442,7 +442,7 @@ def compare_text(data: dict[str, Any], cash: Callable[[float | None], str] = mon
                      f"{cash(d['profit_rub'])} ({d['margin'] * 100:.0f}%), {way}"
                      + (". Слишком выгодно: проверь, что это один и тот же товар" if x.get("doubtful") else ""))
     if good:
-        lines.append("<i>Цены из объявлений, реальная продажа обычно дешевле</i>")
+        lines.append("<i>Это цены из объявлений, продают обычно дешевле</i>")
     return "\n".join(lines)
 
 

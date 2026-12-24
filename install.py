@@ -33,7 +33,7 @@ def main():
             say("Не вышло. На Debian и Ubuntu сначала: sudo apt install python3-venv",
                 "Failed. On Debian and Ubuntu first run: sudo apt install python3-venv")
             return 1
-    say("Ставлю зависимости, это пара минут…", "Installing dependencies, this takes a couple of minutes…")
+    say("Ставлю зависимости, это займёт пару минут…", "Installing dependencies, this takes a couple of minutes…")
     if subprocess.call([str(PYTHON), "-m", "pip", "install", "-q", "--disable-pip-version-check",
                         "-e", str(ROOT)]):
         say("Зависимости не установились, причина выше.", "Dependencies failed to install, see above.")

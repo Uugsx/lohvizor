@@ -173,7 +173,7 @@ async function showComparables(uid, host) {
     const facts = [many(f.count, "объявление", "объявления", "объявлений"),
       many(f.towns, "город", "города", "городов"), many(f.sites, "площадка", "площадки", "площадок")];
     if (f.same_photo) facts.push("фото повторяется ещё в " + f.same_photo);
-    if (f.since) facts.push("у нас с " + new Date(f.since * 1000).toLocaleDateString(LOCALE));
+    if (f.since) facts.push("в базе с " + new Date(f.since * 1000).toLocaleDateString(LOCALE));
     inside.append(el("div", "meta", "Продавец: " + facts.join(" · ")));
     if (f.dealer) inside.append(el("div", "meta warn", "Похоже на перекупщика: столько разного в стольких городах. Торгуйся смелее и сверяй фото."));
   }
