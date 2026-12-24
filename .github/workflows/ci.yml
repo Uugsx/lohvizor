@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, "fix/**", "feat/**", "release/**"]  # Windows проверяем до слияния, а не после
   pull_request:
   workflow_dispatch:  # полный прогон вручную: Actions → ci → Run workflow
 
@@ -18,11 +18,9 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         python-version: ["3.11", "3.12", "3.13"]
-        # минута macOS в приватном репозитории стоит как десять минут Linux: для PR хватает
-        # Linux и Windows, macOS проверяется после слияния в main и при ручном запуске
-        include: ${{ fromJSON(github.event_name == 'pull_request'
-          && '[{"os":"windows-latest","python-version":"3.12"}]'
-          || '[{"os":"windows-latest","python-version":"3.12"},{"os":"macos-26","python-version":"3.12"}]') }}
+        # Mac проверяется отдельно, в mac.yml: свободных Маков у GitHub часто нет, и ждать их здесь незачем
+        include:
+          - {os: windows-latest, python-version: "3.12"}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
