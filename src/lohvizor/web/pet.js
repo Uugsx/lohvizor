@@ -108,12 +108,20 @@ const ACTS = {
   ghost: { kind: "mood", s: 6, say: ["Призрак старой цены. Бу!"], by: fx("flit", 6000, 0, shape("M176 62V38q0-17 14-17t14 17v24l-5-5-4 5-5-5-5 5-4-5z", "#fff") + dot(185, 37, 2.6, INK) + dot(195, 37, 2.6, INK)), move: [["body", ["rotate(-2deg)", "rotate(2deg)", "rotate(-2deg)"], 110]], give: { joy: -2 } },
 };
 
+/* просит на еду: это про чаевые автору, поэтому только пока есть страница для них */
+const BOWL = shape("M144 122h48q-3 19-15 19h-18q-12 0-15-19z", RED) + line("M142 122h52", INK, 3), DREAM = dot(178, 34, 4, "#fff") + dot(187, 22, 6, "#fff") + dot(206, -2, 19, "#fff");
+Object.assign(ACTS, {
+  beg: { kind: "beg", s: 11, say: ["Жрать хочу. Скинь на травку", "Миска пустая. Намёк понятен?"], bare: 1, by: BOWL + DREAM + fx("bob", 1400, 0, coin(206, -2, 11)), pose: SQUAT, move: [["trunk", ["rotate(-10deg)", "rotate(-45deg)", "rotate(-10deg)"], 1100]] },
+  starve: { kind: "beg", s: 11, say: ["Падаю от голода. Спасёт монетка", "Ищу цены на голодный желудок"], bare: 1, shut: 1, by: BOWL + fx("fall", 2600, 0, coin(168, 116)), pose: LIE, move: [["tail", ["none", "rotate(16deg)", "none"], 900]] },
+  knock: { kind: "beg", s: 9, say: ["Стучу миской. Мамонт не кормлен!", "Программа бесплатная, а трава нет"], bare: 1, by: fx("shake", 260, 0, BOWL), move: [["trunk", ["rotate(-8deg)", "rotate(10deg)", "rotate(-8deg)"], 260], ROCK] },
+});
+
 /* ---------- жизнь ---------- */
 const beast = $("#mammoth"), BODY = beast.querySelector("svg"), CALM = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const PARTS = { me: [beast], body: [BODY], trunk: [...BODY.querySelectorAll(".trunk")], tail: [...BODY.querySelectorAll(".tail")], ear: [...BODY.querySelectorAll(".ear")],
   legs: [...BODY.querySelectorAll(".leg")], legsA: [...BODY.querySelectorAll(".leg.a")], legsB: [...BODY.querySelectorAll(".leg.b")],
   hind: [BODY.querySelectorAll(".leg.a")[1]], front: [BODY.querySelectorAll(".leg.b")[1]] };
-const life = { food: 70, rest: 80, joy: 70, belly: 0, piles: 0, cleaned: 0, born: Date.now(), at: Date.now() };
+const life = { food: 70, rest: 80, joy: 70, belly: 0, piles: 0, cleaned: 0, born: Date.now(), at: Date.now(), tipped: 0 };
 try { Object.entries(JSON.parse(localStorage.getItem("mammoth")) || {}).forEach(([k, v]) => { if (k in life && Number.isFinite(v)) life[k] = v; }); } catch { /* запись испорчена: начинаем заново */ }
 const level = (v) => Math.max(0, Math.min(100, v));
 function age() { // пока программа закрыта, он тоже живёт: голодает и скучает, но отсыпается
@@ -123,7 +131,7 @@ function age() { // пока программа закрыта, он тоже ж
 }
 function save() { try { localStorage.setItem("mammoth", JSON.stringify(life)); } catch { /* память закрыта: живёт до перезагрузки */ } }
 
-let act = null, running = [], actTimer = 0, nextTimer = 0, bag = [], pokes = 0, lastPoke = 0, menuTimer = 0;
+let act = null, running = [], actTimer = 0, nextTimer = 0, bag = [], pokes = 0, lastPoke = 0, menuTimer = 0, sinceBeg = 4;
 const any = (list) => list[Math.floor(Math.random() * list.length)];
 function say(text, loud) { const p = $("#joke"); p.setAttribute("aria-live", loud ? "polite" : "off"); p.textContent = text; }
 function run(nodes, frames, opts) {
@@ -155,10 +163,11 @@ function finish(a) {
 }
 function choose() { // сначала нужда, потом настроение: каждое дело из мешка по разу, чтобы не повторяться
   const kind = (k) => any(Object.keys(ACTS).filter((n) => ACTS[n].kind === k)), hour = new Date().getHours(), night = hour >= 23 || hour < 6;
+  if (TIPS && ++sinceBeg >= BEG_EVERY && Date.now() - life.tipped > FED_FOR) { sinceBeg = 0; return kind("beg"); }
   if (life.belly >= 2 && life.piles < MAX_PILES) return "poop";
   if (life.food < 25 && Math.random() < .6) return kind("eat");
   if ((life.rest < 20 || night) && Math.random() < .5) return "sleep";
-  if (!bag.length) bag = Object.keys(ACTS).filter((n) => n !== "poop").sort(() => Math.random() - .5);
+  if (!bag.length) bag = Object.keys(ACTS).filter((n) => n !== "poop" && ACTS[n].kind !== "beg").sort(() => Math.random() - .5);
   return bag.pop();
 }
 const away = () => document.hidden || !$("#view-home").classList.contains("active") || $("#home-status").classList.contains("busy") || beast.getBoundingClientRect().bottom < 0;
@@ -192,9 +201,16 @@ CARE.forEach(([label, kind, need]) => {
   b.onclick = () => { openMenu(); clearTimeout(nextTimer); play(kind === "rest" ? "sleep" : any(Object.keys(ACTS).filter((n) => ACTS[n].kind === kind && n !== act)), true); };
   menu.append(b);
 });
-const TIPS = ""; // страница автора для чаевых, вида https://…: пока пусто, кнопок нет
+const TIPS = "https://github.com/sponsors/Uugsx"; // страница автора для чаевых: если пусто, кнопок нет и мамонт не просит
+const BEG_EVERY = 5, FED_FOR = 7 * 864e5; // просит каждое пятое дело, а после перехода на страницу неделю молчит
 function tipLink() { const a = outLink("", "Дать на чай", TIPS); a.title = "Откроется страница автора в браузере"; return a; }
-if (TIPS) { menu.append(tipLink()); $("#tips").hidden = false; $("#tips").append(tipLink()); }
+if (TIPS) {
+  const feed = tipLink(); feed.id = "pet-feed"; feed.textContent = "Скинуть мамонту на еду"; feed.title = "Чаевые автору программы. Откроется страница в браузере";
+  $("#joke").after(feed); $("#tips").hidden = false; $("#tips").append(tipLink());
+  document.querySelectorAll("#pet-feed, #tips a").forEach((a) => a.addEventListener("click", () => {
+    life.tipped = Date.now(); clearTimeout(nextTimer); play("love"); say("Скинешь, и я сыт. Не скинешь, всё равно ищу", true); save();
+  }));
+}
 const facts = el("span"); menu.append(facts);
 function meters() {
   menu.querySelectorAll(".need").forEach((b) => { const v = Math.round(life[b.dataset.need]); b.style.setProperty("--v", v + "%"); b.title = v + " %"; });

@@ -831,6 +831,16 @@ function drawUpdate(u) {
   }));
 }
 const checkUpdate = () => api("/api/update").then(drawUpdate).catch((e) => console.warn(e)); // нет сети: молчим
+$("#btn-check-update").onclick = async (e) => {
+  const b = e.currentTarget, note = $("#update-note"); b.disabled = true; note.textContent = "Проверяю…";
+  try {
+    const u = await api("/api/update", { method: "POST", body: JSON.stringify({ check: true }) });
+    drawUpdate(u);
+    note.textContent = u.failed ? "Не получилось спросить GitHub. Проверь интернет и попробуй позже." : u.version ? "Вышла версия " + u.version : "У тебя последняя версия: " + u.current;
+    if (u.version && !u.failed) { $("#drawer").classList.remove("open"); $("#update").scrollIntoView({ block: "center" }); $("#update .btn")?.focus(); }
+  } catch (err) { note.textContent = "Не получилось: " + err.message; }
+  b.disabled = false;
+};
 
 const STEP = { work: "Присматриваюсь", bought: "Куплено", sold: "Продано" };
 async function loadSaved() {

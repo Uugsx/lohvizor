@@ -86,3 +86,29 @@ def test_off_and_skip(tmp_path, monkeypatch):
     said = []
     assert not updates.tick(api.lohvizor.db, said.append)
     api.lohvizor.db.close()
+
+
+def test_check_by_hand(tmp_path, monkeypatch):
+    asked = []
+    clock = [4e9]
+    monkeypatch.setattr(updates.time, "time", lambda: clock[0])
+    api = server.create_app(str(yaml_cfg(tmp_path)))
+    client = TestClient(api)
+    client.get("/api/update")
+    monkeypatch.setattr(updates, "latest", lambda: asked.append(1) or NEW)
+    clock[0] += 60
+    assert client.get("/api/update").json()["version"] == ""  # сутки не прошли
+    client.post("/api/update", json={"skip": "99.0.1"})
+    now = client.post("/api/update", json={"check": True}).json()
+    assert now["version"] == "99.0.1" and not now["hidden"] and not now["failed"]
+    client.post("/api/update", json={"check": True})
+    assert len(asked) == 1  # подряд GitHub не дёргаем
+
+    def down():
+        raise requests.ConnectionError
+    monkeypatch.setattr(updates, "latest", down)
+    clock[0] += 60
+    assert client.post("/api/update", json={"check": True}).json()["failed"]
+    monkeypatch.setattr(updates, "latest", lambda: NEW)
+    assert not client.post("/api/update", json={"check": True}).json()["failed"]  # после отказа можно сразу
+    api.lohvizor.db.close()

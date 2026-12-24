@@ -21,6 +21,7 @@ from .db import Db
 LATEST = "https://api.github.com/repos/Uugsx/lohvizor/releases/latest"
 PAGE = "https://github.com/Uugsx/lohvizor/releases"
 AGAIN = 86400       # спрашиваем раз в сутки
+BY_HAND = 20        # кнопкой можно чаще, но не чаще, чем раз в столько секунд: GitHub не любит частых вопросов
 AFTER_FAIL = 3600   # не ответили: через час, а не при каждом открытии страницы
 TICK = 1800
 TIMEOUT = 8
@@ -63,22 +64,23 @@ def enabled(db: Db) -> bool:
     return db.get_meta("update_off") != "1"
 
 
-def state(db: Db, ask: bool = True) -> dict[str, Any]:
-    """Что показать странице. ask: спросить GitHub, если давно не спрашивали."""
+def state(db: Db, ask: bool = True, by_hand: bool = False) -> dict[str, Any]:
+    """Что показать странице. ask: спросить GitHub, если давно не спрашивали. by_hand: человек нажал кнопку, спросить сейчас."""
     on = enabled(db)
     known = json.loads(db.get_meta("update") or "{}")
     now = time.time()
-    if on and ask and not 0 <= now - known.get("asked", 0) < known.get("wait", 0):
+    quiet = BY_HAND if by_hand and known.get("wait") == AGAIN else 0 if by_hand else known.get("wait", 0)
+    if (by_hand or on and ask) and not 0 <= now - known.get("asked", 0) < quiet:
         try:
             known = {**latest(), "asked": now, "wait": AGAIN}
         except (requests.RequestException, ValueError, AttributeError) as exc:  # нет сети: не повод мешать человеку
             print(f"новую версию проверить не удалось: {type(exc).__name__}")
             known = {**known, "asked": now, "wait": AFTER_FAIL}
         db.set_meta("update", json.dumps(known))
-    fresh = on and number(known.get("version", "")) > number(__version__)
-    return {"can": bool(fresh and known.get("sha") and upgrade.target()), "on": on, "current": __version__, "version": known.get("version", "") if fresh else "",
+    fresh = (on or by_hand) and number(known.get("version", "")) > number(__version__)
+    return {"can": bool(on and fresh and known.get("sha") and upgrade.target()), "on": on, "current": __version__, "version": known.get("version", "") if fresh else "",
             "file": known.get("file", "") if fresh else "", "page": known.get("page", "") if fresh else "",
-            "hidden": fresh and db.get_meta("update_skip") == known["version"]}
+            "failed": known.get("wait") == AFTER_FAIL, "hidden": fresh and db.get_meta("update_skip") == known["version"]}
 
 
 def tick(db: Db, say: Callable[[str], None]) -> bool:

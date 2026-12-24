@@ -268,6 +268,7 @@ class AutostartIn(BaseModel):
 class UpdateIn(BaseModel):
     on: bool | None = None
     skip: Annotated[str, Field(max_length=20)] | None = None
+    check: bool = False
 
 
 class TokenIn(BaseModel):
@@ -1068,11 +1069,14 @@ def create_app(cfg_path: str) -> FastAPI:
 
     @api.post("/api/update")
     def set_update(payload: UpdateIn) -> dict[str, Any]:
-        """on: сообщать ли о новых версиях. skip: об этой версии больше не напоминать."""
+        """on: сообщать ли о новых версиях. skip: об этой версии больше не напоминать. check: спросить GitHub сейчас."""
         if payload.on is not None:
             db().set_meta("update_off", "" if payload.on else "1")
         if payload.skip is not None:
             db().set_meta("update_skip", payload.skip)
+        if payload.check:
+            db().set_meta("update_skip", "")  # спросил сам: покажем и пропущенную
+            return updates.state(db(), by_hand=True)
         return updates.state(db(), ask=bool(payload.on))
 
     @api.post("/api/update/install")

@@ -43,6 +43,10 @@ async function pet(w, d) {
   const $ = (s) => d.querySelector(s), names = Object.keys(w.pet.acts), said = new Set();
   $("#mammoth").click();
   check(!$("#pet-menu").hidden && $("#pet-menu").querySelectorAll("button").length === 4, "нет ухода за мамонтом");
+  const feed = $("#pet-feed");
+  check(feed && /^https:\/\/github\.com\/sponsors\//.test(feed.href), "нет кнопки чаевых");
+  feed.addEventListener("click", (e) => e.preventDefault(), { once: true }); feed.click();
+  check(Date.now() - w.pet.life.tipped < 5000, "после чаевых мамонт не наелся"); await sleep(5); said.add($("#joke").textContent); said.add(feed.textContent);
   check(names.length >= 50, "мало дел у мамонта: " + names.length);
   for (const name of names) {
     const a = w.pet.acts[name];
@@ -68,6 +72,8 @@ async function russian() {
   check(d.documentElement.dataset.theme === "light", "тема не взята из системы");
   await sleep(500);
   check(!$("#update").hidden && /99\.1/.test($("#update").textContent) && /releases\/download/.test($("#update a").href), "нет строки о новой версии");
+  $("#btn-settings").click(); await sleep(200); $("#btn-check-update").click(); await sleep(400);
+  check(/99\.1/.test($("#update-note").textContent) && !$("#drawer").classList.contains("open"), "проверка обновления кнопкой не сработала");
   const joke = $("#joke").textContent;
   $("#mammoth").click();
   check($("#joke").textContent && $("#joke").textContent !== joke, "мамонт не шутит");
@@ -273,6 +279,8 @@ async function english() {
   const { w, d } = page;
   d.querySelectorAll(".board input").forEach((i) => { i.checked = ["olx", "avito"].includes(i.value); });
   await search(page, "iphone 13 128");
+  d.querySelector("#btn-check-update").click(); await sleep(400);
+  check(!/[а-яё]/i.test(d.querySelector("#update-note").textContent), "ответ о новой версии не переведён");
   (await pet(w, d)).forEach((t) => { if (/[а-яё]/i.test(t)) problems.push("мамонт не переведён: " + t); });
   await fetch(new URL("/api/stock", base), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Lamp", buy_rub: 1000, extra_rub: 200 }) });
   for (const view of ["stock", "sites", "market", "deals", "saved"]) { d.querySelector(`.tab[data-view="${view}"]`).click(); await sleep(700); }

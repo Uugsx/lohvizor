@@ -97,7 +97,7 @@ loopback. Формат — JSON, коды ошибок штатные для Fas
 `GET /api/cities?sources=olx,kleinanzeigen`: подсказки для поля «Город». `POST /api/compare` и
 `POST /api/watch` принимают `city`.
 
-`GET /api/update`: вышла ли новая версия, ссылка на файл. `POST /api/update` `{"on": false}` отключает проверку, `{"skip": "1.5.0"}` прячет одну версию.
+`GET /api/update`: вышла ли новая версия, ссылка на файл. `POST /api/update` `{"on": false}` отключает проверку, `{"skip": "1.5.0"}` прячет одну версию, `{"check": true}` спрашивает GitHub сразу.
 
 `GET /api/autostart`, `POST /api/autostart` `{"on": true}`: запуск вместе с системой.
 
