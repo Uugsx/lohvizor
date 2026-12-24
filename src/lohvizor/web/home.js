@@ -711,16 +711,19 @@ function lotsBlock(d, pool, typical, markets) {
 /* выгрузка того, что видно после фильтров: открывается в Excel и Numbers */
 function download(d, list) {
   const cell = (v) => { const t = String(v ?? ""); return /[";\n]/.test(t) || /^[=+\-@]/.test(t) ? '"' + (/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""') + '"' : t; };
-  const rate = home.rates[home.cur] || 1;
-  const rows = [["Название", "Цена, " + home.cur, "Цена на площадке", "Валюта", "Площадка", "Город", "Состояние", "Ссылка"].map(tr)]
-    .concat(list.map((l) => [l.title, Math.round(l.price_rub / rate), l.price, l.currency, src(l.source).title, l.city,
-      tr({ new: "новое", used: "б/у" }[l.cond] || ""), l.url]));
+  const rate = home.rates[home.cur] || 1, num = (v) => LANG === "ru" ? String(v ?? "").replace(".", ",") : v; // русский Excel ждёт запятую
+  const marks = (l) => [l.copy ? tr("похоже на копию") : "", ...(l.flags || []).map((f) => tr(f.label))].filter(Boolean).join(", ");
+  const rows = [["Название", "Цена, " + home.cur, "Цена на площадке", "Валюта", "Площадка", "Город", "Состояние", "Пометки", "Ссылка"].map(tr)]
+    .concat(list.map((l) => [l.title, Math.round(l.price_rub / rate), num(l.price), l.currency === "UYE" ? tr("у.е.") : l.currency, src(l.source).title, l.city,
+      tr({ new: "новое", used: "б/у" }[l.cond] || ""), marks(l), l.url]));
   const blob = new Blob(["\ufeff" + rows.map((r) => r.map(cell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = el("a"); a.href = URL.createObjectURL(blob); a.download = "lohvizor-" + d.query.replace(/[^\p{L}\p{N}]+/gu, "-").slice(0, 40) + ".csv";
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+const yearsNote = (d) => el("p", "note", "Тут машины " + d.years[0] + "-" + d.years[1] + " годов вместе. Допиши год, и обычная цена станет точнее.");
 function renderHome(d) {
+  if (d.mixed) d.links = []; // разные модели вместе: разница их средних цен не прибыль
   const box = $("#home-result"); box.innerHTML = "";
   // рядом с оригиналом в выдаче попадаются копии: помечаем их, чтобы цена не читалась как оригинальная
   d.markets.forEach((m) => (m.items || []).forEach((i) => { i.copy = !!m.copy_rub && (i.price_rub || 0) <= m.copy_rub; }));
@@ -756,11 +759,13 @@ function renderHome(d) {
       box.append(el("p", "muted", "Это оценка по ценам из объявлений. Продать обычно получается дешевле, поэтому сначала проверь спрос."
         + (costs.on.some((k) => ["shipping", "duty"].includes(k)) && good.some((x) => !x.deal.route) ? " Средние доставка и пошлина примерные: перед сделкой проверь тариф и правила ввоза." : "")));
     } else if (pays.length) box.append(el("p", null, "Выгодное есть, но меньше, чем ты задал. Снизь прибыль или маржу."));
-    else if (found.length > 1 && !d.links.length && !d.mixed) box.append(el("p", null, "На двух площадках сразу мало объявлений с одинаковой памятью и состоянием, поэтому прибыль не считаю. Допиши память, например «iphone 13 128», или отметь больше площадок."));
+    else if (found.length > 1 && d.mixed) box.append(el("p", null, "Тут разные модели вместе, поэтому прибыль не считаю. Напиши модель, например «jbl flip 6» вместо «колонка»."));
+    else if (found.length > 1 && !d.links.length) box.append(el("p", null, "На двух площадках сразу мало объявлений с одинаковой памятью и состоянием, поэтому прибыль не считаю. Допиши память, например «iphone 13 128», или отметь больше площадок."));
     else box.append(el("p", null, found.length < 2 ? "Объявления нашлись только в одной стране, сравнить не с чем." : (costs.on.length ? "Выбранные расходы съедают всю разницу. Сними лишние галочки или попробуй другой товар." : "Цены почти одинаковые, разницы нет. Попробуй другой товар.")));
     return [box];
     });
     box.append(el("h2", null, "Цены по странам"), priceTable(d));
+    if ((d.years || []).length) box.append(yearsNote(d));
   } else {
     const best = Math.min(...found.map((m) => m.min_rub));
     const s = el("div", "answer");
@@ -769,6 +774,7 @@ function renderHome(d) {
     const vague = d.mode === "flip" && d.mixed; // общая цена по разным моделям здесь только сбивает
     if (!vague) s.append(el("p", null, found.length === 1 ? "Обычно стоит" : abroad ? "Дешевле всего обычно в стране: " + place(low.source) : "Дешевле всего обычно на площадке: " + low.title),
       el("strong", null, cash(low.median_rub)));
+    if ((d.years || []).length) s.append(yearsNote(d));
     s.append(el("p", null, "Нашёл " + many(total, "объявление", "объявления", "объявлений") + ", самое дешёвое за " + cash(best) + "."));
     const first = cheapest(found.flatMap((m) => m.items || []));
     if (first) s.append(outLink("cell-link", "Открыть самое дешёвое", first.url));

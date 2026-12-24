@@ -8,6 +8,7 @@ from lohvizor import cities, compare, server, sources
 from lohvizor.bot import (
     compare_text,
     matches,
+    nothing_asked,
     parse_price,
     price_left,
     split_condition,
@@ -18,6 +19,7 @@ from lohvizor.db import Db
 from lohvizor.models import Listing
 from lohvizor.normalize import norm_text, title_has
 
+from .test_bot import CHAT, say
 from .test_regressions import put
 from .test_server import yaml_cfg
 from .test_smoke import StubFx, make_cfg
@@ -276,3 +278,168 @@ def test_junk_still_goes(title):
 
 def test_example_rate_equals_the_code():
     assert load("config.example.yaml").fx["fallback_rub_uzs"] == 155.0
+
+
+# --- второй заход -------------------------------------------------------
+def ok(title, query):
+    return compare.relevant(title, query, [])
+
+
+# 24
+@pytest.mark.parametrize(("query", "title"), [
+    ("квартира", "Продам квартиру"), ("коляска", "Продам коляску"), ("стиральная машина", "Продаю стиральную машину"), ("шуба", "Продам шубу"),
+    ("айфон", "Продам айфоны"), ("кроссовки", "Кроссовок Nike"), ("коляска", "Много колясок"), ("холодильник", "Холодильники Artel"), ("носок", "Носки"),
+    ("авто", "Автомобиль Nexia"), ("диван", "Угловой диван")])
+def test_word_forms(query, title):
+    assert ok(title, query)
+
+
+# 26
+@pytest.mark.parametrize(("query", "title"), [
+    ("шина", "Машина Nexia 3"), ("дом", "Домкрат"), ("дом", "Домашний кинотеатр"), ("кот", "Котёл газовый"), ("стол", "Столб бетонный"),
+    ("сок", "Соковыжималка"), ("лук", "Лукойл"), ("car", "Card holder"), ("adidas samba", "Adidas Sambarose")])
+def test_word_is_not_a_piece(query, title):
+    assert not ok(title, query)
+
+
+# 25
+@pytest.mark.parametrize(("text", "query", "city"), [
+    ("купить iphone 13", "iphone 13", ""), ("iphone 13 недорого", "iphone 13", ""), ("iphone 13 срочно", "iphone 13", ""), ("iphone 13 дешево", "iphone 13", ""),
+    ("ищу айфон 13 128 гб в хорошем состоянии", "айфон 13 128 гб", ""), ("iphone 13 в Ташкенте", "iphone 13", "ташкент"),
+    ("iphone 13 по ташкенту", "iphone 13", "ташкент"), ("iphone 13 в самарканде до 5 млн", "iphone 13", "самарканд"),
+    ("iphone 13 до 5 млн в ташкенте", "iphone 13", "ташкент")])
+def test_talk_and_prepositions(text, query, city):
+    found = split_filters(text)
+    assert (found[0], found[3]) == (query, city)
+    assert ("5 млн" in text) == bool(found[1])
+
+
+# 27
+@pytest.mark.parametrize(("query", "title"), [
+    ("квартира 2 комнаты", "2-комнатная квартира, 54 м²"), ("квартира 2 комнаты", "2 xonali kvartira"), ("2 комнатная квартира", "Квартира 2 комнаты"),
+    ("двухкомнатная квартира", "2-к. квартира, 54 м²"), ("сдаю квартиру", "Сдаётся квартира"), ("сдаю квартиру", "Аренда квартиры")])
+def test_flats(query, title):
+    assert ok(title, query)
+
+
+@pytest.mark.parametrize("title", ["Сдаю квартиру", "Сдаётся квартира", "Сдам квартиру", "Аренда квартиры"])
+def test_rent_is_not_a_sale(title):
+    assert not ok(title, "квартира")
+
+
+# 28
+def test_car_without_maker_and_years(tmp_path, monkeypatch):
+    assert ok("Cobalt 2020 4 pozitsiya", "chevrolet cobalt")
+    olx = [lot("olx", i, f"Chevrolet Cobalt {y}", p) for i, (y, p) in enumerate([(2014, 700000), (2014, 710000), (2014, 720000)])]
+    avito = [lot("avito", i, f"Chevrolet Cobalt {y}", p) for i, (y, p) in enumerate([(2023, 1200000), (2023, 1210000), (2023, 1220000)])]
+    res = run(tmp_path, monkeypatch, {"olx": olx, "avito": avito}, "chevrolet cobalt")
+    assert res["links"] == [] and res["years"] == [2014, 2023]
+    assert "2014-2023" in compare_text(res)
+
+
+# 29
+@pytest.mark.parametrize(("query", "title", "fits"), [
+    ("rtx 4070", "RTX 4070 Ti", False), ("rtx 4070", "RTX 4070 Super", False), ("rtx 4070", "ПК с RTX 4070", False),
+    ("rtx 4070", "Игровой ноутбук RTX 4070", False), ("rtx 4070", "MSI RTX 4070 12GB", True), ("ноутбук rtx 4070", "Игровой ноутбук RTX 4070", True),
+    ("rtx 4070 ti", "Видеокарта RTX 4070 Ti", True), ("nintendo switch", "Nintendo Switch Lite", False), ("nintendo switch lite", "Nintendo Switch Lite", True),
+    ("canon r6", "Canon R6 Mark II", False), ("canon r6 mark ii", "Canon R6 Mark II", True), ("canon r6", "Canon EOS R6 body", True)])
+def test_neighbour_versions(query, title, fits):
+    assert ok(title, query) is fits
+
+
+# 30
+@pytest.mark.parametrize(("query", "title"), [
+    ("коляска", "Коляска для кукол"), ("lego", "Конструктор аналог LEGO"), ("apple watch 9", "Ремешок Apple Watch 9"), ("bmw x5", "Диски R20 BMW X5"),
+    ("toyota camry 70", "Toyota Camry 70 бампер"), ("кондиционер", "Установка кондиционеров"), ("наушники akg", "Кабель для наушников AKG")])
+def test_goods_for_the_goods(query, title):
+    assert not ok(title, query)
+
+
+@pytest.mark.parametrize(("query", "title"), [
+    ("кондиционер", "Кондиционер Artel, установка бесплатно"), ("apple watch 9", "Apple Watch 9 + ремешок"), ("диски r20", "Диски R20 BMW X5"),
+    ("toyota camry", "Toyota Camry 2018, коврики в подарок"), ("lego", "LEGO оригинал, аналогов нет")])
+def test_goods_with_extras_stay(query, title):
+    assert ok(title, query)
+
+
+# 31
+@pytest.mark.parametrize(("text", "city"), [
+    ("казань", "казань"), ("екатеринбург", "екатеринбург"), ("новосибирск", "новосибирск"), ("ростов", "ростов-на-дону"), ("чирчик", "чирчик"),
+    ("янгиюль", "янгиюль"), ("нижний новгород", "нижний новгород"), ("санкт петербург", "санкт-петербург"), ("в нижнем новгороде", "нижний новгород")])
+def test_more_cities(text, city):
+    assert split_filters(f"iphone 13 {text}") == ("iphone 13", None, "", city)
+
+
+@pytest.mark.parametrize("typed", ["Юнусабад", "Чиланзар", "г. Ташкент", "город Ташкент"])
+def test_district_is_tashkent(typed):
+    assert cities.city_id(typed, "olx") == 4
+    assert not cities.filters(typed, "lalafo")
+    assert not cities.filters("казань", "olx")
+
+
+# 32
+@pytest.mark.parametrize(("text", "price"), [
+    ("до 5.000.000", (None, 5e6, "RUB")), ("до 5,000,000", (None, 5e6, "RUB")), ("до 100 000р", (None, 1e5, "RUB")), ("до 100 т.р.", (None, 1e5, "RUB")),
+    ("до 100тыс.р", (None, 1e5, "RUB")), ("до 400 баксов", (None, 400, "USD")), ("до 400 долларов США", (None, 400, "USD")),
+    ("5 mlngacha", (None, 5e6, "RUB")), ("narxi 5 mln", (None, 5e6, "RUB")), ("do 2000 zł", (None, 2000, "PLN")), ("bis 300 €", (None, 300, "EUR")),
+    ("bis 300 euro", (None, 300, "EUR"))])
+def test_more_price_words(text, price):
+    assert split_filters(f"iphone 13 {text}")[:2] == ("iphone 13", price)
+
+
+def test_price_and_condition_joined():
+    assert split_filters("iphone 13 до 5 млн и б/у") == ("iphone 13", (None, 5e6, "RUB"), "used", "")
+
+
+# 33
+def test_edited_query_is_parsed(bot):
+    say(bot, "/new iphone 13 до 4 млн сум")
+    sid = bot.db.conn.execute("SELECT id FROM subs").fetchone()["id"]
+    bot.pending[CHAT] = ("query", str(sid))
+    say(bot, "iphone 14 до 5 млн сум б/у в ташкенте")
+    row = bot.db.conn.execute("SELECT * FROM subs").fetchone()
+    assert (row["query"], row["price_max"], row["price_cur"], row["condition"], row["city"]) == ("iphone 14", 5e6, "UZS", "used", "ташкент")
+
+
+# 34
+def test_currency_follows_the_clock(bot, monkeypatch):
+    assert bot.home_cur() == "RUB"
+    monkeypatch.setenv("TZ", "Asia/Tashkent")
+    assert bot.home_cur() == "UZS"
+    bot.cfg.home = "KZ"
+    assert bot.home_cur() == "KZT"
+
+
+# 35
+def test_blank_stop_word_is_ignored():
+    assert compare.relevant("iPhone 13", "iphone 13", [" ", ""])
+    assert not compare.relevant("iPhone 13 Pro", "iphone 13 pro", ["про"])
+
+
+# 36
+@pytest.mark.parametrize("query", ["до 5 млн", "б/у", "ташкент", "13"])
+def test_only_filters_is_explained(web, query):
+    answer = web[1].post("/api/compare", json={"query": query, "sources": ["olx"]})
+    assert answer.status_code == 422 and "что искать" in answer.json()["detail"]
+
+
+def test_zero_price_means_no_limit():
+    assert split_filters("iphone 13 до 0 сум") == ("iphone 13", None, "", "")
+    assert not any(map(nothing_asked, ["iphone 13", "2107", "ps5", "квартира", "airpods до 100$"]))
+
+
+# 38
+def test_negative_thresholds_do_not_show_losses(web):
+    app, client = web
+    put(app.db, "olx", "1", "iPhone 13 128GB", 50000.0)
+    put(app.db, "avito", "2", "iPhone 13 128GB", 40000.0)
+    assert client.get("/api/analysis?min_margin=-5&min_profit=-100000").json()["items"] == []
+    assert title_has("Джинсы Levi's 501", "levis 501")
+
+
+# заметил на живой выдаче
+def test_flats_and_consoles_have_no_copies(tmp_path, monkeypatch):
+    prices = [2_000_000, 2_100_000, 2_200_000, 6_000_000, 7_000_000, 7_500_000, 8_000_000]
+    row = rows(run(tmp_path, monkeypatch, {"olx": [lot("olx", i, "2 комнатная квартира", p) for i, p in enumerate(prices)]}, "квартира 2 комнаты"))["olx"]
+    assert "copy_rub" not in row
+    assert not ok("Покупаю iPhone 13", "iphone 13")

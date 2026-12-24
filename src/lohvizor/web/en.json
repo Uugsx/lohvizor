@@ -1,4 +1,12 @@
 {
+"Тут разные модели вместе, поэтому прибыль не считаю. Напиши модель, например «jbl flip 6» вместо «колонка».": "Different models are mixed here, so no profit is shown. Add the model, for example “jbl flip 6” instead of “speaker”.",
+"Пометки": "Notes",
+"у.е.": "USD",
+"похоже на копию": "looks like a copy",
+"Тут машины {}-{} годов вместе. Допиши год, и обычная цена станет точнее.": "Cars from {} to {} are mixed here. Add the year for a more exact usual price.",
+"Тут машины {}-{} годов вместе. Допиши год, и посчитаю точнее": "Cars from {} to {} are mixed here. Add the year for a more exact price",
+"Это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум": "These are only conditions, there is nothing to search for. Add a name, for example: iphone 13 up to 5 mln sum",
+"это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум": "these are only conditions, there is nothing to search for. Add a name, for example: iphone 13 up to 5 mln sum",
 "Сравнил одинаковые: {}.": "Compared like with like: {}.",
 "Это средняя цена по разным моделям. Напиши модель, и посчитаю точно": "This is an average across different models. Add the model for an exact price",
 "нет курса валюты, цены не пересчитать: {}": "no exchange rate, prices cannot be converted: {}",

@@ -37,6 +37,7 @@ def bot(tmp_path):
 def no_real_window(monkeypatch):
     """Настоящее окно на экране тестам не нужно."""
     monkeypatch.setenv("LOHVIZOR_BROWSER", "1")
+    monkeypatch.setenv("TZ", "UTC")  # валюта по умолчанию не должна зависеть от того, где запущены тесты
 
 
 @pytest.fixture(autouse=True)

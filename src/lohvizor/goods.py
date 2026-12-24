@@ -33,6 +33,19 @@ _ALONE: dict[str, tuple[str, ...]] = {"playstation": ("portal",)}
 
 
 @lru_cache(maxsize=20000)
+def chips(title: str) -> frozenset[str]:
+    """Видеокарты в названии: «rtx 4070», «rtx 4070 ti» и «rtx 4070 super» это три разные."""
+    low = re.sub(r"[^\w\s-]", " ", one_script(title.lower()))
+    return frozenset(" ".join([m[1], *re.sub(r"(?<=\d)(ti|super|xtx|xt)$", r" \1", m[2]).split(), *(m[3] or "").split()])
+                     for m in _CHIP.finditer(low) if m[1] in ("rtx", "gtx", "rx"))
+
+
+def whole(title: str) -> bool:
+    """Компьютер целиком, а не деталь."""
+    return bool(_WHOLE.search(title.lower()))
+
+
+@lru_cache(maxsize=20000)
 def key(title: str) -> Key:
     """Одинаковый ключ значит один и тот же товар. Пусто, если модель не разобрать."""
     known = match.generation(title)

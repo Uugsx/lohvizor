@@ -53,7 +53,7 @@ from . import (
     upgrade,
 )
 from . import setup as setup_mod
-from .bot import Telegram, announcer, price_left, split_filters, sub_sources
+from .bot import Telegram, announcer, nothing_asked, price_left, split_filters, sub_sources
 from .bot import run as run_bot
 from .cities import CITIES
 from .config import Config, Search, SourceQuery, load
@@ -695,6 +695,9 @@ def create_app(cfg_path: str) -> FastAPI:
         if not norm_text(payload.query):
             raise HTTPException(422, "нужны слова для поиска")
 
+        if nothing_asked(payload.query, city=not payload.city.strip()):
+            raise HTTPException(422, "это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум")
+
         # «iphone 13 до 5 млн сум»: цену в названиях не пишут, ищем без неё, а её отдаём странице
         home = of_country(app.cfg.home) if app.cfg.home else []
         # валюту показа выбрали сами: «до 30000» пишут в ней же
@@ -748,7 +751,7 @@ def create_app(cfg_path: str) -> FastAPI:
                       limit: int = 60) -> dict[str, Any]:
         cat = str(category) if category else None
         data = analysis.build_analysis(app.cfg, db(), app.fx, direction, cat,
-                                       q or None, min_margin, min_profit, max(1, limit))
+                                       q or None, max(0, min_margin), max(0, min_profit), max(1, limit))
         statuses = {r["uid"]: r["status"] for r in db().conn.execute("SELECT uid, status FROM deals")}
         for it in data["items"]:
             it["buy"]["status"] = statuses.get(it["buy"]["uid"])
@@ -1224,7 +1227,7 @@ def create_app(cfg_path: str) -> FastAPI:
                q: str = "", min_margin: float = 0.3, min_profit: int = 4000) -> Response:
         data = analysis.build_analysis(app.cfg, db(), app.fx, direction,
                                        str(category) if category else None, q or None,
-                                       min_margin, min_profit, 500)
+                                       max(0, min_margin), max(0, min_profit), 500)
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(["закупка", "цена_вход", "цена_выход", "маржа", "профит",

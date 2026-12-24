@@ -17,12 +17,13 @@ from .db import Db, fresh_since
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
-from .normalize import condition_kind, norm_text, title_has
+from .normalize import condition_kind, is_car, norm_text, title_has, word_rx
 from .relay import Relay
 from .sources.olx import SITES as OLX_SITES
 
 LIMIT = 50
 CITY_LIMIT = 200   # город отбираем сами: берём больше, чтобы хоть что-то осталось
+AVITO_LIMIT = 300  # больше шести страниц Avito не листаем
 DEEP_LIMIT = 400   # OLX листаем дальше, пока подходящих мало: среди «iphone 16» почти все Pro
 DEEP_SECONDS = 25  # но не дольше этого: площадку ждут остальные
 SHOW = 40          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
@@ -40,7 +41,8 @@ ACCESSORIES = ("амбушюр", "чехол", "чехл", "стекло", "за
                "etui", "szkło", "hülle", "schutz", "case", "cover", "husa", "folie",
                "capa", "pelicula", "калъф", "протектор", "backcover", "defekt", "uszkodzon", "funda", "coque", "custodia", "hoesje", "skal", "deksel", "tok ", "maska", "obal", "baterija", "οθόνη",
                "bontott", "ケース", "フィルム", "케이스", "كفر", "جراب", "ốp lưng", "for parts", "i buy", "we buy",
-               "cash for", "аккаунт", "подписк", "аренд", "прокат",
+               "cash for", "аккаунт", "подписк", "аренд", "прокат", "сдаю ", "сдам ", "сдает", "сдаёт", "сдаем", "сдаём",
+               "аналог ", "совместим", "для кукол", "кукольн", "для куклы",
                "правый наушник", "левый наушник", "правый или левый", "дача", "dacha", "ijara", "посуточно",  # жильё, где приставка входит в удобства
                # OLX.uz: узбекская латиница и русские слова латиницей
                "chexol", "g'ilof", "gʻilof", "g‘ilof", "steklo", "zapchast", "displey",
@@ -53,7 +55,7 @@ ACCESSORIES = ("амбушюр", "чехол", "чехл", "стекло", "за
 # латинского «display» в списке нет: на европейских площадках так пишут про сам товар («Retina Display»),
 # а экран на замену там почти всегда «Display für iPhone 13», это ловит made_for
 # не продажа: «куплю» и «ищу» (цена тут желание покупателя), муляж и подделка
-NOT_FOR_SALE = ("wanted", "busco ", "recherche ", "odkup", "prednaročil", "sell your", "we buy ", "ankauf", "skup ", "შევიძენ", "ჩავიბარებ", "куплю", "скупка", "скупаю", "выкуп", "ищу ", "sotib olaman", "sotib olamiz", "kupię",
+NOT_FOR_SALE = ("wanted", "busco ", "recherche ", "odkup", "prednaročil", "sell your", "we buy ", "ankauf", "skup ", "შევიძენ", "ჩავიბარებ", "куплю", "скупка", "скупаю", "покупаю", "выкуп", "ищу ", "сниму ", "sotib olaman", "sotib olamiz", "kupię",
                 "szukam", "suche ", "compro ", "achète", "hledám", "zoek ", "söker", "kjøper", "køber",
                 "муляж", "реплика", "дубликат", "dummy", "fake", "replica",
                 # Craigslist и Kijiji: «WTB»; узбекская кириллица и казахский: «куплю». «looking for» не берём: «looking for quick sale»
@@ -62,6 +64,7 @@ NOT_FOR_SALE = ("wanted", "busco ", "recherche ", "odkup", "prednaročil", "sell
 DEADLINE = 90      # сек: дольше не ждём площадку, показываем то, что уже пришло. Три попытки по 25 с должны улечься
 
 
+RENT = ("аренд", "прокат", "сдаю", "сдам", "сдает", "сдаёт", "сдаем", "сдаём", "ijara", "посуточно")
 _ALPHABET = re.compile(r"[a-zа-яёα-ωà-ÿąćęłńśźżăâîșț]", re.I)
 
 
@@ -75,7 +78,8 @@ def _word_rx(word: str) -> str:
 @functools.lru_cache(maxsize=256)
 def _accessory_rx(query: str) -> re.Pattern[str] | None:
     """Слова аксессуаров с начала слова: «obal» не должен находиться в «Global version», «case» в «showcase»."""
-    parts = [_word_rx(w) for w in ACCESSORIES if w not in query]  # ищут сам чехол: такие не отбрасываем
+    rent = any(w in query for w in RENT)  # ищут аренду: тогда «сдаю» и «аренда» это и есть товар
+    parts = [_word_rx(w) for w in ACCESSORIES if w.strip() not in query and not (rent and w.strip() in RENT)]  # ищут сам чехол: такие не отбрасываем
     return re.compile("|".join(parts), re.I) if parts else None
 
 
@@ -87,8 +91,11 @@ _STILL_SALE = re.compile(r"(?<!\w)(?:не|без|not|no)\s+(?:муляж|реп�
 # эти слова бывают и про сам телефон («аккумулятор 89%», «камера отличная», «с коробкой»),
 # поэтому деталь это только «Плата iPhone 13» либо «iPhone 13 аккумулятор» без продолжения
 _PART_WORDS = {"коробк": "", "аккумулятор": "", "акб": "", "батаре": "", "плат[аы]": "phone", "крышк": "", "камер": "phone",
+               "ремеш": "", "бампер": "", "фар[аыу]": "car", "диски?": "car", "шин[аы]": "car", "резин": "car", "капот": "car",
+               "двигател": "car", "коврик": "car", "установк": "before", "монтаж": "before", "заправк": "before", "чистк": "before",
                "кейс": "", "футляр": "", "зарядк": "", "зарядн": "", "пл[её]нк": "", "держател": "", "насад": ""}
 _PART_AFTER = re.compile(r"\s*(?:(?:оригинал\w*|нов\w+|задн\w+|пуст\w+|original|в\s+наличии|есть\s+в\s+наличии)\s*)*[.!]*$", re.I)
+_SERVICE = re.compile(r"установк|монтаж|заправк|чистк")  # «Кондиционер, установка» это про сам кондиционер
 _PHONE = re.compile(r"(?<!\w)(?:iphone|ipad|macbook|samsung|xiaomi|pixel|realme|honor|huawei|poco|airpods|watch|playstation|xbox)(?!\w)")
 
 
@@ -103,7 +110,7 @@ def made_for(title: str, query: str) -> bool:
     words = re.findall(r"\w+", title.lower().replace("ё", "е"))
     if not _FOR.intersection(words[1:]) and "uchun" not in words:
         return False  # нет ни «для», ни «for»: дальше не смотрим, это половина времени сравнения
-    at = next((i for i, w in enumerate(words) if norm_text(w).split()[:1] == first), -1)
+    at = next((i for i, w in enumerate(words) if (n := norm_text(w).split()[:1]) and word_rx(first[0]).fullmatch(n[0])), -1)
     if at >= 0 and "uchun" in words[at + 1:]:  # по-узбекски «для» стоит после: «Dyson uchun nasadka»
         return True
     return at > 1 and words[at - 1] in _FOR  # «для» в самом начале («Для iPhone 13 …») не считаем
@@ -121,8 +128,8 @@ _AFTER = re.compile(r"^\w*[\s,]*(?:в\s+подарок|подарок|беспл
 @functools.lru_cache(maxsize=256)
 def _part_rx(query: str) -> re.Pattern[str] | None:
     norm = norm_text(query)
-    stems = [stem for stem, only in _PART_WORDS.items()
-             if not re.search(stem, query) and (not only or _PHONE.search(norm))]
+    about = {"": True, "before": True, "phone": bool(_PHONE.search(norm)), "car": is_car(query)}
+    stems = [stem for stem, only in _PART_WORDS.items() if about[only] and not re.search(rf"(?<!\w){stem}", query)]
     return re.compile(rf"(?<!\w)(?:{'|'.join(stems)})\w*", re.I) if norm and stems else None
 
 
@@ -132,7 +139,7 @@ def _spare(low: str, query: str) -> bool:
     if not rx or not (parts := list(rx.finditer(low))):
         return False
     norm = norm_text(query).split()
-    model = [w for w in re.finditer(r"[^\W_]+", low) if set(norm_text(w[0]).split()) & set(norm)]
+    model = [w for w in re.finditer(r"[^\W_]+", low) if any(word_rx(n).fullmatch(t) for t in norm_text(w[0]).split() for n in norm)]
     if not model:
         return False
     for m in parts:
@@ -143,7 +150,7 @@ def _spare(low: str, query: str) -> bool:
         if m.end() <= model[0].start():
             # «Коробка, чек, iPhone 13»: перечислили комплект
             return not re.search(r"[,+&]|(?<!\w)(?:и|с|есть)(?!\w)", low[m.end():model[0].start()])
-        if m.start() >= model[-1].end() and not low[model[-1].end():m.start()].strip() and _PART_AFTER.match(low[m.end():]):
+        if m.start() >= model[-1].end() and not _SERVICE.match(m[0]) and not low[model[-1].end():m.start()].strip() and _PART_AFTER.match(low[m.end():]):
             return True
     return False
 
@@ -241,6 +248,19 @@ def same_model(title: str, query: str) -> bool:
     return not asked or match.generation(title) in ("", asked)  # «iPhone 6 16gb» это не iPhone 16
 
 
+_LITE = re.compile(r"(?<!\w)(?:lite|лайт)(?!\w)", re.I)
+_MARK = {"mk1", "mk2", "mk3", "mk4"}
+
+
+def _other_version(title: str, query: str) -> bool:
+    """Соседняя версия: RTX 4070 Ti, ПК с такой картой, Switch Lite, Canon R6 Mark II."""
+    if goods.chips(query):
+        return goods.chips(title) != goods.chips(query) or (goods.whole(title) and not goods.whole(query))
+    if "switch" in norm_text(query) and bool(_LITE.search(title)) != bool(_LITE.search(query)):
+        return True
+    return bool(re.search(r"\d", query)) and bool(_MARK & match.variant(title)) and not _MARK & match.variant(query)
+
+
 _SERIES = re.compile(r"xbox\s+series\s+([xs])(?!\w)", re.I)
 
 
@@ -250,6 +270,8 @@ def relevant(title: str, query: str, stop: list[str], accessories: bool = False)
         return False
     if year and (years := [int(y) for y in _YEAR.findall(title)]) and max(years) < year:
         return False  # год не назван: не отбрасываем
+    if _other_version(title, query):
+        return False
     if swapped_for(title, query) or _gift(title, query):
         return False
     if consoles.asked(query) and consoles.other_switch(title, query):
@@ -321,18 +343,19 @@ def copy_cut(prices: list[float]) -> float:
     return max((p for p in prices[:half] if p <= honest), default=0.0)
 
 
-def solid(items: Items) -> tuple[Items, float]:
-    """Объявления, по которым считается цена: без сломанных, заблокированных и копий. И граница копий."""
+def solid(items: Items, copies: bool = True) -> tuple[Items, float]:
+    """Объявления, по которым считается цена: без сломанных, заблокированных и копий. И граница копий.
+    copies=False: копий у товара не бывает (квартира, машина, приставка) либо модели тут разные."""
     whole = flip.sound(items)
-    cut = copy_cut(sorted(p for _, p in whole))
+    cut = copy_cut(sorted(p for _, p in whole)) if copies else 0.0
     return [x for x in whole if x[1] > cut], cut
 
 
-def summary(items: Items) -> dict[str, Any]:
+def summary(items: Items, copies: bool = True) -> dict[str, Any]:
     """Цены площадки. `count` считает всё, что показано, цены только по исправным оригиналам."""
     if not items:
         return {"count": 0, "sound": 0}
-    good, cut = solid(items)
+    good, cut = solid(items, copies)
     prices = sorted(p for _, p in good or items)  # одни сломанные: лучше их цена, чем пустая строка
     out: dict[str, Any] = {"count": len(items), "sound": len(good), "min_rub": round(prices[0])}
     if cut:
@@ -342,14 +365,23 @@ def summary(items: Items) -> dict[str, Any]:
     return out
 
 
-Kind = tuple[str, bool]  # память и «новое»
+Kind = tuple[str, bool]  # память (у машины годы) и «новое»
+YEARS = 3  # машины сравниваем по три года выпуска: 2019-2021
 
 
-def kinds(items: Items) -> dict[Kind, list[float]]:
-    """Цены по памяти и состоянию: 128 ГБ не сравнивают с 512, а б/у с новым."""
+def car_year(title: str) -> int:
+    return max((int(y) for y in _YEAR.findall(title)), default=0)
+
+
+def kinds(items: Items, car: bool = False, copies: bool = True) -> dict[Kind, list[float]]:
+    """Цены по памяти и состоянию: 128 ГБ не сравнивают с 512, а б/у с новым. Машины сравниваем по годам."""
     out: dict[Kind, list[float]] = {}
-    for item, rub in solid(items)[0]:
-        out.setdefault((flip.memory(item.title), condition_kind(item.condition, item.title) == "new"), []).append(rub)
+    for item, rub in solid(items, copies)[0]:
+        year = car_year(item.title) if car else 0
+        if car and not year:
+            continue  # без года непонятно, с чем сравнивать
+        size = f"{year - year % YEARS}-{year - year % YEARS + YEARS - 1}" if car else flip.memory(item.title)
+        out.setdefault((size, condition_kind(item.condition, item.title) == "new"), []).append(rub)
     return out
 
 
@@ -396,6 +428,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         local = not native and cities.filters(city, key)
         paged = key in OLX_SITES
         first = CITY_LIMIT if local or deep else LIMIT
+        if key == "avito" and local:
+            first = AVITO_LIMIT  # города Avito не знаем по номеру: отбираем сами из большего числа
         search = sources.simple_search(key, query, DEEP_LIMIT if paged else first, city_id=native,
                                        city=cities.latin(city))
         channel = cfg.avito_channel
@@ -565,10 +599,14 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                         and not any(w in t.lower() for w in ACCESSORIES))
         pools = align(pools, far)
     priced: dict[str, dict[Kind, list[float]]] = {}
+    car, years = is_car(query), set[int]()
+    copies = bool(goods.key(query)) and not car and not consoles.asked(query)
     for row in markets:
         clean = sorted(pools.get(row["source"], []), key=lambda x: x[1])
-        row.update(summary(clean))
-        priced[row["source"]] = kinds(clean)
+        row.update(summary(clean, copies))
+        priced[row["source"]] = kinds(clean, car, copies)
+        if car:
+            years |= {y for x, _ in clean if (y := car_year(x.title))}
         found = raw.get(row["source"], [])
         own = [p for p in found if not budget or p[1] <= budget]
         shown = [p for p in clean if not budget or p[1] <= budget][:SHOW]
@@ -619,4 +657,4 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                               -x["deal"]["profit_rub"]))
     asked = colors.split(query)[1]
     plain = sum(not colors.named(x["title"]) for m in markets for x in m["items"]) if asked else 0
-    return {"query": query, "no_color": plain, "mixed": not goods.key(query), "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}
+    return {"query": query, "no_color": plain, "mixed": not goods.key(query), "years": [min(years), max(years)] if len(years) > 1 and max(years) - min(years) >= YEARS and not _YEAR.search(query) else [], "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}

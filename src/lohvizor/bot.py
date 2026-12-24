@@ -32,8 +32,9 @@ from . import (
     sites,
     stock,
     updates,
+    zone,
 )
-from .cities import city_id, filters, fits, known_city, latin, split_words
+from .cities import city_id, filters, fits, latin, split_words, tail_city
 from .config import Config, load
 from .db import Db
 from .engine import best_deal
@@ -65,7 +66,7 @@ DEFAULT_TEXT = "Здравствуйте! Объявление «{title}» ещ�
 CURRENCIES = (("UZS", r"сум|sum|uzs|so['‘ʻ’]?m|сўм"), ("KZT", r"тенге|тг|kzt|₸"), ("UAH", r"грн|гривен|uah|₴"),
               ("PLN", r"zł|злот|pln"), ("RON", r"лей|леев|lei|ron"), ("KGS", r"\bсом|kgs"),
               ("AMD", r"драм|amd|֏"), ("TJS", r"сомони|tjs"), ("USD", r"\$|долл|dollar|бакс|usd|(?<!\w)[уy]\.?\s?[еe]\.?(?!\w)"),
-              ("EUR", r"€|евро|eur"), ("RUB", r"₽|руб|rub|(?<!\w)р(?!\w)"))
+              ("EUR", r"€|евро|eur"), ("RUB", r"₽|руб|rub|(?<![^\W\d])р(?!\w)"))
 SIGNS = {"RUB": "₽", "UZS": "сум", "EUR": "€", "USD": "$", "KZT": "₸", "UAH": "грн", "PLN": "zł",
          "RON": "lei", "KGS": "сом", "AMD": "֏", "TJS": "сомони", "GBP": "£"}
 CONDITIONS = {"": "любое", "new": "новое", "used": "б/у"}
@@ -86,6 +87,7 @@ HELP = (
 COMMANDS = [("new", "новая подписка"), ("hunt", "охота на выгодное"), ("compare", "сравнить цены"),
             ("list", "мои подписки"), ("deals", "сделки"), ("digest", "сводка за сутки"),
             ("text", "шаблон сообщения"), ("status", "состояние площадок")]
+NOTHING = "Это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум"
 PROMPTS = {
     "query": "Что искать? Например: iphone 13 128",
     "price": "Цена: «5000-12000», «до 12 млн сум», «от 5000». «0» снимает фильтр.",
@@ -98,7 +100,7 @@ PROMPTS = {
 _MULT = ((1e9, r"миллиард\w*|млрд|mlrd|milliard|billion"), (1e6, r"миллион\w*|млн|mln|million|лям\w*|(?:кк|kk)(?![a-zа-яё])"),
          (1e3, r"тысяч\w*|тыс|ming|минг|[кk](?![a-zа-яё])"))  # ming: тыс. по-узбекски
 _M = "(?:" + "|".join(rx for _, rx in _MULT) + ")"  # «300 kzt» это не 300 тысяч
-_NUM = re.compile(rf"(\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*({_M})?", re.I)
+_NUM = re.compile(rf"(\d{{1,3}}(?:[.,]\d{{3}}){{2,}}(?!\d)|\d[\d\s\u00a0]*(?:[.,]\d+)?)\s*({_M})?", re.I)
 
 
 def _times(word: str | None) -> float:
@@ -131,6 +133,7 @@ def parse_price(text: str, default_cur: str = "RUB") -> tuple[float | None, floa
     ends = 0
     for m in _NUM.finditer(low):
         raw = re.sub(r"[\s\u00a0]", "", m.group(1)).replace(",", ".")
+        raw = raw.replace(".", "") if raw.count(".") > 1 else raw  # «5.000.000»
         if not m.group(2) and re.fullmatch(r"\d+\.\d{3}", raw):  # «12.000» это 12 тысяч
             raw = raw.replace(".", "")
         value, times = float(raw), _times(m.group(2))
@@ -347,11 +350,11 @@ _AMOUNT = (rf"(?:[$€₽£]\s*)?\d[\d\s\u00a0.,]*(?:{_M})?\.?\s*(?:\d{{1,3}}\s*
            r"(?:[уy]\.\s?[еe]\.?|[^\W\d_]{1,9}(?:['‘ʻ’][^\W\d_]{1,3})?|[$€₽₸₴֏£¥円])?\.?")  # «у.е.» это доллары
 # «5 mln gacha», «5 000 000 gacha»: «до» по-узбекски стоит после суммы. Разряды только по три цифры,
 # иначе в «iphone 13 5 mln gacha» номер модели прилип бы к сумме
-_STRICT = r"(?:\d{1,3}(?:[\s\u00a0]\d{3})+|\d+)(?:[.,]\d+)?"
+_STRICT = r"(?:\d{1,3}(?:[.,]\d{3}){2,}|(?:\d{1,3}(?:[\s\u00a0]\d{3})+|\d+)(?:[.,]\d+)?)"
 _GACHA = (rf"{_STRICT}\s*(?:{_M})?\.?\s*"
           r"(?:[^\W\d_]{1,9}(?:['‘ʻ’][^\W\d_]{1,3})?|[$€₽₸₴֏£¥円])?\.?\s*gacha")
 _PRICE_TAIL = re.compile(
-    rf"[\s,;]+((?:до|от|не дороже|дешевле|under|below|up to|from|over)\s*{_AMOUNT}"
+    rf"[\s,;]+((?:до|от|не дороже|дешевле|under|below|up to|from|over|do|bis|max)\s*{_AMOUNT}"
     rf"(?:\s*(?:до|to|-|–)\s*{_AMOUNT})?|{_GACHA})\s*$", re.I)
 # «iphone 13 40-60 тыс», «iphone 13 4.5 mln», «iphone 13 500$»: без «до», зато с множителем или валютой
 _CUR = "(?:" + "|".join(rx for _, rx in CURRENCIES) + r")[^\W\d_]*(?:['‘ʻ’][^\W\d_]+)?\.?"
@@ -408,21 +411,20 @@ def split_price(text: str, default_cur: str = "RUB") -> tuple[str, tuple[float |
     tail = m.group(1)
     words = re.findall(r"[^\W\d_]+(?:['‘ʻ’][^\W\d_]+)?", tail.lower())
     known = {"до", "от", "не", "дороже", "дешевле", "under", "below", "up", "to", "from", "over",
-             "gacha", "у", "е", "y", "e"}
+             "do", "bis", "max", "gacha", "у", "е", "y", "e"}
     if any(w not in known and _times(w) == 1 and not any(re.fullmatch(rx, w) or re.match(rx, w) for _, rx in CURRENCIES) for w in words):
         return text, None  # «от 2010 camry»: дальше идут слова, это не цена
     try:
         lo, hi, cur = parse_price(tail, default_cur)
     except ValueError:
         return text, None
-    if lo is None and hi is None:
-        return text, None
     low = tail.lower()
     unit = (re.search(rf"\d\s*{_M}|[$€₽₸₴֏£¥円]", low)
             or any(re.search(rx, low) for _, rx in CURRENCIES))
     if not unit and not all(v is None or (v >= 1000 and not 1990 <= v <= 2035) for v in (lo, hi)):
         return text, None  # «до 5», «from 2023»: без валюты и множителя это скорее модель или год
-    return text[:m.start()].strip(" ,;"), (lo, hi, cur)
+    # «до 0 сум» это «без ограничения»: слова убираем, условия нет
+    return text[:m.start()].strip(" ,;"), (lo, hi, cur) if lo or hi else None
 
 
 # «/new iphone 13 б/у»: состояние в запросе это фильтр, а не слово, которое должно быть в названии
@@ -443,18 +445,28 @@ def split_condition(text: str) -> tuple[str, str]:
 
 
 def split_city(text: str) -> tuple[str, str]:
-    """«iphone 13 самарканд» -> («iphone 13», «самарканд»): город в конце запроса это фильтр.
+    """«iphone 13 самарканд», «iphone 13 в Ташкенте» -> («iphone 13», город): город в конце запроса это фильтр."""
+    rest, place = tail_city(text)
+    return (rest, place) if place and norm_text(rest) else (text, "")
 
-    Только известные города и только последнее слово: «galaxy s23 ташкент».
-    """
-    words = text.split()
-    if len(words) < 2:
-        return text, ""
-    last = words[-1].strip(",.")
-    if city_id(last, "olx") is None and city_id(last, "avito") is None and not known_city(last):
-        return text, ""
-    rest = " ".join(words[:-1]).rstrip(",")
-    return (rest, last) if norm_text(rest) else (text, "")
+
+# «хочу купить айфон 13 срочно»: в названиях объявлений этого нет, а в чат так и пишут
+_TALK = re.compile(r"(?<![\w-])(?:привет|здравствуйте|пожалуйста|хочу|хотел\w*|купить|куплю|ищу|нужен|нужна|нужно|нужны|найди|найти|недорог\w*|подешевле"
+                   r"|д[её]шево|срочно|не\s*дорого|в\s+(?:очень\s+)?(?:хорошем|отличном|идеальном|нормальном)\s+состоянии|в\s+наличии|arzon|kerak)(?![\w-])", re.I)
+
+
+def split_talk(text: str) -> str:
+    """Запрос без служебных слов. Если кроме них ничего нет, остаётся как был."""
+    rest = " ".join(_TALK.sub(" ", text).split()).strip(" ,")
+    return rest if norm_text(rest) else text
+
+
+def _tidy_price(text: str) -> str:
+    """Одно написание цены: «100 т.р.» и «100тыс.р» -> «100 тыс руб», «narxi 5 mlngacha» -> «5 mln gacha»."""
+    text = re.sub(r"(?<=\d)\s*т(?:ыс)?\.?\s?р\.?(?=$|[\s,;–-])", " тыс руб", text, flags=re.I)
+    text = re.sub(r"(долл\w*)\s+сша(?!\w)", r"\1", text, flags=re.I)
+    text = re.sub(r"(?<=[a-z\d$])(?<!\s)gacha(?!\w)", " gacha", text, flags=re.I)
+    return re.sub(r"(?<!\w)(?:narxi|narx|цена|ценой|стоимость|за)\s+(?=(?:до\s+|от\s+)?\d)", "", text, flags=re.I)
 
 
 def split_filters(text: str, default_cur: str = "RUB", city: bool = True
@@ -464,14 +476,25 @@ def split_filters(text: str, default_cur: str = "RUB", city: bool = True
     Цена и город узнаются только последними, поэтому сначала убираем состояние, а потом
     снимаем их с конца по очереди: «iphone 13 до 5 млн сум ташкент б/у».
     """
-    query, condition = split_condition(text.strip())
+    query, condition = split_condition(split_talk(_tidy_price(text.strip())))
     price, place = None, ""
     for _ in range(2):  # город за ценой либо цена за городом
         if city and not place:
             query, place = split_city(query)
         if not price:
             query, price = split_price(query, default_cur)
+        query = _LOOSE.sub("", query)
     return query, price, condition, place
+
+
+_LOOSE = re.compile(r"[\s,]+(?:и|или|and|or)$", re.I)  # «до 5 млн и б/у»: союз остался от убранного условия
+
+
+def nothing_asked(text: str, city: bool = True) -> bool:
+    """«до 5 млн», «б/у», «ташкент», «13»: одни условия, а что искать, не сказано."""
+    word = "товар"
+    query = split_filters(f"{word} {text}", city=city)[0]
+    return query.casefold() == word or bool(re.fullmatch(r"\d{1,2}", text.strip()))
 
 
 def memory_name(size: str) -> str:
@@ -489,6 +512,8 @@ def compare_text(data: dict[str, Any], cash: Callable[[float | None], str] = mon
     empty = [m["title"] for m in data["markets"] if not m["count"] and not m["error"] and not m.get("unpriced")]
     if mixed and rows:
         lines.append("<i>Это средняя цена по разным моделям. Напиши модель, и посчитаю точно</i>")
+    if span := data.get("years"):
+        lines.append(f"<i>Тут машины {span[0]}-{span[1]} годов вместе. Допиши год, и посчитаю точнее</i>")
     if norate:
         lines.append(f"нет курса валюты, цены не пересчитать: {', '.join(norate)}")
     if empty:
@@ -602,7 +627,7 @@ class Bot:
     def home_cur(self) -> str:
         if self.cfg.cur:  # выбрана на странице: «Цены в»
             return self.cfg.cur
-        keys = of_country(self.cfg.home) if self.cfg.home else []
+        keys = of_country(self.cfg.home or zone.country())  # страницу ещё не открывали: страна по часам компьютера
         return REGISTRY[keys[0]].currency if keys else "RUB"
 
     def cash(self, rub: float | None) -> str:
@@ -972,6 +997,9 @@ class Bot:
         if not norm_text(query):
             self.say(chat, "Нужны слова для поиска, например: /compare iphone 13 128")
             return
+        if nothing_asked(query):
+            self.say(chat, NOTHING)
+            return
         if self.comparing.locked():
             self.say(chat, "Прошлое сравнение ещё идёт, подожди немного.")
             return
@@ -1001,6 +1029,9 @@ class Bot:
     def create(self, chat: str, query: str, hunting: bool = False) -> None:
         if not norm_text(query):
             self.say(chat, "Нужны слова для поиска, например: /new iphone 13 128")
+            return
+        if nothing_asked(query):
+            self.say(chat, NOTHING)
             return
         keys = ",".join(k for k in self.cfg.sources if k in REGISTRY) or "both"
         query, price, condition, city = split_filters(query, self.default_cur(sub_sources({"source": keys})))
@@ -1098,7 +1129,21 @@ class Bot:
             if not norm_text(text):
                 self.ask(chat, field, target, PROMPTS["query"])
                 return
-            self.update_sub(sub["id"], reset=True, query=text[:100])
+            if nothing_asked(text):
+                self.say(chat, NOTHING)
+                self.ask(chat, field, target, PROMPTS["query"])
+                return
+            # как в /new: названные цена, состояние и город меняют фильтр, неназванные остаются прежними
+            query, price, condition, city = split_filters(text, self.default_cur(sub_sources(sub)))
+            new: dict[str, Any] = {"query": query[:100]}
+            if price:
+                gain = price_to(sub["gain"], sub["price_cur"], price[2], self.fx) if sub["gain"] else None
+                new |= {"price_min": price[0], "price_max": price[1], "price_cur": price[2], "gain": gain}
+            if condition:
+                new["condition"] = condition
+            if city:
+                new["city"] = city[:100]
+            self.update_sub(sub["id"], reset=True, **new)
         elif field == "city":
             self.update_sub(sub["id"], reset=True, city="" if clear else text[:100])
         elif field == "stop":

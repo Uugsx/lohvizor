@@ -20,7 +20,7 @@ WEB_JSON = "https://www.avito.ru/web/1/main/items"
 WEB_SEARCH = "https://www.avito.ru/{slug}"
 RUSSIA_ID = 621540
 SORT_DATE = 104  # параметр `s`: сначала свежие
-CITIES = {"москва": 637640, "санкт-петербург": 653240, "спб": 653240}
+CITIES = {"москва": 637640, "санкт-петербург": 653240, "спб": 653240, "екатеринбург": 654070}
 HEADERS = {
     "Accept": "application/json, text/html;q=0.9",
     "User-Agent": ("Avito/128.0 (iPhone; iOS 17.0) Safari/605.1.15"),

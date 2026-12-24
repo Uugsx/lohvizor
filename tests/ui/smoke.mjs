@@ -136,6 +136,11 @@ async function russian() {
   cond.value = "used";
   cond.dispatchEvent(new w.Event("change"));
   check(/Состояние не указано/.test($(".lots").textContent), "фильтр «б/у» спрятал объявления без состояния");
+  let file; const make = w.URL.createObjectURL, drop = w.URL.revokeObjectURL; w.URL.createObjectURL = (b) => { file = b; return "#csv"; }; w.URL.revokeObjectURL = () => {};
+  all("button").find((b) => /Скачать таблицей/.test(b.textContent))?.click();
+  const csv = file ? await new Promise((ok) => { const r = new w.FileReader(); r.onload = () => ok(r.result); r.readAsText(file); }) : "";
+  check(/;Пометки;/.test(csv) && !/;UYE;/.test(csv) && !/;\d+\.\d+;/.test(csv), "таблица: нет пометок, UYE или дробь с точкой: " + csv.slice(0, 200));
+  w.URL.createObjectURL = make; w.URL.revokeObjectURL = drop;
   const top = all(".filters input[type=number]")[1];
   top.value = "6000000";
   top.dispatchEvent(new w.Event("input"));
