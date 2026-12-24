@@ -98,6 +98,34 @@ def test_resale_inside_one_site(web):
     assert client.get("/api/flips?source=nope").status_code == 422
 
 
+def test_fresh_listings_are_really_fresh():
+    now, day = 1_800_000_000.0, 86400
+
+    def lot(name, days):
+        when = "" if days is None else str(int((now - days * day) * 1000))
+        return Listing(source="olx", ext_id=name, title=name, url="u", published_at=when), 1.0
+    ids = lambda items: [x.ext_id for x, _ in items]  # noqa: E731
+    got, fresh = sections.newest([lot("поднятое", 115), lot("вчера", 1), lot("без даты", None), lot("сейчас", 0)], now)
+    assert ids(got) == ["сейчас", "вчера", "без даты"] and fresh
+    got, fresh = sections.newest([lot("старое", 115), lot("новее", 14)], now)
+    assert ids(got) == ["новее", "старое"] and not fresh
+
+
+def test_collected_resale_keeps_to_the_city(web):
+    app, client = web
+    for lot in _lots("olx", "Ташкент"):
+        if lot.ext_id == "a":  # дёшево, но в другом городе
+            lot.city = "Самарканд"
+        app.db.upsert_listing(lot.to_row(), lot.title.lower(), lot.price)
+
+    def found(**params):
+        return [x["lot"]["ext_id"] for x in client.get("/api/flips", params={"source": "olx", **params}).json()["flips"]]
+    for q in ({}, {"q": "iphone 13"}):
+        assert found(**q) == ["a"]
+        assert found(city="Ташкент", **q) == []
+        assert found(city="Самарканд", **q) == ["a"]  # цену взяли по всей стране, в городе он один
+
+
 def test_resale_of_item_without_model_number(web):
     app, client = web
     for lot in _lots("avito", "Москва"):

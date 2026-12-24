@@ -275,10 +275,18 @@ function fillCatSources() {
 }
 $("#cat-source").onchange = () => {
   saved("catSource", catSource()); $("#cat-city").value = "";
-  catPick = home.redrawCat = null; $("#cat-panel").innerHTML = '<p class="muted">' + tr("Выбери раздел слева или напиши, что искать.") + "</p>";
+  catPick = home.redrawCat = catShown = null; $("#cat-panel").innerHTML = '<p class="muted">' + tr("Выбери раздел слева или напиши, что искать.") + "</p>";
   loadCats();
 };
 $("#cat-city").onfocus = () => cityHints($("#cat-cities"), [catSource()]);
+/* сменили город: прежние находки не из него. Собранное пересчитываем сразу, а новый скан только по кнопке */
+$("#cat-city").onchange = () => {
+  if (!catShown || catShown.city === $("#cat-city").value.trim()) return;
+  if (catShown.known) openKnown(); else catReady("Город изменился. Нажми «Сканировать», и я соберу объявления заново.");
+};
+$("#cat-city").onkeydown = (e) => { if (e.key === "Enter") (catShown?.known ? openKnown : openCat)(); };
+$("#cat-gain").onchange = () => { saved("catGainRub", catLeast() || ""); home.redrawCat?.(); };
+const catLeast = () => inRub(Number($("#cat-gain").value) || 0);
 
 async function loadCats() {
   if (!$("#cat-gain").value && saved("catGainRub")) $("#cat-gain").value = Number((saved("catGainRub") / (home.rates[home.cur] || 1)).toPrecision(4));
@@ -304,7 +312,7 @@ async function loadCats() {
       b.onclick = () => {
         box.querySelectorAll(".cat").forEach((x) => x.classList.remove("on"));
         b.classList.add("on");
-        catPick = { id: s.id, name: s.id === c.id ? c.name : s.name }; openCat(key);
+        catPick = { id: s.id, name: s.id === c.id ? c.name : s.name }; catReady("Если нужен один город, впиши его выше. Потом нажми «Сканировать».");
       };
       g.append(b);
     });
@@ -322,44 +330,55 @@ async function refreshCats(key) {
 }
 $("#btn-refresh-cats").onclick = async () => { if (await refreshCats(catSource())) loadCats(); };
 
+let catShown = null; // что показано справа: с каким городом и из собранного ли раньше
 let catRun = 0, catPick = null; // выбранный раздел: повторный скан с другим уточнением идёт по нему же
 $("#btn-cat").onclick = () => openCat(catSource());
 /* без нового похода на сайт: что выгодного лежит в уже собранных объявлениях площадки */
-$("#btn-known").onclick = async () => {
+$("#btn-known").onclick = () => openKnown();
+async function openKnown() {
   home.redrawCat = null;
-  const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, "Из уже собранного: " + srcTitle(catSource()));
+  const city = $("#cat-city").value.trim();
+  catShown = { city, known: true };
+  const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, "Из уже собранного: " + [srcTitle(catSource()), city].filter(Boolean).join(", "));
   box.replaceChildren(title, el("p", "muted", "считаю…"));
   try {
-    const d = await api("/api/flips?" + new URLSearchParams({ source: catSource(), q: $("#cat-q").value.trim() }));
+    const d = await api("/api/flips?" + new URLSearchParams({ source: catSource(), q: $("#cat-q").value.trim(), city }));
     if (run !== catRun) return; // пока считалось, нажали другое
-    const gain = inRub(Number($("#cat-gain").value) || 0);
     home.redrawCat = () => {
       box.replaceChildren(title);
-      const worth = d.flips.filter((x) => net(x.deal).profit_rub >= gain);
+      const worth = d.flips.filter((x) => net(x.deal).profit_rub >= catLeast());
       if (worth.length) live(box, ["shipping", "fees", "reserve"], () => [flipBlock([{ ...d, flips: worth }])]);
-      else box.append(el("p", null, d.count ? "Дешевле рынка ничего нет. Впиши товар выше, и я соберу свежие объявления." : "Объявлений с этой площадки ещё нет. Впиши товар выше, и я их соберу."));
+      else box.append(el("p", null, d.count ? "Дешевле рынка ничего нет. Впиши товар выше, и я соберу свежие объявления." : city ? "Объявлений нет. Попробуй другой город или раздел." : "Объявлений с этой площадки ещё нет. Впиши товар выше, и я их соберу."));
       if ((d.repairs || []).length) box.append(repairBlock([d]));
     };
     home.redrawCat();
   } catch (e) { if (run === catRun) box.replaceChildren(title, el("p", "note", "Не получилось: " + e.message)); }
-};
+}
 $("#cat-q").onkeydown = (e) => { if (e.key === "Enter") openCat(catSource()); };
-async function openCat(key) {
-  home.redrawCat = null;
-  const q = $("#cat-q").value.trim(), id = catPick?.id || null, name = [catPick?.name, q].filter(Boolean).join(": ");
+const catName = () => [catPick?.name, $("#cat-q").value.trim()].filter(Boolean).join(": ");
+function catReady(hint) { // раздел выбран, но сканируем только по кнопке: сперва дай вписать город
+  catRun++; home.redrawCat = catShown = null;
+  $("#cat-panel").replaceChildren(el("h2", null, catName()), el("p", "muted", hint));
+}
+async function openCat(key = catSource()) {
+  home.redrawCat = catShown = null;
+  const q = $("#cat-q").value.trim(), id = catPick?.id || null, name = catName();
   if (!name) { $("#cat-panel").replaceChildren(el("p", "note", "Выбери раздел или напиши, что искать.")); return; }
-  const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, name), line = el("p", "muted", "собираю объявления…");
+  const city = $("#cat-city").value.trim();
+  catShown = { city };
+  const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, name + (city ? ", " + city : "")), line = el("p", "muted", "собираю объявления…");
   box.replaceChildren(title, line);
   let d;
   try {
     const jid = (await api("/api/section", { method: "POST", body: JSON.stringify({
-      source: key, category_id: id, q, city: $("#cat-city").value.trim(), pages: Math.min(10, Math.max(1, Number($("#in-pages").value) || 5)) }) })).job;
+      source: key, category_id: id, q, city, pages: Math.min(10, Math.max(1, Number($("#in-pages").value) || 5)) }) })).job;
     d = (await watchJob(jid, (j) => { if (run === catRun && j.log.length) line.textContent = j.log.slice(-1)[0]; })).result;
   } catch (e) { if (run === catRun) line.textContent = "Не получилось: " + e.message; return; }
   if (run !== catRun) return; // уже открыли другой раздел
   if (!d.count) { line.textContent = "Объявлений нет. Попробуй другой город или раздел."; return; }
-  const least = inRub(Number($("#cat-gain").value) || 0); saved("catGainRub", least || "");
+  saved("catGainRub", catLeast() || "");
   home.redrawCat = () => {
+    const least = catLeast();
     box.replaceChildren(title, line);
     line.textContent = "Собрал " + many(d.count, "объявление", "объявления", "объявлений") + ".";
     const worth = d.flips.filter((x) => net(x.deal).profit_rub >= least);
@@ -369,7 +388,7 @@ async function openCat(key) {
       : "Прибыль здесь не посчитать: в названиях почти нет моделей. Уточни, что искать, например «клавиатура»."));
     if ((d.repairs || []).length) box.append(repairBlock([d]));
     const grid = el("div", "lots"); d.items.forEach((x) => grid.append(lotCard(x)));
-    box.append(el("h2", null, "Свежие объявления"), grid);
+    box.append(el("h2", null, d.fresh === false ? "Самые новые из найденных" : "Свежие объявления"), grid);
   };
   home.redrawCat();
 }

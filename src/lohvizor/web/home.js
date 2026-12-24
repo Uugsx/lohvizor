@@ -222,7 +222,8 @@ function ago(lot) {
   const t = stamp(lot.published_at);
   if (!t) return "";
   const days = Math.floor((Date.now() - t) / 864e5);
-  if (days < 0 || days > 365) return "";
+  if (days < 0) return "";
+  if (days > 365) return "больше года назад";
   return days === 0 ? "сегодня" : days === 1 ? "вчера" : many(days, "день", "дня", "дней") + " назад";
 }
 

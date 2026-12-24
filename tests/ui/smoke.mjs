@@ -256,6 +256,7 @@ async function russian() {
   const phones = all("#cats button.cat").find((b) => b.textContent === "Телефоны");
   check(!!phones, "разделы не загрузились: " + $("#cats").textContent.slice(0, 160));
   phones?.click();
+  $("#btn-cat").click();
   await sleep(2500);
   check(all("#cat-panel .flip").length > 0 && all("#cat-panel .lot").length > 5, "в разделе нет находок: " + $("#cat-panel").textContent.slice(0, 160));
   check(w.location.hash === "#market", "вкладка не попала в адрес: " + w.location.hash);
@@ -356,6 +357,24 @@ async function tabs() {
   $("#tab-resale").click();
   check($("#subtabs").hidden && $("#view-market").classList.contains("active"), "«Что перепродать» не открыла скан раздела");
   check(["#btn-open-routes", "#btn-open-sites", "#btn-open-feed", "#home-margin", "#pair-buy", "#pair-sell"].every((x) => $(x)), "пропали кнопки или условия из старого меню");
+  // раздел только выбирается: скан запускает кнопка, а смена города убирает находки из прежнего
+  for (let i = 0; i < 50 && !d.querySelector("#cats .cat.sub"); i++) {
+    if ($("#cat-source").value !== "olx") { $("#cat-source").value = "olx"; $("#cat-source").dispatchEvent(new w.Event("change")); }
+    await sleep(100);
+  }
+  const real = w.fetch, scans = [];
+  w.fetch = (url, opts) => { if (String(url).includes("/api/section") && opts?.method === "POST") scans.push(JSON.parse(opts.body || "{}").city); return real(url, opts); };
+  const town = (name) => { $("#cat-city").value = name; $("#cat-city").dispatchEvent(new w.Event("change")); };
+  d.querySelector("#cats .cat.sub").click(); await sleep(200);
+  check(!scans.length && /Сканировать/.test($("#cat-panel").textContent), "выбор раздела сам запустил скан");
+  town("Ташкент"); check(!scans.length, "ввод города сам запустил скан");
+  $("#btn-cat").click(); await sleep(200);
+  check(scans.join() === "Ташкент" && /Ташкент/.test($("#cat-panel h2").textContent), "скан ушёл не с тем городом: " + scans);
+  town("Самарканд");
+  check(scans.length === 1 && /Город изменился/.test($("#cat-panel").textContent), "находки прежнего города остались");
+  $("#btn-known").click(); await sleep(300);
+  check(/Самарканд/.test($("#cat-panel h2").textContent), "«Из уже собранного» без города");
+  w.fetch = real;
   for (const tab of d.querySelectorAll(".tab[data-view]")) {
     tab.click();
     await sleep(1200);

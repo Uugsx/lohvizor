@@ -16,7 +16,7 @@ from .db import Db
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
-from .normalize import norm_text
+from .normalize import norm_text, published_ts
 from .relay import Relay
 from .sources import olx
 
@@ -29,6 +29,7 @@ CHEAP = 300      # дешевле, в рублях: на перепродаже 
 ODD = 0.2        # дешевле 20% обычной цены той же модели: показываем последними и просим проверить
 SMALL = 8  # при такой малой выборке пара завышенных цен не должна выбросить нормальные
 FRESH = 24  # сколько свежих объявлений показать под находками
+FRESH_DAYS = 7  # старше этого свежим не называем
 
 
 def load(conn: sqlite3.Connection, key: str) -> dict[str, Any]:
@@ -81,26 +82,29 @@ def finds(items: flip.Items, market: flip.Items, econ: dict[str, Any] | None = N
     return out[:flip.SHOW]
 
 
-def repairs(market: flip.Items, econ: dict[str, Any] | None = None) -> list[tuple[Listing, dict[str, Any]]]:
+def repairs(market: flip.Items, econ: dict[str, Any] | None = None, town: Callable[[Listing], bool] = lambda _: True) -> list[tuple[Listing, dict[str, Any]]]:
     """Сломанное под ремонт, каждая модель против своих исправных."""
     groups: dict[Any, flip.Items] = defaultdict(list)
     for item, rub in market:
         if goods.key(item.title):
             groups[goods.key(item.title)].append((item, rub))
-    out = [x for g in groups.values() for x in flip.repairs(g, compare.drop_outliers(flip.sound(g)), econ)]
+    out = [x for g in groups.values() for x in flip.repairs([p for p in g if town(p[0])], compare.drop_outliers(flip.sound(g)), econ)]
     return sorted(out, key=lambda x: -x[1]["profit_rub"])[:flip.SHOW]
 
 
-def local(cfg: Config, db: Db, key: str, q: str = "") -> dict[str, Any]:
-    """Перепродажа внутри площадки по уже собранным объявлениям."""
+def local(cfg: Config, db: Db, key: str, q: str = "", city: str = "") -> dict[str, Any]:
+    """Перепродажа внутри площадки по уже собранным объявлениям. Город ограничивает покупку, цены берём по всей стране."""
+    def town(item: Listing) -> bool:
+        return cities.fits(city, item, asked=False)
+
     pool = known(db, key, fresh_since(cfg.match.get("max_age_days")))
     if q:  # товар назван: сравниваем всё подходящее между собой, даже если модели в названии нет
         near = [x for x in pool if compare.relevant(x[0].title, q, [])]
         pool = compare.drop_outliers(near)
-        found, broken = ((flip.find(pool, {}), flip.repairs(near, compare.drop_outliers(flip.sound(near))))  # расходы вычтет страница
-                         if match.generation(q) else scan_finds(near, near))
+        found, broken = ((flip.find([p for p in pool if town(p[0])], {}, pool), flip.repairs([p for p in near if town(p[0])], compare.drop_outliers(flip.sound(near))))  # расходы вычтет страница
+                         if match.generation(q) else scan_finds([p for p in near if town(p[0])], near))
     else:
-        found, broken = finds(pool, pool), repairs(pool)
+        found, broken = finds([p for p in pool if town(p[0])], pool), repairs(pool, town=town)
     if sources.REGISTRY[key].retail:  # в сетевой магазин свою вещь не продать
         found, broken = [], []
     speed, bias = life.Pace(db, key, q), life.bias(db)
@@ -108,7 +112,7 @@ def local(cfg: Config, db: Db, key: str, q: str = "") -> dict[str, Any]:
     def pack(rows: list[tuple[Listing, dict[str, Any]]]) -> list[dict[str, Any]]:
         return [{"lot": listing_dict(db.get_listing(x.uid)), "deal": {**deal, "pace": speed.of(x.title)}} for x, deal in rows]
     found = [(x, deal) for x, d in found if life.worth(deal := life.honest(d, speed.of(x.title), bias))]
-    return {"source": key, "count": len(pool), "flips": pack(found), "repairs": pack(broken)}
+    return {"source": key, "count": sum(town(x) for x, _ in pool), "flips": pack(found), "repairs": pack(broken)}
 
 
 def deepen(db: Db, fx: Fx, fetcher: Fetcher, key: str, items: flip.Items, market: flip.Items,
@@ -206,6 +210,14 @@ def scan_finds(items: flip.Items, market: flip.Items, econ: dict[str, Any] | Non
     return good[:flip.SHOW], broken[:flip.SHOW]
 
 
+def newest(items: flip.Items, now: float) -> tuple[flip.Items, bool]:
+    """Новые сверху: площадка первыми ставит платные и поднятые, а им бывает и полгода. False: свежих нет, есть только старые."""
+    dated = sorted(((published_ts(p[0].published_at) or 0, p) for p in items), key=lambda x: -x[0])
+    # без даты остаётся: площадка её не сообщает, и порядок у неё свой
+    fresh = [p for ts, p in dated if not ts or ts >= now - FRESH_DAYS * 86400]
+    return (fresh or [p for _, p in dated])[:FRESH], bool(fresh)
+
+
 def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, key: str, category_id: int | None, city: str, limit: int,
         step: Callable[[int], None] = lambda n: None, q: str = "", note: Callable[[str], None] = lambda text: None,
         relay: Relay | None = None) -> dict[str, Any]:
@@ -250,6 +262,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, key: str, category_id: in
     def pack(rows: list[tuple[Listing, dict[str, Any]]]) -> list[dict[str, Any]]:
         return [{"lot": lot(x), "deal": {**deal, "pace": speed.of(x.title)}} for x, deal in rows]
     good = [(x, deal) for x, d in good if life.worth(deal := life.honest(d, speed.of(x.title), bias))]
+    recent, fresh = newest(items, time.time())
     return {"source": key, "total": total, "count": len(items), "error": error, "asked": asked,
             "models": sum(bool(goods.key(x.title)) for x, _ in items),
-            "flips": pack(good), "repairs": pack(broken), "items": [lot(x) for x, _ in items[:FRESH]]}
+            "flips": pack(good), "repairs": pack(broken), "fresh": fresh, "items": [lot(x) for x, _ in recent]}

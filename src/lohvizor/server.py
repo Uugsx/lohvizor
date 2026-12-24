@@ -887,11 +887,11 @@ def create_app(cfg_path: str) -> FastAPI:
         return data
 
     @api.get("/api/flips")
-    def flips(source: str, q: str = "") -> dict[str, Any]:
+    def flips(source: str, q: str = "", city: str = "") -> dict[str, Any]:
         """Что перепродать внутри одной площадки: «Сделки», где купить и продать на одной и той же."""
         if source not in REGISTRY:
             raise HTTPException(422, "неизвестная площадка")
-        return sections.local(app.cfg, db(), source, q.strip())
+        return sections.local(app.cfg, db(), source, q.strip(), city.strip())
 
     def open_market(source: str) -> str:
         if source not in REGISTRY or REGISTRY[source].retail:

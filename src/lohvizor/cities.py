@@ -166,9 +166,9 @@ def filters(city: str, source: str) -> bool:
     return bool(REGISTRY[source].city and cities_for(city, source))
 
 
-def fits(city: str, item: Listing) -> bool:
-    """Подходит ли объявление. Чего площадка не сообщает, то не отбрасываем."""
-    if not filters(city, item.source) or city_id(city, item.source) is not None:
+def fits(city: str, item: Listing, asked: bool = True) -> bool:
+    """Подходит ли объявление. Чего площадка не сообщает, то не отбрасываем. asked=False: город у площадки не спрашивали."""
+    if not filters(city, item.source) or asked and city_id(city, item.source) is not None:
         return True  # во втором случае уже отфильтровала площадка
     place = _plain(f"{item.city} {item.region}")
     place_latin = _to_latin(place)  # «Almaty» находит «Алматы»: сравниваем и латиницей
