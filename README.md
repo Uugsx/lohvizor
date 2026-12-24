@@ -1,142 +1,143 @@
 <h1 align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.svg"><img alt="Lot(h)vizor" src="docs/logo.svg" width="440"></picture></h1>
 
 <p align="center">
-  <b>Цены с досок объявлений всего мира в одном окне.</b><br>
-  Найди, где товар дешевле, следи за новыми объявлениями в Telegram и считай перепродажу со своей доставкой.
+  <b>Classifieds prices from around the world in one window.</b><br>
+  See where an item is cheaper, get new listings in Telegram and work out resale with your own shipping.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Uugsx/lohvizor/releases/latest"><img alt="Скачать" src="https://img.shields.io/github/v/release/Uugsx/lohvizor?label=%D1%81%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C&color=ffd00a"></a>
-  <a href="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml"><img alt="Проверки" src="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/Uugsx/lohvizor/releases/latest"><img alt="Download" src="https://img.shields.io/github/v/release/Uugsx/lohvizor?label=download&color=ffd00a"></a>
+  <a href="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml"><img alt="Checks" src="https://github.com/Uugsx/lohvizor/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Windows, macOS, Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-555">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-0d0d0d"></a>
 </p>
 
-<p align="center"><a href="README.en.md">English</a></p>
+<p align="center"><a href="README.ru.md">Русский</a></p>
 
-<p align="center"><img alt="Главный экран" src="docs/img/hero-ru.webp" width="840"></p>
+<p align="center"><img alt="Main screen" src="docs/img/hero-en.webp" width="840"></p>
 
-**52 площадки в 41 стране:** OLX, Avito, Kleinanzeigen, Craigslist, Kijiji, Leboncoin, Marktplaats,
-Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj и другие. Полный список:
+**52 sites in 41 countries:** OLX, Avito, Kleinanzeigen, Craigslist, Kijiji, Leboncoin, Marktplaats,
+Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj and more. Full list:
 [docs/SOURCES.md](docs/SOURCES.md).
 
-Каждый ставит программу себе: свой бот, свои фильтры, данные только на своём компьютере. Общего
-сервера и регистрации нет. Автору уходит только то, что ты сам отправишь кнопкой «Сообщить о проблеме».
+Everyone runs their own copy: your own bot, your own filters, your data on your own computer.
+There is no shared server and no sign-up.
+The author only gets what you send with the “Report a problem” button.
 
-## Как выглядит
+## What it looks like
 
-<p align="center"><img alt="Обычная цена и цены по площадкам" src="docs/img/price-ru.webp" width="840"></p>
-<p align="center"><img alt="Найденные объявления" src="docs/img/lots-ru.webp" width="840"></p>
-<p align="center"><img alt="Перепродажа между странами" src="docs/img/resell-ru.webp" width="840"></p>
-<p align="center"><sub>На картинках примеры, а не настоящие объявления.</sub></p>
+<p align="center"><img alt="Usual price and prices by site" src="docs/img/price-en.webp" width="840"></p>
+<p align="center"><img alt="Listings found" src="docs/img/lots-en.webp" width="840"></p>
+<p align="center"><img alt="Resale between countries" src="docs/img/resell-en.webp" width="840"></p>
+<p align="center"><sub>The pictures show examples, not real listings.</sub></p>
 
-## Что умеет
+## Features
 
-**Купить дешевле**
+**Buy for less**
 
-- **Обычная цена.** Один запрос, и видно, за сколько товар продают на каждой площадке и в каждой стране.
-- **Подсказки.** «Дешевле обычного на 15%», «пахнет разводом», «похоже на копию», такое же фото у другого продавца.
-- **Без лишнего.** По запросу «PlayStation 5» найдутся приставки, а не игры, чехлы и подставки к ним.
-- **Фильтры.** Цена, состояние, частник или магазин, площадка, фото. Можно прямо в запросе: «iphone 13 б/у до 5 млн сум самарканд».
-- **Любая валюта.** Живёшь в одной стране, а цены видишь в рублях, долларах или евро.
-- **Магазины.** Ozon, Wildberries, ДНС, М.Видео и eBay рядом с объявлениями.
+- **Usual price.** One query shows what the item sells for on every site and in every country.
+- **Hints.** “15% below the usual price”, a scam warning, “looks like a copy”, the same photo used by another seller.
+- **No clutter.** “PlayStation 5” finds consoles, not games, cases and stands for them.
+- **Filters.** Price, condition, private seller or shop, site, photos. They work in the query too: “iphone 13 used under 500 usd tashkent”.
+- **Any currency.** Live in one country and see prices in dollars, euros or anything else.
+- **Shops.** Ozon, Wildberries, DNS, M.Video and eBay next to the classifieds.
 
-**Перепродать**
+**Resell**
 
-- **У себя.** Что продаётся заметно дешевле рынка и сколько останется после расходов.
-- **В другой стране.** Сравнение стран с доставкой, пошлиной и твоими маршрутами ([docs/ROUTES.md](docs/ROUTES.md)).
-- **Целый раздел.** Скан раздела площадки: программа сама находит модели и считает прибыль.
-- **Спрос.** Какие модели уходят быстро, за сколько дней, почём и на чём сейчас есть заработок.
-- **Мой склад.** Что куплено, сколько вложено, сколько заработано, и прогноз, за сколько и как быстро уйдёт.
-- **Текст объявления.** Название, цена и описание для продажи своей вещи.
+- **At home.** What sells well below the market and how much is left after costs.
+- **Abroad.** Countries compared with shipping, duty and your own routes ([docs/ROUTES.md](docs/ROUTES.md)).
+- **A whole category.** Scan a section of a site: the app finds the models and works out the profit.
+- **Demand.** Which models sell fast, in how many days, for how much, and where there is profit right now.
+- **My stock.** What you bought, spent and earned, with a forecast of the price and the time to sell.
+- **Listing text.** A title, a price and a description for the item you are selling.
 
-**Не следить самому**
+**Let the bot watch**
 
-- **Бот в Telegram.** Новые объявления и снижение цены по твоим фильтрам.
-- **Охота.** Бот пишет только о том, что можно перепродать с нужной прибылью.
-- **Утренняя сводка.** Выгодное за сутки, что подешевело и что залежалось.
-- **Цена по ссылке.** Проверка товара в магазине каждые 6 часов и скидки по словам на Pepper.ru.
+- **Telegram bot.** New listings and price drops that match your filters.
+- **Hunt.** The bot reports only what can be resold with the profit you want.
+- **Morning digest.** Good deals of the day, price drops and stock that has been sitting too long.
+- **Price by link.** A shop item is checked every 6 hours.
 
-**И ещё**
+**And also**
 
-- Обновление одной кнопкой, копия всех данных одним файлом, выгрузка в Excel.
-- Русский и английский язык, светлая и тёмная тема.
-- Мамонт, который живёт на строке поиска: ест, спит, танцует и просит за ним убрать.
+- One-click updates, a backup of all your data in one file, export to Excel.
+- English and Russian, light and dark theme.
+- A mammoth that lives on the search bar: it eats, sleeps, dances and needs cleaning up after.
 
-Некоторые площадки не пускают программы. Тогда поиск пробует запасные маршруты, а если не вышло, честно пишет
-«не пускают». Капчу программа не решает. Подробно: [docs/BYPASS.md](docs/BYPASS.md).
+Some sites do not let programs in. The search then tries fallback routes and, if none works, says so.
+The app does not solve captchas. Details: [docs/BYPASS.md](docs/BYPASS.md).
 
-## Установка
+## Install
 
-Скачай файл для своей системы на странице **[Releases](https://github.com/Uugsx/lohvizor/releases/latest)**.
-Python и терминал не нужны.
+Download the file for your system from
+**[Releases](https://github.com/Uugsx/lohvizor/releases/latest)**. No Python or terminal needed.
 
-| Система | Файл |
-| --- | --- |
-| Windows 10, 11 | `Lohvizor-Setup.exe` |
-| macOS, Apple M1 и новее | `Lohvizor-Apple-Silicon.dmg` |
-| macOS, Intel | `Lohvizor-Intel.dmg` |
-| Linux x86_64 | `Lohvizor-x86_64.AppImage`, перед запуском `chmod +x` |
+- Windows: `Lohvizor-Setup.exe`
+- macOS: `Lohvizor-Apple-Silicon.dmg` or `Lohvizor-Intel.dmg`, drag Lot(h)vizor to Applications
+- Linux: `Lohvizor-x86_64.AppImage`, run `chmod +x` on it first
 
-Приложение не подписано платным сертификатом, поэтому при первом запуске система предупредит.
-Windows: «Подробнее» → «Выполнить в любом случае». macOS: Системные настройки → Конфиденциальность
-и безопасность → «Всё равно открыть».
+The app is not signed, so the system warns on first start. Windows: More info → Run anyway.
+macOS: System Settings → Privacy & Security → Open Anyway.
 
-Откроется страница http://127.0.0.1:8765. Язык и страна выбираются справа вверху.
+From source: install Python 3.11 or newer, press **Code → Download ZIP**, unpack and run `start.bat`,
+`start.command` or `./start.sh`.
 
-Из исходников: нужен Python 3.11 или новее. Нажми **Code → Download ZIP**, распакуй и запусти
-`start.bat`, `start.command` или `./start.sh`.
+The page http://127.0.0.1:8765 opens in your browser. Language and country are at
+the top right.
 
-Подробная инструкция и решение проблем: [docs/INSTALL.md](docs/INSTALL.md).
+## Telegram bot
 
-## Telegram-бот
+1. Press “Connect Telegram” below the search results.
+2. In [@BotFather](https://t.me/BotFather) send `/newbot` and copy the token to the page.
+3. Open the link and press Start.
 
-1. Под результатами поиска нажми «Подключить Telegram».
-2. В [@BotFather](https://t.me/BotFather) отправь `/newbot` и вставь присланный токен на страницу.
-3. Открой ссылку на своего бота и нажми «Старт».
+Then press “Watch” under a search, or send the bot `/new iphone 13 128`. Set price, city and condition
+with `/list`. Never share the token: whoever has it controls your bot. Revoke it with `/revoke`
+in @BotFather.
 
-Дальше жми «Следить» под поиском или отправь боту `/new iphone 13 128`. Цену, город и состояние
-можно поменять командой `/list`. Токен никому не показывай: у кого токен, у того и бот. Отозвать
-его можно командой `/revoke` в @BotFather. Все команды: [docs/BOT.md](docs/BOT.md).
+To keep the bot running, tick “Start Lot(h)vizor with the computer” on the Saved tab. The bot is
+silent while the computer is off or asleep.
 
-Чтобы бот работал сам, поставь галочку «Включать Lot(h)vizor вместе с компьютером» во вкладке
-«Сохранённое». Пока компьютер выключен или спит, бот молчит.
+## Your own server
 
-## Круглосуточно на своём сервере
-
-Хватит Ubuntu 24.04 или Debian 12 с 1 ГБ памяти:
+For round-the-clock work on Ubuntu 24.04 or Debian 12 (1 GB of memory is enough):
 
 ```bash
 sudo apt update && sudo apt install -y git
-git clone https://github.com/Uugsx/lohvizor && cd lohvizor && ./server.sh
+```
+```bash
+git clone https://github.com/Uugsx/lohvizor && cd lohvizor && LANG=en_US.UTF-8 ./server.sh
 ```
 
-Скрипт спросит токен бота и поставит службу, которая переживает перезагрузку. Бот работает только
-в одном месте, поэтому на компьютере его сначала выключи. Подробности: [docs/SERVER.md](docs/SERVER.md).
+The script asks for the bot token and installs a service that survives reboots. Turn the bot off on
+your computer first: one bot runs in one place only. Some sites refuse data-center addresses, so
+test the search before paying for a long term.
 
-## Обновление и удаление
+The page has no password, so do not expose it to the internet. View it through SSH and open
+http://127.0.0.1:8766:
 
-О новой версии программа сообщает сама: в окне и в Telegram. В окне есть кнопка «Обновить»: она скачает и поставит версию сама, а если не выйдет, рядом ссылка на файл. Раз в сутки она спрашивает у GitHub
-только номер последнего выпуска, отключается это в «Сохранённом». Новая версия ставится поверх старой. Настройки, токен и база лежат отдельно и сохраняются:
-`%LOCALAPPDATA%\Lohvizor` (Windows), `~/Library/Application Support/Lohvizor` (macOS),
-`~/.local/share/lohvizor` (Linux). Чтобы удалить, сними галочку автозапуска, нажми «Выключить»,
-удали приложение и эту папку.
+```bash
+ssh -N -L 8766:127.0.0.1:8765 user@server-address
+```
 
-Собрать и поставить свежую версию себе: `packaging/local.sh` (macOS). Скрипт собирает то же, что
-релиз, проверяет подпись и запуск на чистом профиле, затем заменяет приложение в «Программах».
-Прежнюю сборку он переносит в `dist/old/`: чтобы откатиться, верни её обратно.
+Update: `git pull && ./server.sh`. Log: `journalctl -u lohvizor -f`.
 
-## Ответственность
+## Update and remove
 
-Программа бесплатная и поставляется как есть (`LICENSE`). Автор не видит твоих данных
-и не участвует в сделках. Единственный сервер автора принимает сообщения о проблемах (`feedback_server/`): программа
-обращается к нему, только когда ты нажмёшь «Отправить», и сначала показывает всё, что уйдёт. Площадки читаются с публичных страниц без входа,
-с паузами между запросами. Сайты, чей `robots.txt` это запрещает, в список не берём: проверяем вручную. Подробности в
-[docs/BYPASS.md](docs/BYPASS.md). Правила площадок, проверка продавцов, налоги и пошлины на тебе. Цены и прибыль программа оценивает по объявлениям и ничего не обещает.
-Цена продажи считается по середине рынка площадки, и у каждой площадки он свой: на Ozon в основном
-новые товары магазинов, на Avito б/у от частников. Сравнивать такие цифры можно только внутри одной площадки.
+The app tells you about a new version in its window and in Telegram. The “Update” button downloads and installs it; if that fails, use the link to the file and install over the old version. Once a day the app asks GitHub for the latest release number only. Settings, token and database live separately and are
+kept in `%LOCALAPPDATA%\Lohvizor` (Windows), `~/Library/Application Support/Lohvizor` (macOS) or
+`~/.local/share/lohvizor` (Linux). Remove: untick autostart, press “Turn off”, uninstall the app and
+delete that folder if you no longer need the data.
 
-## Разработчикам
+## Responsibility
 
-Запуск из исходников, команды, конфиг и устройство: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
-Как предложить изменение: [CONTRIBUTING.md](CONTRIBUTING.md). Лицензия MIT.
+Free software, provided as is (MIT, see `LICENSE`). The author's only server receives problem
+reports (`feedback_server/`): the app contacts it only when you press “Send”, after showing you everything that
+will be sent. The author cannot see your data
+and takes no part in deals. Following each site's rules, checking sellers, taxes and duties are up to
+you. Prices and profit are estimates from asking prices, not a promise.
+
+## For developers
+
+Running from source, commands, config and internals: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+(in Russian). How to propose a change: [CONTRIBUTING.md](CONTRIBUTING.md).

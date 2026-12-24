@@ -60,7 +60,7 @@ packages = ["src/lohvizor"]
 "config.example.yaml" = "lohvizor/config.example.yaml"
 
 [tool.hatch.build.targets.sdist]
-include = ["src/lohvizor", "tests", "docs", "README.md", "config.example.yaml"]
+include = ["src/lohvizor", "tests", "docs", "README.md", "README.ru.md", "config.example.yaml"]
 
 [tool.pytest.ini_options]
 minversion = "8.0"

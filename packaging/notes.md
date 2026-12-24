@@ -19,4 +19,4 @@ Python не нужен. Приложение не подписано, поэто
 - macOS: перетащи Lot(h)vizor в «Программы», открой, затем Системные настройки → Конфиденциальность и безопасность → «Всё равно открыть».
 - Linux: `chmod +x Lohvizor-x86_64.AppImage`, затем открой.
 
-Guide: [README.en.md](https://github.com/Uugsx/lohvizor/blob/main/README.en.md) · Инструкция: [docs/INSTALL.md](https://github.com/Uugsx/lohvizor/blob/main/docs/INSTALL.md)
+Guide: [README.md](https://github.com/Uugsx/lohvizor/blob/main/README.md) · Инструкция: [docs/INSTALL.md](https://github.com/Uugsx/lohvizor/blob/main/docs/INSTALL.md)
