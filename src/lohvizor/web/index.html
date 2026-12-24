@@ -26,16 +26,17 @@
   <div class="topActions">
     <span id="avito-badge" class="badge adv">Avito: ?</span>
     <span id="bot-badge" class="badge">Бот</span>
-    <details class="rates" id="rates"><summary>Курсы валют</summary>
+    <details class="rates" id="rates"><summary>Курсы</summary>
       <div class="rates-box"><table id="rates-table"></table><p class="muted">Курсы Центробанка Узбекистана, по ним пересчитываются все цены.</p></div></details>
-    <label class="where"><span>Моя страна</span>
-      <select id="home-country" aria-label="Моя страна"><option value="">выбери</option></select></label>
-    <label class="where"><span>Цены в</span>
-      <select id="home-cur" aria-label="Показывать цены в"><option value="">валюте страны</option></select></label>
+    <label class="where"><span>Моя страна:</span>
+      <select id="home-country" aria-label="Моя страна"><option value="">выбери страну</option></select></label>
+    <label class="where"><span>Цены:</span>
+      <select id="home-cur" aria-label="Показывать цены в"><option value="">валюта страны</option></select></label>
     <button id="btn-settings" class="ghost">Настройки</button>
-    <select id="theme" aria-label="Тема"><option value="">Тема: авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
     <select id="lang" aria-label="Language"><option value="ru">RU</option><option value="en">EN</option></select>
-    <button id="btn-off" class="ghost">Выключить</button>
+    <details class="rates" id="more-menu"><summary>Ещё</summary>
+      <div class="rates-box"><select id="theme" aria-label="Тема"><option value="">Тема: авто</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
+        <button id="btn-off" class="ghost">Выключить</button></div></details>
   </div>
 </header>
 

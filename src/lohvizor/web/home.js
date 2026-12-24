@@ -995,8 +995,8 @@ function renderRates() {
     t.append(tr);
   });
 }
-document.addEventListener("click", (e) => { if (!e.target.closest("#rates")) $("#rates")?.removeAttribute("open"); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#rates")?.removeAttribute("open"); });
+document.addEventListener("click", (e) => { document.querySelectorAll(".rates[open]").forEach((d) => { if (!d.contains(e.target)) d.removeAttribute("open"); }); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".rates[open]").forEach((d) => d.removeAttribute("open")); });
 function applyState(s) {
   document.querySelectorAll(".app-version").forEach((p) => { p.textContent = "Версия " + s.version; });
   loadCosts(s.econ || {}); refreshMoney(() => { home.rates = s.rub_per || {}; }); home.bot = s.bot || {};

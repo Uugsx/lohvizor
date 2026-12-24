@@ -126,7 +126,7 @@ Update: `git pull && ./server.sh`. Log: `journalctl -u lohvizor -f`.
 
 The app tells you about a new version in its window and in Telegram. The “Update” button downloads and installs it; if that fails, use the link to the file and install over the old version. Once a day the app asks GitHub for the latest release number only. Settings, token and database live separately and are
 kept in `%LOCALAPPDATA%\Lohvizor` (Windows), `~/Library/Application Support/Lohvizor` (macOS) or
-`~/.local/share/lohvizor` (Linux). Remove: untick autostart, press “Turn off”, uninstall the app and
+`~/.local/share/lohvizor` (Linux). Remove: untick autostart, press “More → Turn off”, uninstall the app and
 delete that folder if you no longer need the data.
 
 ## Responsibility

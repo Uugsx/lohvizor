@@ -47,6 +47,7 @@ async function pet(w, d) {
   check(!$("#pet-menu").hidden && $("#pet-menu").querySelectorAll("button").length === 4, "нет ухода за мамонтом");
   const feed = $("#pet-feed");
   check(feed && /^https:\/\/github\.com\/sponsors\//.test(feed.href), "нет кнопки чаевых");
+  check($("#tip-top")?.href === feed.href && $("#more-menu #theme") && $("#more-menu #btn-off"), "в шапке нет чаевых или меню «Ещё»");
   feed.addEventListener("click", (e) => e.preventDefault(), { once: true }); feed.click();
   check(Date.now() - w.pet.life.tipped < 5000, "после чаевых мамонт не наелся"); await sleep(5); said.add($("#joke").textContent); said.add(feed.textContent);
   check(names.length >= 50, "мало дел у мамонта: " + names.length);

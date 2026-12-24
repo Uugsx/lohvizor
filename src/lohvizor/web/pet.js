@@ -207,7 +207,8 @@ function tipLink() { const a = outLink("", "Дать на чай", TIPS); a.titl
 if (TIPS) {
   const feed = tipLink(); feed.id = "pet-feed"; feed.textContent = "Скинуть мамонту на еду"; feed.title = "Чаевые автору программы. Откроется страница в браузере";
   $("#joke").after(feed); $("#tips").hidden = false; $("#tips").append(tipLink());
-  document.querySelectorAll("#pet-feed, #tips a").forEach((a) => a.addEventListener("click", () => {
+  const top = tipLink(); top.id = "tip-top"; $(".topActions").append(top);
+  document.querySelectorAll("#pet-feed, #tips a, #tip-top").forEach((a) => a.addEventListener("click", () => {
     life.tipped = Date.now(); clearTimeout(nextTimer); play("love"); say("Скинешь, и я сыт. Не скинешь, всё равно ищу", true); save();
   }));
 }

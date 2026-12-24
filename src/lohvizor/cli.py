@@ -288,7 +288,7 @@ def cmd_launch(args) -> int:
                 echo(f"не запустилось, причина в {start_command(args.config)[-1]}")
                 return 1
             time.sleep(0.5)
-    echo(f"Lot(h)vizor работает: {url}\nОкно можно закрыть. Выключить: кнопка «Выключить» на странице.")
+    echo(f"Lot(h)vizor работает: {url}\nОкно можно закрыть. Выключить: «Ещё → Выключить» на странице.")
     data = Path(own_db).parent
     if args.check_window:
         return 0 if window.show(url, data, check=True) else 1
