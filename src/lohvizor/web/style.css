@@ -463,3 +463,5 @@ html { overflow-x: clip; }
 .cell-act { display: inline-flex; flex-wrap: wrap; gap: 0 12px; justify-content: flex-end; align-items: baseline; }
 .nothing > .btn { margin: 4px 0 12px; }
 #drawer .grid2 { align-items: end; }
+#home-go[hidden], #home-halt[hidden] { display: none; }
+.hero-row .halt { background: var(--on-tag); color: var(--tag); border: 0; font-weight: 650; }

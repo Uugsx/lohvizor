@@ -380,6 +380,15 @@ async function issues() {
   check(!$("#home-result .lot"), "39: показан ответ прежней страны");
   await search(page, "iphone 13 128");
   check($("#home-result .lot"), "39: новый поиск не запустился");
+  // «Остановить» стоит на месте «Найти», пока идёт поиск
+  let halted = 0; w.fetch = (u, o) => { if (/\/stop$/.test(String(u))) halted += 1; return real(u, o); };
+  fire($("#home-form"), "submit"); await sleep(400);
+  check(!$("#home-halt").hidden && $("#home-go").hidden, "нет кнопки «Остановить» во время поиска");
+  $("#home-halt").click();
+  check($("#home-halt").hidden && !$("#home-go").hidden && !$("#home-go").disabled && /остановлен/.test($("#home-status").textContent), "поиск не остановился");
+  await sleep(2000); w.fetch = real;
+  check(!$("#home-result .lot") && halted === 1, "после остановки показана выдача или программа ищет дальше: " + halted);
+  await search(page, "iphone 13 128"); check($("#home-result .lot") && $("#home-halt").hidden, "после остановки поиск не запускается");
   // 41: режим сменили посреди поиска
   await pick("UZ"); only("olx");
   fire($("#home-form"), "submit"); await sleep(50);

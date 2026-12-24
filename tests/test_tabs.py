@@ -1,5 +1,6 @@
 """Вкладку открывают ссылкой через решётку: обработчик стоит в конце старта, иначе его перебивает
 переключение на поиск. Магазины при этом не уезжают в общий список площадок."""
+import re
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parents[1] / "src" / "lohvizor" / "web"
@@ -47,3 +48,12 @@ def test_search_card_opens_comparables():
     assert 'button("quiet", "Похожие", () => showComparables(lot.uid, c))' in boot
     css = (WEB / "style.css").read_text(encoding="utf-8")
     assert "grid-column: 1 / -1" in css.split(".card.comp", 1)[1].split("}", 1)[0]
+
+
+def test_page_scripts_do_not_share_names():
+    """let/const с именем из другого файла: браузер не загрузит такой файл целиком."""
+    owner: dict[str, str] = {}
+    for file in sorted(WEB.glob("*.js")):
+        for name in set(re.findall(r"^(?:let|const|var|(?:async )?function) +([\w$]+)", file.read_text(encoding="utf-8"), re.M)):
+            assert name not in owner, f"{name} есть и в {owner[name]}, и в {file.name}"
+            owner[name] = file.name

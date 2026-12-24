@@ -51,12 +51,21 @@ function saved(key, value) {
 
 /* ---------- страна и площадки ---------- */
 /* страну или режим сменили посреди поиска: старый ответ не нужен, а «Найти» снова свободна */
-function dropSearch() {
+function dropSearch(why = "Условия поменялись, нажми «Найти» ещё раз.") {
   home.run += 1;
   if (!home.busy) return;
-  home.busy = false; $("#home-go").disabled = false;
-  $("#home-status").classList.remove("busy"); $("#home-status").textContent = "Условия поменялись, нажми «Найти» ещё раз."; $("#home-result").innerHTML = "";
+  showBusy(false); haltJob(home.job);
+  $("#home-status").textContent = why; $("#home-result").innerHTML = "";
 }
+/* пока ищем, на месте «Найти» стоит «Остановить» */
+function showBusy(on) {
+  const go = $("#home-go"), halt = $("#home-halt"), focused = document.activeElement === (on ? go : halt);
+  home.busy = on; go.disabled = go.hidden = on; halt.hidden = !on; $("#home-status").classList.toggle("busy", on);
+  if (on) home.job = "";
+  if (focused) (on ? halt : go).focus();
+}
+const haltJob = (jid) => { if (jid) api("/api/job/" + jid + "/stop", { method: "POST" }).catch(() => {}); }; // уже закончилось: и ладно
+$("#home-halt").onclick = () => { dropSearch("Поиск остановлен."); home.last = null; $("#howto").hidden = false; };
 /* страну сменил человек: площадки, города, суммы и находки прежней страны больше ни к чему */
 function forgetCountry() {
   home.touched = home.touchedShops = false; home.last = null; home.link = ""; $("#home-status").textContent = ""; dropSearch();
@@ -178,13 +187,15 @@ async function runSearch(order) {
     ...(home.mode === "resell" ? { gain: Number($("#home-gain").value) || 0, margin: Number($("#home-margin").value) || 0, buy: $("#pair-buy").value, sell: $("#pair-sell").value } : {}) };
   const curWas = home.cur, rateWas = home.rates[home.cur] || 1;
   home.order = SORTS[order] ? order : "cheap";
-  home.busy = true; $("#home-go").disabled = true; $("#howto").hidden = true;
+  showBusy(true); $("#howto").hidden = true;
   if (home.mode !== "flip") home.sort = "profit";
-  $("#home-result").replaceChildren(skeleton()); note.textContent = home.mode === "flip" ? "Ищу и сравниваю цены, это займёт до минуты…" : "Ищу, это займёт 5–20 секунд…"; note.classList.add("busy");
+  $("#home-result").replaceChildren(skeleton()); note.textContent = home.mode === "flip" ? "Ищу и сравниваю цены, это займёт до минуты…" : "Ищу, это займёт 5–20 секунд…";
   try {
     const jid = (await api("/api/compare", { method: "POST", body: JSON.stringify({ query: q, sources: keys, deep: home.mode === "flip", budget_rub: home.mode === "flip" && Number($("#home-budget").value) > 0 ? inRub($("#home-budget").value) : null,
       stop: $("#home-stop").value.split(",").map((x) => x.trim()).filter(Boolean),
       city: home.mode !== "resell" ? $("#home-city").value.trim() : "", towns: home.mode === "resell" ? Object.fromEntries(Object.entries(towns).filter(([, t]) => t)) : {}, weight: Number($("#home-weight").value) || null, accessories: $("#home-acc").checked }) })).job;
+    if (run !== home.run) { haltJob(jid); return; } // остановили раньше, чем программа ответила
+    home.job = jid;
     const j = await watchJob(jid, (x) => { if (!x.log.length || run !== home.run) return; const last = x.log.slice(-1)[0], n = x.log.filter((t) => /ответила/.test(t)).length; note.textContent = /^узнаю/.test(last) ? last : "Ищу… ответили: " + n + " из " + keys.length; });
     if (run !== home.run) return;
     note.textContent = "";
@@ -196,7 +207,7 @@ async function runSearch(order) {
   } catch (e) {
     if (run !== home.run) return;
     $("#home-result").innerHTML = ""; note.textContent = "Не получилось: " + e.message + ". Попробуй ещё раз."; }
-  note.classList.remove("busy"); home.busy = false; $("#home-go").disabled = false;
+  showBusy(false);
 }
 
 /* «сегодня», «3 дня назад»: дата с площадки, если она её отдаёт */

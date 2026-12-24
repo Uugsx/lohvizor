@@ -392,6 +392,10 @@ class SettingsIn(BaseModel):
     lang: Literal["ru", "en"] | None = None
 
 
+class Stopped(BaseException):
+    """Человек нажал «Остановить». Не Exception: иначе приняли бы за сбой площадки и искали дальше."""
+
+
 class Job:
     def __init__(self, kind: str) -> None:
         self.kind = kind
@@ -401,8 +405,11 @@ class Job:
         self.log: list[str] = []
         self.result: dict[str, Any] = {}
         self.error = ""
+        self.halt = False
 
     def add(self, text: str) -> None:
+        if self.halt:
+            raise Stopped
         self.log.append(text)
         del self.log[:-200]
 
@@ -592,6 +599,8 @@ class App:
             try:
                 job.result = fn(job) or {}
                 job.state = "done"
+            except Stopped:
+                job.state = "stopped"
             except Exception as exc:
                 job.error = str(exc)
                 job.state = "error"
@@ -809,6 +818,17 @@ def create_app(cfg_path: str) -> FastAPI:
         if not j:
             raise HTTPException(404, "нет такого задания")
         return j.as_dict()
+
+    @api.post("/api/job/{jid}/stop")
+    def stop_job(jid: str) -> dict[str, Any]:
+        """Остановить поиск: начатая страница дочитается, новых запросов не будет."""
+        j = app.jobs.get(jid)
+        if not j:
+            raise HTTPException(404, "нет такого задания")
+        if j.kind != "compare":  # обновление и сбор обрывать на середине нельзя
+            raise HTTPException(409, "это задание не остановить")
+        j.halt = True
+        return {"ok": True}
 
     # ---------- выдача ----------
     @api.get("/api/analysis")
