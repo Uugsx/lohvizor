@@ -1216,5 +1216,6 @@
 "Дешевле обычного нашлось: {}. Но расходы съедают всю разницу, доставка здесь около {}. Забираешь сам или везёшь дешевле: сними галочку или впиши своё число выше.": "Cheaper than usual: {}. But the costs eat the whole difference, delivery here is about {}. If you pick it up yourself or ship cheaper, untick it or enter your own number above.",
 "Остановить": "Stop",
 "Поиск остановлен.": "Search stopped.",
-"это задание не остановить": "this task cannot be stopped"
+"это задание не остановить": "this task cannot be stopped",
+"Версия {}": "Version {}"
 }

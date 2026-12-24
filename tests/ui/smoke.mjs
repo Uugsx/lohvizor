@@ -76,6 +76,7 @@ async function russian() {
   check(!$("#update").hidden && /99\.1/.test($("#update").textContent) && /releases\/download/.test($("#update a").href), "нет строки о новой версии");
   $("#btn-settings").click(); await sleep(200); $("#btn-check-update").click(); await sleep(400);
   check(/99\.1/.test($("#update-note").textContent) && !$("#drawer").classList.contains("open"), "проверка обновления кнопкой не сработала");
+  check(all(".app-version").length === 2 && all(".app-version").every((p) => /^Версия \d+\.\d+/.test(p.textContent)), "не видно номера версии");
   const joke = $("#joke").textContent;
   $("#mammoth").click();
   check($("#joke").textContent && $("#joke").textContent !== joke, "мамонт не шутит");
