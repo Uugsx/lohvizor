@@ -63,6 +63,7 @@ from .http_client import Fetcher
 from .normalize import norm_text
 from .relay import Relay
 from .sources import REGISTRY, avito, of_country, olx, parse_direction, simple_search
+from .sources.avito_places import PLACES
 
 WEB = Path(__file__).resolve().parent / "web"
 DEFAULT_CITY = 4  # Ташкент
@@ -681,12 +682,13 @@ def create_app(cfg_path: str) -> FastAPI:
     def city_list(sources: str = "") -> list[str]:
         """Подсказки для поля «Город»: как города называются на выбранных площадках."""
         keys = [k for k in sources.split(",") if k in REGISTRY and REGISTRY[k].city]
-        names = [c.title() for k in keys for c in CITIES.get(k, {}) if c != "спб"]
+        names = [c.title() for k in keys if k != "avito" for c in CITIES.get(k, {})]
         marks = ",".join("?" * len(keys))
         rows = db().conn.execute(f"SELECT city FROM listings WHERE source IN ({marks}) AND city != '' "
                                  "GROUP BY city ORDER BY COUNT(*) DESC LIMIT 200", keys)
         out: dict[str, str] = {}  # «Ташкент» и «ташкент» с разных площадок это один город
-        for name in [*names, *(r["city"] for r in rows)]:
+        # сначала те, где объявления уже встречались, потом весь справочник Avito
+        for name in [*names, *(r["city"] for r in rows), *(PLACES if "avito" in keys else ())]:
             out.setdefault(" ".join(name.split()).casefold().replace("ё", "е"), name)
         return list(out.values())
 

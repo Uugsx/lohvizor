@@ -17,7 +17,7 @@ ENGLISH = {
     "toshkent": "ташкент", "samarqand": "самарканд", "buxoro": "бухара", "andijon": "андижан",
     "farg'ona": "фергана", "farg‘ona": "фергана", "fargona": "фергана", "qo'qon": "коканд", "qo‘qon": "коканд",
     "qoqon": "коканд", "jizzax": "джизак", "navoiy": "навои", "termiz": "термез", "urganch": "ургенч",
-    "питер": "санкт-петербург", "мск": "москва", "петербург": "санкт-петербург", "ростов": "ростов-на-дону", "нижний": "нижний новгород",
+    "питер": "санкт-петербург", "спб": "санкт-петербург", "мск": "москва", "петербург": "санкт-петербург", "ростов": "ростов-на-дону", "нижний": "нижний новгород",
     "алма-ата": "алматы", "нур-султан": "астана",
     # районы Ташкента: площадка знает только город целиком
     **dict.fromkeys(("юнусабад", "чиланзар", "чилонзор", "chilonzor", "yunusobod", "яккасарай", "сергели", "sergeli", "шайхантахур",
@@ -85,7 +85,7 @@ _CASES = {"нижнем новгороде": "нижний новгород", "�
 def _known() -> dict[str, str]:
     """Все написания известных городов: без дефисов и в падежах."""
     out: dict[str, str] = {}
-    base = {c for names in CITIES.values() for c in names} | set(_LAND)
+    base = {*CITIES["olx"], "москва", "санкт-петербург", *_LAND}
     for name in base:
         for form in _forms(_flat(name)) if _LAND.get(name) in (None, *TOWNS) else {_flat(name)}:
             out.setdefault(form, name)
@@ -95,14 +95,15 @@ def _known() -> dict[str, str]:
     return out | _CASES
 
 
-_KNOWN = _known()
+_KNOWN = _known()  # их узнаём и в конце запроса. Все 3600 городов Avito там путались бы с обычными словами
+_AVITO = {_flat(name): name for name in CITIES["avito"]}
 _SKIP = {"днепр", "ош", "нижний", "спб", "рудный", "китаб", "чуст", "семей"} - {"спб"}  # в конце запроса это чаще не город
 
 
 def canon(name: str) -> str:
     """«г. Ташкент», «Юнусабад», «санкт петербург» -> название, как его знает программа. Незнакомое не меняем."""
     plain = _PLACE.sub("", " ".join(name.lower().split()))
-    return _KNOWN.get(_flat(plain), plain)
+    return _KNOWN.get(_flat(plain)) or _AVITO.get(_flat(plain), plain)
 
 
 def tail_city(text: str) -> tuple[str, str]:

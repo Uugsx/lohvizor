@@ -11,6 +11,7 @@ from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
 from ..relay import Relay, RelayError
+from .avito_places import PLACES
 
 # Публичный ключ мобильного клиента Avito. Меняется с версиями app —
 # если API отвечает {"status":"badRequest"}, обнови ключ из свежего APK.
@@ -20,7 +21,13 @@ WEB_JSON = "https://www.avito.ru/web/1/main/items"
 WEB_SEARCH = "https://www.avito.ru/{slug}"
 RUSSIA_ID = 621540
 SORT_DATE = 104  # параметр `s`: сначала свежие
-CITIES = {"москва": 637640, "санкт-петербург": 653240, "спб": 653240, "екатеринбург": 654070}
+CITIES = {name.lower().replace("ё", "е"): num for name, num in PLACES.items()}  # все города и области Avito
+# одно название в разных областях: без уточнения имеют в виду большой город. Остальные («Октябрьский») выбирают с областью
+_MAIN = {"киров": "кировская", "сургут": "ханты-мансийский", "благовещенск": "амурская", "волжский": "волгоградская", "железногорск": "красноярский",
+         "междуреченск": "кемеровская", "михайловск": "ставропольский", "озерск": "челябинская", "березовский": "свердловская",
+         "красногорск": "московская", "железнодорожный": "московская", "дубна": "московская", "ивантеевка": "московская", "чехов": "московская",
+         "троицк": "московская", "краснознаменск": "московская", "кизляр": "дагестан", "ревда": "свердловская", "заречный": "пензенская"}
+CITIES |= {short: num for name, num in CITIES.items() for short, _, area in (name.partition(" ("),) if area and area.startswith(_MAIN.get(short, "-"))}
 HEADERS = {
     "Accept": "application/json, text/html;q=0.9",
     "User-Agent": ("Avito/128.0 (iPhone; iOS 17.0) Safari/605.1.15"),

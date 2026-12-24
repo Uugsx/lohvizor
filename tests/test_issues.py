@@ -370,6 +370,26 @@ def test_more_cities(text, city):
     assert split_filters(f"iphone 13 {text}") == ("iphone 13", None, "", city)
 
 
+def test_avito_searches_in_any_city():
+    from lohvizor.sources.avito_places import PLACES
+    assert len(PLACES) > 3500
+    assert cities.city_id("Йошкар-Ола", "avito") == 648760
+    assert cities.city_id("йошкар ола", "avito") == 648760
+    assert cities.city_id("Казань", "avito") == 650400
+    assert cities.city_id("Троицк (Челябинская область)", "avito") == 661340
+    assert sources.simple_search("avito", "iphone 14", 50, city_id=cities.city_id("Йошкар-Ола", "avito")).avito.location_id == 648760
+    from lohvizor.sources.avito import _MAIN
+    assert [c for c in _MAIN if cities.city_id(c, "avito") is None] == []
+    missing = [t for t in cities.TOWNS["RU"].split() if cities.city_id(t.replace("_", " "), "avito") is None]
+    assert missing == []
+
+
+def test_city_hints_know_the_directory(web):
+    names = web[1].get("/api/cities?sources=avito").json()
+    assert "Йошкар-Ола" in names and "Ростов-на-Дону" in names
+    assert "Казань" not in web[1].get("/api/cities?sources=olx").json()
+
+
 @pytest.mark.parametrize("typed", ["Юнусабад", "Чиланзар", "г. Ташкент", "город Ташкент"])
 def test_district_is_tashkent(typed):
     assert cities.city_id(typed, "olx") == 4
