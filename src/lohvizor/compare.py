@@ -428,8 +428,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         local = not native and cities.filters(city, key)
         paged = key in OLX_SITES
         first = CITY_LIMIT if local or deep else LIMIT
-        if key == "avito" and local:
-            first = AVITO_LIMIT  # города Avito не знаем по номеру: отбираем сами из большего числа
+        if key == "avito" and (local or deep):
+            first = AVITO_LIMIT  # незнакомый город отбираем сами, а для перепродажи чем больше цен, тем точнее обычная
         search = sources.simple_search(key, query, DEEP_LIMIT if paged else first, city_id=native,
                                        city=cities.latin(city))
         channel = cfg.avito_channel

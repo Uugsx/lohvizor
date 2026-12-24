@@ -597,11 +597,15 @@ function pickNote(found, terms) {
 function flipBlock(found, terms = {}) {
   const fit = flipList(found, terms), near = !fit.length && (terms.gain || terms.margin) ? flipList(found, { ...terms, gain: 0, margin: 0 }) : [];
   const list = fit.length ? fit : near; // до заданной прибыли не хватило: показываем ближайшее, а не пустоту
+  // без расходов выгода была бы: дело не в бюджете, и советовать его поднять незачем
+  const eaten = list.length || !costs.on.includes("shipping") ? [] : found.flatMap((m) => m.flips || []).filter((x) => !isGone(x.lot) && net(x.deal).shipping_rub > 0 && x.deal.sell_rub >= x.deal.buy_rub * 1.05
+    && x.deal.sell_rub - x.deal.buy_rub >= inRub(terms.gain || 0) && x.deal.sell_rub - x.deal.buy_rub >= x.deal.buy_rub * (terms.margin || 0) / 100);
   const box = el("div");
   box.append(el("h2", null, fit.length ? "Что купить, чтобы перепродать" : near.length ? terms.margin ? "Такой прибыли сейчас нет" : "С прибылью от " + cash(inRub(terms.gain)) + " ничего нет" : "Сейчас перепродавать нечего"));
   if (near.length) box.append(el("p", null, "Вот что ближе всего. Самая большая прибыль здесь: " + cash(Math.max(...near.map((x) => x.deal.profit_rub))) + "."));
   if (!list.length) {
     if (found.length && found.every((m) => src(m.source).retail)) box.append(el("p", null, "Цены нашлись только в магазинах, а свою вещь там не продать. Отметь доску объявлений, например Avito, или повтори поиск позже."));
+    else if (eaten.length) box.append(el("p", null, "Дешевле обычного нашлось: " + eaten.length + ". Но расходы съедают всю разницу, доставка здесь около " + cash(net(eaten[0].deal).shipping_rub) + ". Забираешь сам или везёшь дешевле: сними галочку или впиши своё число выше."));
     else if (terms.budget || terms.gain || terms.margin) box.append(el("p", null, "С таким бюджетом и прибылью ничего нет. Подними бюджет, снизь прибыль или попробуй другой товар."));
     else box.append(el("p", null, found.some((m) => m.count > 5) ? "Заметно дешевле рынка сейчас никто не продаёт. Поставь слежение ниже: бот напишет, когда появится."
       : "Объявлений мало, рыночную цену не посчитать. Убери город или напиши запрос короче."));

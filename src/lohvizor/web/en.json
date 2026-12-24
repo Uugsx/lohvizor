@@ -1212,5 +1212,6 @@
 "Вес": "Weight",
 "Прибыль": "Profit",
 "Бюджет": "Budget",
-"Бот напишет в Telegram, когда появится новое объявление или снизится цена.": "The bot will message you on Telegram when a new listing appears or a price drops."
+"Бот напишет в Telegram, когда появится новое объявление или снизится цена.": "The bot will message you on Telegram when a new listing appears or a price drops.",
+"Дешевле обычного нашлось: {}. Но расходы съедают всю разницу, доставка здесь около {}. Забираешь сам или везёшь дешевле: сними галочку или впиши своё число выше.": "Cheaper than usual: {}. But the costs eat the whole difference, delivery here is about {}. If you pick it up yourself or ship cheaper, untick it or enter your own number above."
 }

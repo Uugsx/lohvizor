@@ -460,6 +460,9 @@ async function issues() {
   check(asked === 0 && /не копия/.test(text("#backup-note")), "57: спросил про замену до проверки файла: " + text("#backup-note"));
   w.fetch = (u, o) => (String(u).includes("check=1") ? Promise.resolve(new Response('{"ok":true}')) : real(u, o));
   await give(new w.Blob(["x"])); check(asked === 1, "57: про верную копию не спросил");
+  // разницу съела доставка: говорим о ней, а не о бюджете
+  const eaten = w.eval(`costs.on = ["shipping"]; costs.own = {}; flipBlock([{ source: "olx", count: 9, flips: [{ lot: { uid: "a:1", source: "olx" }, deal: { buy_rub: 470, sell_rub: 700, usual_shipping: 400, shipping_rub: 0 } }] }], { budget: 500 }).textContent`);
+  check(/расходы съедают/.test(eaten) && !/Подними бюджет/.test(eaten), "вместо доставки советует бюджет: " + eaten);
   page.errors.forEach((e) => problems.push("ошибка JS (пункты 39-57): " + e));
   w.close();
 }
