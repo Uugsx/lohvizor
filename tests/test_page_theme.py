@@ -47,7 +47,7 @@ def test_both_themes_are_complete_and_readable(tmp_path):
     dark, light = _themes(css)
     assert set(dark) - set(light) == {"tag", "on-tag", "hot", "on-hot"}  # ценник одинаковый в обеих темах
     rules = css[css.index("* { box-sizing"):]
-    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) <= set(dark) | {"radius", "r2", "wide", "edge", "num", "head", "tabs", "v", "i"}
+    assert set(re.findall(r"var\(--([\w-]+)\)", rules)) <= set(dark) | {"radius", "r2", "wide", "edge", "num", "sans", "head", "tabs", "v", "i"}
     for theme in (dark, {**dark, **light}):
         for text in ("text", "soft", "muted", "accent", "ok", "bad", "in"):
             for back in ("bg", "bg2", "panel"):

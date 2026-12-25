@@ -321,7 +321,7 @@ function lotCard(lot, typical) {
   else if (typical) {
     const less = 1 - lot.price_rub / typical;
     if (less > 0.4) b.append(el("span", "tag warn", "пахнет разводом: слишком дёшево, проверь"));
-    else if (less >= 0.05) b.append(el("span", "tag good", "дешевле обычного на " + pct(less)));
+    else if (less >= 0.05) b.append(el("span", "tag good", innerWidth < 600 ? "на " + pct(less) + " дешевле" : "дешевле обычного на " + pct(less)));
     else if (less <= -0.25) b.append(el("span", "tag steep", "цена для мамонта: дороже обычного на " + pct(-less)));
   }
   b.append(el("p", "lot-title", lot.title), el("p", "lot-place", [src(lot.source).title, lot.city].filter(Boolean).join(", ")));
