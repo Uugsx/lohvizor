@@ -39,7 +39,7 @@ LIMIT = 50
 CITY_LIMIT = 200   # город отбираем сами: берём больше, чтобы хоть что-то осталось
 AVITO_LIMIT = 300  # больше шести страниц Avito не листаем
 DEEP_LIMIT = 400   # OLX листаем дальше, пока подходящих мало: среди «iphone 16» почти все Pro
-DEEP_SECONDS = 25  # но не дольше этого: площадку ждут остальные
+DEEP_SECONDS = 40  # но не дольше этого: площадку ждут остальные. На медленной сети за 25 с успевали одну-две страницы из шести
 SHOW = 40          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
 SHOP_FRESH = 86400  # старее суток цены магазина не показываем
 CAR_FLOOR = 40000  # руб.: дешевле машин на ходу не бывает, это запчасть или цена «от балды»
@@ -563,6 +563,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             return []
 
     cut: dict[str, str] = {}  # площадка оборвалась на середине: показываем собранное, но говорим об этом
+    came: dict[str, list[Listing]] = {}  # что площадка уже отдала: не успела до дедлайна, покажем хотя бы это
 
     def pull(key: str) -> list[Listing]:
         city = town(key)
@@ -590,20 +591,23 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 return got
 
         if not paged:
-            got: list[Listing] = []
+            got: list[Listing] = came.setdefault(key, [])
             try:
                 for item in offers:
                     got.append(item)
             except Exception as exc:  # первая страница оборвалась: отдаём собранное до обрыва
                 cut[key] = str(exc) or type(exc).__name__
             return tail(got)
-        found: list[Listing] = []
+        found: list[Listing] = came.setdefault(key, [])
         good, stop_at = 0, time.monotonic() + DEEP_SECONDS
         try:
             for item in offers:
                 found.append(item)
                 good += relevant(item.title, query, stop or [], accessories, made(item)) and cities.fits(city, item)
-                if len(found) >= first and (good >= SHOW or time.monotonic() > stop_at):
+                if len(found) >= first and good >= SHOW:
+                    break
+                if len(found) >= first and time.monotonic() > stop_at:
+                    cut[key] = "не успела показать всё"
                     break
         except Exception:
             if not found:
@@ -726,8 +730,10 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 continue
             if job.done():
                 settle(key, job)
-            elif rows[key]["count"]:
+            elif some := list(came.get(key, ())):
+                take(key, some)
                 rows[key]["partial"] = True
+                sites.note(db, key, len(some))
                 note(f"{sources.REGISTRY[key].title}: ответила не до конца")
             else:
                 rows[key]["error"] = f"не ответила за {round(deadline)} с"

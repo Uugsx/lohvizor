@@ -1,6 +1,8 @@
 """Оборвавшаяся на середине площадка отдаёт собранное и помечается как недосмотренная."""
 from __future__ import annotations
 
+import threading
+
 from lohvizor import compare, sources
 from lohvizor.db import Db
 
@@ -51,3 +53,29 @@ def test_cut_without_any_lot_is_silence(tmp_path, monkeypatch):
     rows = {m["source"]: m for m in res["markets"]}
     assert (rows["dns"]["count"], rows["dns"]["partial"]) == (0, False)
     assert "curl: (7)" in rows["dns"]["error"]
+
+
+def test_slow_pages_are_not_silent(tmp_path, monkeypatch):
+    """Сеть медленная, время на листание вышло: показываем собранное и говорим, что это не всё."""
+    monkeypatch.setattr(compare, "DEEP_SECONDS", -1)
+    many = lots("olx", [10000 + i for i in range(compare.LIMIT * 2)])
+    for item in many[5:]:
+        item.title = "Чехол для дивана"  # подходящих мало, листать надо дальше
+    row = _run(tmp_path, monkeypatch, {"olx": lambda: iter(many)}, ["olx"])["markets"][0]
+    assert (row["count"], row["partial"], row["error"]) == (5, True, "")
+
+
+def test_deadline_keeps_what_came(tmp_path, monkeypatch):
+    """Следующая страница зависла до самого дедлайна: первая не пропадает."""
+    release = threading.Event()
+
+    def slow(key):
+        yield from lots(key, [10000, 11000, 12000])
+        release.wait(10)
+
+    cfg = make_cfg(tmp_path)
+    cfg.http = {**(cfg.http or {}), "compare_deadline": 0.5}
+    monkeypatch.setattr(sources, "fetch", lambda key, *a, **k: slow(key))
+    res = compare.run(cfg, Db(cfg.db), StubFx(), None, None, "iphone 13 128", ["olx", "avito"])
+    release.set()
+    assert [(m["count"], m["partial"], m["error"]) for m in res["markets"]] == [(3, True, "")] * 2
