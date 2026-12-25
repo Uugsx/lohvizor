@@ -81,3 +81,15 @@ def web(tmp_path):
     api.lohvizor.fx = StubFx()
     yield api.lohvizor, TestClient(api, raise_server_exceptions=False)
     api.lohvizor.db.close()
+
+
+@pytest.fixture(autouse=True)
+def quick_base(monkeypatch):
+    """Временная база не ждёт, пока диск подтвердит каждую запись: на Windows это половина времени тестов."""
+    from lohvizor import db
+    make = db._Conn.__init__
+
+    def quick(self, *args, **kw):
+        make(self, *args, **kw)
+        self.execute("PRAGMA synchronous=OFF")
+    monkeypatch.setattr(db._Conn, "__init__", quick)

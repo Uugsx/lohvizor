@@ -1,0 +1,36 @@
+name: cleanup
+
+# Старые прогоны никому не нужны: у каждой проверки остаются последние, остальное удаляется само.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cleanup
+
+env:
+  KEEP: 5
+
+jobs:
+  old-runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api --paginate "repos/$REPO/actions/runs?per_page=100" --jq '.workflow_runs[] | {id, workflow_id, status, conclusion, created_at}' \
+            | jq -rs --argjson keep "$KEEP" '
+                map(select(.status == "completed"))
+                | (map(select(.conclusion == "skipped")) + (map(select(.conclusion != "skipped")) | group_by(.workflow_id) | map(sort_by(.created_at) | reverse | .[$keep:]) | add // []))
+                | .[].id' > old.txt
+          echo "удаляю прогонов: $(wc -l < old.txt)"
+          while read -r id; do gh api -X DELETE "repos/$REPO/actions/runs/$id" --silent || true; done < old.txt
