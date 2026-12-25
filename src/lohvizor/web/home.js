@@ -30,8 +30,8 @@ const src = (key) => state.sources.find((s) => s.key === key) || { title: key, c
 const place = (key) => countryName(src(key).country);
 const plain = (v, cur) => (Math.round(v).toLocaleString(LOCALE) + " " + (CUR_SIGN[cur] || cur)).replace(/ /g, "\u00a0");
 /* рубли из расчётов -> валюта пользователя, до трёх значащих цифр хвост не нужен */
-function roundSum(v) {
-  const rate = home.rates[home.cur];
+function roundSum(v, cur = home.cur) {
+  const rate = home.rates[cur];
   if (!rate) return Math.round(v);
   const x = v / rate, step = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.abs(x) || 1)) - 2));
   return Math.round(x / step) * step;
@@ -263,7 +263,7 @@ function hideBox(lot, card) {
       }));
     stub.append(b); card.replaceWith(stub); others();
   };
-  const others = () => document.querySelectorAll("article.lot").forEach((n) => { if (n.lot) n.hidden = isGone(n.lot); });
+  const others = () => document.querySelectorAll("article.lot").forEach((n) => { if (n.lot) n.hidden = isGone(n.lot); }, document.dispatchEvent(new Event("lothidden")));
   list.append(button("quiet", "Только это объявление", go(false)));
   if (lot.seller_id) list.append(button("quiet", "Все объявления продавца", go(true)));
   else list.append(el("span", "muted", "Продавца площадка не назвала, скрыть можно только объявление."));

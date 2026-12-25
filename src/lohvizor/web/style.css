@@ -504,3 +504,6 @@ html { overflow-x: clip; }
 .swap-tags { display: flex; flex-wrap: wrap; gap: 2px 12px; } .swap-deal q { overflow-wrap: anywhere; } .swap-text { width: 100%; margin: 8px 0; font: inherit; }
 #view-swap .lots { grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); } #view-swap ul { padding-left: 20px; display: grid; gap: 6px; } #view-swap h2 { margin: 22px 0 12px; }
 @media (max-width: 720px) { .swap-form { grid-template-columns: 1fr; } #swap-flip { justify-self: start; min-height: 0; } .swap-extra { grid-template-columns: 1fr; } .swap-tools .modes button { flex: 1 1 45%; } }
+
+/* «Не показал: …»: причины через промежуток */
+.swap-hidden span + span { margin-left: 8px; }

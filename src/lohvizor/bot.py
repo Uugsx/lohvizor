@@ -96,6 +96,8 @@ HELP = (
     "/new iphone 13 до 5 млн сум: сразу с ценой\n"
     "/new iphone 13 б/у самарканд: с состоянием и городом\n"
     "/hunt iphone 13 до 5 млн сум: только то, что выгодно перепродать\n"
+    "/swap iphone 13 на iphone 15: кто готов меняться\n"
+    "/swap iphone 13: все, кому нужна твоя вещь\n"
     "/compare iphone 13 128: сравнить цены по площадкам\n"
     "/list: подписки и фильтры\n"
     "/deals: сделки в работе\n"
@@ -103,13 +105,14 @@ HELP = (
     "/text: шаблон сообщения продавцу\n"
     "/status: когда площадки отвечали в последний раз"
 )
-COMMANDS = [("new", "новая подписка"), ("hunt", "охота на выгодное"), ("compare", "сравнить цены"),
+COMMANDS = [("new", "новая подписка"), ("hunt", "охота на выгодное"), ("swap", "обмен"), ("compare", "сравнить цены"),
             ("list", "мои подписки"), ("deals", "сделки"), ("digest", "сводка за сутки"),
             ("text", "шаблон сообщения"), ("status", "состояние площадок")]
 TOO_LONG = "Запрос длинный, взял только начало. Чем он короче, тем больше найдётся."
 NOTHING = "Это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум"
 PROMPTS = {
     "query": "Что искать? Например: iphone 13 128",
+    "swap": "Что отдаёшь и что хочешь? Например: iphone 13 128 на iphone 15. Без «на» пришлю всех, кому нужна твоя вещь.",
     "price": "Цена: «5000-12000», «до 12 млн сум», «от 5000». «0» снимает фильтр.",
     "gain": "Охота: пришлю только то, что можно перепродать на той же площадке. Прибыль от скольки? "
             "Например: «500 тыс сум» или «5000 руб». «0» выключает охоту.",
@@ -117,6 +120,7 @@ PROMPTS = {
     "stop": "Стоп-слова через запятую: «копия, ремонт, запчасти». «0» снимает фильтр.",
 }
 
+_SWAP_ASK = re.compile(r"(?:обмен|обмін|(?:по|об)?меняю|obmen|swap|trade)\w*\s*:?\s+\S", re.I)
 MAX_PRICE = 1e13  # больше не стоит ничего: это опечатка
 _MULT = ((1e9, r"миллиард\w*|млрд|mlrd|milliard|billion"), (1e6, r"миллион\w*|млн|mln|million|лям\w*|(?:кк|kk)(?![a-zа-яё])"),
          (1e3, r"тысяч\w*|тыс|ming|минг|[кk](?![a-zа-яё])"))  # ming: тыс. по-узбекски
@@ -348,11 +352,24 @@ def flip_line(deal: dict[str, Any], cash: Callable[[float | None], str]) -> str:
 
 def sub_text(sub: Any) -> str:
     state = "🟢 работает" if sub["active"] else "⏸ на паузе"
+    give = swap_of(sub)
+    if give:  # обмену важно, что на что. Цену, состояние и продавца пишем, только если их задали
+        lines = ["🔁 <b>Обмен</b> · " + state, f"отдаю: {html.escape(give)}",
+                 "хочу: " + ("что угодно" if swap.anyone(sub["query"], give) else html.escape(sub["query"])),
+                 f"площадки: {titles(sub_sources(sub)) or 'не выбраны'}", f"город: {html.escape(sub['city'] or 'любой')}"]
+        if sub["price_min"] or sub["price_max"]:
+            lines.append(f"цена: {price_label(sub)}")
+        if sub["condition"]:
+            lines.append(f"состояние: {CONDITIONS[sub['condition']]}")
+        if sub["private_only"]:
+            lines.append("продавец: только частники")
+        if sub["stop"]:
+            lines.append(f"стоп-слова: {html.escape(sub['stop'])}")
+        return "\n".join(lines)
     lines = [f"<b>{html.escape(sub['query'])}</b> · {state}",
              f"площадки: {titles(sub_sources(sub)) or 'не выбраны'}",
              f"цена: {price_label(sub)}",
              *([f"🎯 охота: прибыль от {money(sub['gain'], sub['price_cur'])}"] if sub["gain"] else []),
-             *([f"🔁 обмен: отдаю {html.escape(swap_of(sub))}"] if swap_of(sub) else []),
              f"город: {html.escape(sub['city'] or 'любой')}",
              f"состояние: {CONDITIONS[sub['condition']]}",
              f"продавец: {'только частники' if sub['private_only'] else 'любой'}",
@@ -800,22 +817,24 @@ class Bot:
         cur = REGISTRY[source].currency
         lo, hi = (price_to(v, sub["price_cur"], cur, self.fx) if v else None
                   for v in ((None, None) if sub["gain"] else (sub["price_min"], sub["price_max"])))  # охоте нужен весь рынок
-        search = simple_search(source, sub["query"], PAGE, lo, hi, city_id(sub["city"], source),
-                               latin(sub["city"]))
-        search.swap = bool(swap_of(sub))
-        twins = self.twins(sub, source)
-        if not any(s["gain"] for s in twins):  # охоте нужен весь рынок, обычной подписке — только новые
-            search.known = lambda item: self._known(item, twins)
-            search.stop_after = STOP_AFTER_SEEN
+        twins, give = self.twins(sub, source), swap_of(sub)
         channel = self.cfg.avito_channel
         if channel == "auto" and not self.cfg.proxies:
             channel = "relay"  # без прокси прямой путь только тратит время на отказы
-        try:
-            items = list(fetch_source(source, self.fetcher, search, self.relay, channel))
-        except RuntimeError as exc:
-            if "пустой ответ" in str(exc):  # по редкому запросу объявлений может не быть
-                return []
-            raise
+        found: dict[str, Listing] = {}
+        for text in swap.watch_texts(sub["query"], give, source) if give else [sub["query"]]:  # «обмен iPhone 13» и «obmen iPhone 13»
+            search = simple_search(source, text, PAGE, lo, hi, city_id(sub["city"], source), latin(sub["city"]))
+            search.swap = bool(give)
+            if not any(s["gain"] for s in twins):  # охоте нужен весь рынок, обычной подписке — только новые
+                search.known = lambda item: self._known(item, twins)
+                search.stop_after = STOP_AFTER_SEEN
+            try:
+                for item in fetch_source(source, self.fetcher, search, self.relay, channel):
+                    found.setdefault(item.uid, item)
+            except RuntimeError as exc:
+                if "пустой ответ" not in str(exc):  # по редкому запросу объявлений может не быть
+                    raise
+        items = list(found.values())
         at = time.time()
         for item in items:
             item.raw = {**(item.raw or {}), "_at": at}
@@ -956,9 +975,20 @@ class Bot:
 
     def swap_text(self, give: str, item: Listing) -> str:
         title = cut(item.title, 80)
-        if self.cfg.lang == "en" or item.source in world.SITES:
-            return f"Hi! Would you trade your {title} for my {give}? I can send photos."[:COPY_LIMIT]
+        form = swap.letter(REGISTRY[item.source].country) or (swap.LETTERS["EN"] if self.cfg.lang == "en" else ())
+        if form:  # на языке страны продавца
+            return f"{form[0].format(theirs=title, mine=give)} {form[4]}"[:COPY_LIMIT]
         return f"Здравствуйте! Интересует обмен: мой {give} на ваш {title}. Пришлю фото, всё расскажу."[:COPY_LIMIT]
+
+    def swap_deal(self, give: str, item: Listing) -> list[str]:
+        """Сколько вещь стоит обычно и кто кому доплатит: то же, что на странице."""
+        deal = swap.quote(self.db, self.fx, item, give)
+        out = [f"📊 обычно стоит около {self.cash(deal['value_rub'])}"] if deal["known"] else []
+        if deal["kind"] == "unknown":
+            return out
+        about = "" if deal["named"] else "около "
+        return [*out, "⚖️ выходит поровну" if deal["kind"] == "even" else
+                f"⚖️ {'доплатишь' if deal['kind'] == 'pay' else 'тебе доплатят'} {about}{self.cash(abs(deal['pay_rub']))}"]
 
     def pace(self, chat: str) -> None:
         """Карточки из параллельных обходов идут в чат по одной в секунду, без ответа 429."""
@@ -1018,7 +1048,7 @@ class Bot:
                          if pair.profit_rub > 0 else "по похожим объявлениям прибыли нет")
         lines += [html.escape(f"{'⛔️' if f['level'] == 'bad' else '⚠️'} {f['label']}: {cut(f['quote'], 90)}")
                   for f in flags.public(item.title, item.description)]
-        lines += [html.escape(x) for x in swap_lines(item)] if give else []
+        lines += [html.escape(x) for x in [*swap_lines(item), *self.swap_deal(give, item)]] if give else []
         local = flip_line(deal, self.cash) if deal else "" if give else self.flip_text(sub, item, rub, items or [])
         if deal and not deal["doubtful"]:
             local += f"\n{TRUST[deal['trust']]}, похожих: {deal['like']}"
@@ -1086,7 +1116,10 @@ class Bot:
         elif chat in self.pending:
             self.on_answer(chat, text)
         else:
-            self.say(chat, HELP)
+            if _SWAP_ASK.match(text):  # «обмен iPhone 13» словами, без команды
+                self.create_swap(chat, text)
+            else:
+                self.say(chat, HELP)
 
     def username(self) -> str:
         """Своё имя, один раз спросив Telegram. Нет связи: пусто, тогда команду не отбрасываем."""
@@ -1105,6 +1138,11 @@ class Bot:
                 self.create(chat, arg, hunting=True)
             else:
                 self.ask(chat, "hunt", "", PROMPTS["query"])
+        elif cmd == "swap":
+            if arg:
+                self.create_swap(chat, arg)
+            else:
+                self.ask(chat, "swap", "", PROMPTS["swap"])
         elif cmd == "compare":
             if arg:
                 self.start_compare(chat, arg)
@@ -1225,6 +1263,30 @@ class Bot:
             return
         self.say(chat, sub_text(sub) + "\n\nНастрой фильтры и нажми «Запустить».", sub_keyboard(sub))
 
+    def create_swap(self, chat: str, text: str) -> None:
+        """«/swap iphone 13 128 на iphone 15 ташкент»: слежение за обменом."""
+        keys = [k for k in self.cfg.sources if k in REGISTRY and not REGISTRY[k].retail]
+        give, wish = swap.split_ask(asking.clean(text))
+        mine, _, _, city = split_filters(give, self.default_cur(keys))
+        want, _, _, place = split_filters(wish, self.default_cur(keys)) if wish else ("", None, "", "")
+        city = place or city
+        if len(norm_text(mine)) < 2 or not re.search(r"[^\W\d_]", mine) or nothing_asked(mine):
+            self.say(chat, PROMPTS["swap"])
+            return
+        if not keys:
+            self.say(chat, "В магазинах не меняются: добавь доску объявлений в настройках программы.")
+            return
+        mine = whole_words(mine)
+        for query in swap.wanted(want) or [f"{swap.words_of(keys[0])[0]} {mine}"]:
+            row = (chat, whole_words(query), ",".join(keys), mine, city[:100])
+            old = self.db.conn.execute("SELECT * FROM subs WHERE chat_id=? AND query=? AND source=? AND swap=? AND city=?", row).fetchone()
+            if old:
+                self.say(chat, "Уже слежу за этим.\n\n" + sub_text(old), sub_keyboard(old))
+                continue
+            cur = self.db.execute("INSERT INTO subs (chat_id, query, source, swap, city) VALUES (?,?,?,?,?)", row)
+            sub = self.sub(chat, str(cur.lastrowid))
+            self.say(chat, sub_text(sub) + "\n\nНастрой фильтры и нажми «Запустить».", sub_keyboard(sub))
+
     def same_sub(self, chat: str, query: str, keys: str, price: tuple[float | None, float | None, str | None], condition: str,
                  city: str, stop: str) -> sqlite3.Row | None:
         """Точно такая же подписка: второй раз её не заводим. Регистр букв не важен."""
@@ -1290,6 +1352,9 @@ class Bot:
         clear = text.lower() in ("0", "-", "нет", "no", "none", "any")
         if field in ("new", "hunt"):
             self.create(chat, text, hunting=field == "hunt")
+            return
+        if field == "swap":
+            self.create_swap(chat, text)
             return
         if field == "compare":
             self.start_compare(chat, text)

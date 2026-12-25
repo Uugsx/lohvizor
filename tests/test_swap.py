@@ -26,12 +26,12 @@ web = test_watch_input.web  # та же страница с подключённ
     ("iPhone 14 Pro Max", "Интересует исключительно бартер на iPhone 15 Pro", "iPhone 15 Pro", ""),
     ("Redmi Note 11 обмен на iphone 12", "в хорошем состоянии", "iphone 12", ""),
     ("Galaxy S23", "Obmen bor : Samsung S, Samsung Note, IPhone ga", "Samsung S, Samsung Note, IPhone", ""),
-    ("Iphone 12 pro", "Obmen 12 pro yoki 13 ga", "12 pro yoki 13 ga", ""),
+    ("Iphone 12 pro", "Obmen 12 pro yoki 13 ga", "12 pro yoki 13", ""),
     ("IPhone 13 pro", "Ozidan kuchli IPhonega obmen bor", "Ozidan kuchli IPhone", ""),
     ("iPhone 18 Pro Max", "Accept schimburi cu iPhone 17 Pro", "iPhone 17 Pro", ""),
     ("iPhone 16", "Есть обмен. Аккумулятор менялся на оригинал", "", ""),
     ("PS5", "Возможен Trade-in на технику Apple", "технику Apple", ""),
-    ("Айфон 14", "Меняю на ноутбук, ключ в ключ", "ноутбук, ключ в ключ", "even"),
+    ("Айфон 14", "Меняю на ноутбук, ключ в ключ", "ноутбук", "even"),
 ])
 def test_open_to_swap(title, text, wants, pay):
     offer = barter.read(title, text)

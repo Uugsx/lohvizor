@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import threading
 import time
 from collections.abc import Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from typing import Any
 
 from . import barter, cities, compare, flags, flip, goods, hidden, match, sites, sources
@@ -20,7 +21,7 @@ from .db import Db, fresh_since
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
-from .normalize import norm_text
+from .normalize import norm_text, published_ts
 from .relay import Relay
 
 LIMIT = 60        # объявлений на один запрос: их до восьми на площадку
@@ -32,8 +33,12 @@ CRUMB = 0.03      # вещь в тридцать раз дешевле моей:
 FAR = 0.6         # доплата больше 60% дорогой вещи: на такое соглашаются редко
 GREAT = 0.35      # выгода больше трети цены: чаще поломка или обман
 OLD_DAYS = 7      # собранное раньше берём, если видели на этой неделе
+STALE_DAYS = 60   # выложено раньше: вещь чаще уже ушла, а объявление забыли
+ODD_PRICE = 5     # своя оценка в столько раз дальше обычной цены: похоже на лишний или потерянный ноль
 SHOW, SHOW_SILENT, SHOW_SHOPS = 80, 30, 12
+GROUPS = {"ready": SHOW, "other": SHOW_SILENT, "silent": SHOW_SILENT, "shops": SHOW_SHOPS, "crumbs": SHOW}
 DEADLINE = 90
+TICK = 0.3  # сек: так часто смотрим, не нажали ли «Остановить»
 
 # каким словом ищут обмен в стране; в остальных хватает английского
 WORDS = {**dict.fromkeys(("RU", "KZ", "KG", "TJ", "BY", "TM", "AZ", "AM", "GE", "MD"), ("обмен",)), "UZ": ("обмен", "obmen"), "UA": ("обмін", "обмен"),
@@ -42,9 +47,44 @@ WORDS = {**dict.fromkeys(("RU", "KZ", "KG", "TJ", "BY", "TM", "AZ", "AM", "GE", 
          "TR": ("takas",), "LT": ("keičiu",), "LV": ("maiņa",), "EE": ("vahetan",), "CZ": ("vyměním",), "SK": ("vymením",), "HR": ("zamjena",), "SI": ("menjam",), "RS": ("zamena",)}
 
 
+# письмо продавцу на языке его страны: вопрос, доплачу я, доплатят мне, поровну, фото
+LETTERS = {
+    "EN": ("Hi! Would you trade your {theirs} for my {mine}?", "I can add {sum}.", "With {sum} on top from you.", "Straight swap.", "I can send photos."),
+    "DE": ("Hallo! Würden Sie Ihr Angebot „{theirs}“ gegen mein {mine} tauschen?", "Ich zahle {sum} dazu.", "Mit {sum} Aufpreis von Ihnen.", "Tausch ohne Aufpreis.", "Fotos schicke ich gern."),
+    "PL": ("Dzień dobry! Czy zamieni Pan/Pani {theirs} na mój {mine}?", "Dopłacę {sum}.", "Z dopłatą {sum} z Pana/Pani strony.", "Zamiana bez dopłat.", "Mogę wysłać zdjęcia."),
+    "FR": ("Bonjour ! Accepteriez-vous d'échanger votre {theirs} contre mon {mine} ?", "J'ajoute {sum}.", "Avec {sum} de votre part.", "Échange sans complément.", "Je peux envoyer des photos."),
+    "ES": ("¡Hola! ¿Cambiaría su {theirs} por mi {mine}?", "Añado {sum}.", "Con {sum} por su parte.", "Cambio sin dinero de por medio.", "Puedo enviar fotos."),
+    "IT": ("Salve! Scambierebbe il suo {theirs} con il mio {mine}?", "Aggiungo {sum}.", "Con {sum} da parte sua.", "Scambio alla pari.", "Posso inviare foto."),
+    "PT": ("Olá! Trocaria o seu {theirs} pelo meu {mine}?", "Acrescento {sum}.", "Com {sum} da sua parte.", "Troca direta.", "Posso enviar fotos."),
+    "RO": ("Bună ziua! Ați schimba {theirs} cu {mine}?", "Ofer diferență {sum}.", "Cu diferență {sum} din partea dvs.", "Schimb fără diferență.", "Pot trimite poze."),
+    "UA": ("Вітаю! Цікавить обмін: мій {mine} на ваш {theirs}.", "Доплачу {sum}.", "З вашою доплатою {sum}.", "Пропоную без доплат.", "Надішлю фото."),
+}
+_TONGUE = {**dict.fromkeys(("AT", "CH"), "DE"), "BE": "FR", **dict.fromkeys(("MX", "AR", "CL", "CO"), "ES"), "BR": "PT", "MD": "RO"}
+_RUSSIAN = ("RU", "KZ", "KG", "TJ", "BY", "TM", "AZ", "AM", "GE", "MD", "UZ")
+
+
+def letter(country: str) -> tuple[str, ...]:
+    """Заготовка письма для продавца этой страны. Пусто: пишем по-русски, этот текст у страницы и бота свой."""
+    return () if country in _RUSSIAN else LETTERS.get(_TONGUE.get(country, country), LETTERS["EN"])
+
+
+def wishes(text: str) -> list[str]:
+    return list(dict.fromkeys(w for part in text.replace(";", ",").replace("\n", ",").split(",") if len(norm_text(w := part.strip())) > 1))
+
+
 def wanted(text: str) -> list[str]:
     """«iPhone 15, MacBook Air»: несколько желаний через запятую."""
-    return list(dict.fromkeys(w for part in text.replace(";", ",").replace("\n", ",").split(",") if len(norm_text(w := part.strip())) > 1))[:MAX_WANTED]
+    return wishes(text)[:MAX_WANTED]
+
+
+_ASK = re.compile(r"^(?P<mine>.+?)\s+(?:на|for|взамен\s+на|->|→|=>)\s+(?P<want>.+)$", re.I)
+
+
+def split_ask(text: str) -> tuple[str, str]:
+    """«iphone 13 128 на iphone 15» -> что отдаю и что хочу. Без «на»: готов на любое."""
+    text = re.sub(r"^\s*(?:обмен\w*|обмін\w*|(?:об|по)?меняю|obmen\w*|swap|trade)\s*:?\s+", "", text, flags=re.I).strip()
+    found = _ASK.match(text)
+    return (found["mine"].strip(), found["want"].strip()) if found else (text, "")
 
 
 def usual(items: flip.Items, title: str, loose: bool = True) -> dict[str, Any] | None:
@@ -75,7 +115,7 @@ def settle(mine: float, ask: float | None, value: float | None, pay: str = "", a
         ask = None
     theirs, worth = ask or value or 0, value or ask or 0
     if not theirs or not mine:
-        return {"kind": "unknown", "pay_rub": 0, "gain_rub": 0, "ask_rub": round(ask or 0), "value_rub": round(worth), "named": False, "odd": False, "clash": False, "far": False}
+        return {"kind": "unknown", "pay_rub": 0, "gain_rub": 0, "ask_rub": round(ask or 0), "value_rub": round(worth), "named": False, "odd": False, "clash": False, "far": False, "guess": False}
     counted = theirs - mine
     named = bool(amount) and amount < 2 * max(theirs, mine)  # «доплата 55 тыс»: продавец назвал сам
     if named:
@@ -88,7 +128,8 @@ def settle(mine: float, ask: float | None, value: float | None, pay: str = "", a
     # «с моей доплатой», а его вещь и так дороже: он ждёт вещь подороже моей
     clash = not named and ((pay == barter.THEM and paid > 0) or (pay == barter.YOU and paid < 0))
     return {"kind": "even" if not paid else "pay" if paid > 0 else "get", "pay_rub": round(paid), "gain_rub": round(gain), "ask_rub": round(ask or 0),
-            "value_rub": round(worth), "named": named, "odd": gain > GREAT * worth, "clash": clash, "far": abs(paid) > FAR * max(theirs, mine)}
+            "value_rub": round(worth), "named": named, "odd": gain > GREAT * worth, "clash": clash, "far": abs(paid) > FAR * max(theirs, mine),
+            "guess": not ask and not named}  # цены в объявлении нет: доплата прикинута по рынку
 
 
 def terms(item: Listing) -> barter.Offer:
@@ -106,6 +147,26 @@ def suits(item: Listing, mine: str) -> bool:
     return offer.stance == barter.YES and barter.fit(offer, mine, item.title) in (barter.EXACT, barter.FITS, barter.ANY)
 
 
+def words_of(key: str) -> tuple[str, ...]:
+    """Какими словами ищут обмен на этой площадке."""
+    return WORDS.get(sources.REGISTRY[key].country, ("trade",))
+
+
+def watch_texts(query: str, mine: str, key: str) -> list[str]:
+    """Что спросить у площадки по слежению. Без желания ищем всеми словами страны: «обмен iPhone 13» и «obmen iPhone 13»."""
+    return [f"{word} {mine}" for word in words_of(key)] if anyone(query, mine) else [query]
+
+
+def quote(db: Db, fx: Fx, item: Listing, mine: str) -> dict[str, Any]:
+    """Расчёт для одного объявления по собранным ценам: столько же, сколько показала бы страница."""
+    since = max(fresh_since(None), int(time.time()) - OLD_DAYS * 86400)
+    market = [(x, rub) for x in _remembered(db, item.source, since) if (rub := fx.to_rub(x.price, x.currency)) and not compare.junk(x.title)]
+    own, offer = usual(market, mine), terms(item)
+    kinds = {kind for kind, _ in flags.find(f"{item.title}\n{item.description}")}
+    value = usual(market, item.title, loose=False) if goods.key(item.title) and flags.BROKEN not in kinds else None
+    return settle(own["rub"] if own else 0, fx.to_rub(item.price, item.currency), value["rub"] if value else None, offer.pay, amount_rub(offer, item, fx)) | {"known": bool(value)}
+
+
 def anyone(query: str, mine: str) -> bool:
     """Слежение без желания: «обмен iPhone 13» ищет всех, кому нужна моя вещь, название тут не важно."""
     word, _, rest = query.partition(" ")
@@ -118,12 +179,22 @@ def queries(country: str, mine: str, want: list[str]) -> list[str]:
     return list(dict.fromkeys([*swaps, *want, mine]))
 
 
+_MARKED = re.compile(r'"swap":\s*true')  # площадка поставила «Обмен» вместо цены
+
+
 def _remembered(db: Db, key: str, since: int) -> list[Listing]:
     """Объявления, собранные раньше: описания уже в базе, запрос не нужен."""
     return [Listing(source=key, ext_id=r["ext_id"], title=r["title"], url=r["url"], price=r["price"], currency=r["currency"] or "", city=r["city"] or "",
                     region=r["region"] or "", condition=r["condition"] or "", seller=r["seller"] or "", is_business=bool(r["is_business"]), description=r["description"] or "",
-                    images=json.loads(r["images"] or "[]"), published_at=r["published_at"] or "", raw={"user_id": r["seller_id"] or "", "mark": r["mark"] or ""})
+                    images=json.loads(r["images"] or "[]"), published_at=r["published_at"] or "",
+                    raw={"user_id": r["seller_id"] or "", "mark": r["mark"] or "", **({"swap": True} if _MARKED.search(r["raw"] or "") else {})})
             for r in db.candidates(key, None, (0, 0), 5000, since)]
+
+
+def stale(item: Listing) -> bool:
+    """Выложено давно. Дату не сообщили: не придираемся."""
+    at = published_ts(item.published_at)
+    return bool(at) and time.time() - at > STALE_DAYS * 86400
 
 
 def _own(title: str, mine: str) -> bool:
@@ -144,7 +215,7 @@ def _asked(title: str, want: list[str]) -> tuple[str, bool]:
 
 def judge(items: Iterable[Listing], market: flip.Items, mine: str, mine_rub: float, want: list[str], fx: Fx, city: str = "") -> dict[str, Any]:
     """Разложить объявления: готовы меняться, можно предложить, магазины. Каждому своя оценка."""
-    out: dict[str, Any] = {"ready": [], "silent": [], "shops": [], "refused": 0, "elsewhere": 0}
+    out: dict[str, Any] = {**{group: [] for group in GROUPS}, "refused": 0, "elsewhere": 0, "stale": 0}
     prices: dict[tuple[Any, str], dict[str, Any] | None] = {}
     seen: set[Any] = set()
     for item in items:
@@ -175,19 +246,23 @@ def judge(items: Iterable[Listing], market: flip.Items, mine: str, mine_rub: flo
         value = None if flags.BROKEN in kinds else prices.get(key)  # сломанное обычной цены не стоит
         surcharge = amount_rub(offer, item, fx)
         deal = settle(mine_rub, ask, value["rub"] if value else None, offer.pay, surcharge)
-        if deal["kind"] != "unknown" and deal["value_rub"] < CRUMB * mine_rub:
+        if stale(item):
+            out["stale"] += 1
             continue
+        crumb = deal["kind"] != "unknown" and deal["value_rub"] < CRUMB * mine_rub
+        group = ("other" if want and level == barter.OTHER else "ready") if offer.stance == barter.YES else "shops" if offer.stance == barter.SHOP or item.is_business else "silent"
         row = {"uid": item.uid, "asked": asked, "same": same or not want, "level": level, "wants": offer.wants, "strict": offer.strict, "side": offer.pay, "amount_rub": round(surcharge),
-               "quote": offer.quote, "known": value["count"] if value else 0, "deal": deal}
-        out["ready" if offer.stance == barter.YES else "shops" if offer.stance == barter.SHOP or item.is_business else "silent"].append(row)
-    for rows, most in ((out["ready"], SHOW), (out["silent"], SHOW_SILENT), (out["shops"], SHOW_SHOPS)):
+               "quote": offer.quote, "known": value["count"] if value else 0, "deal": deal, "group": group}
+        out["crumbs" if crumb else group].append(row)  # другая оценка своей вещи вернёт их на место
+    for rows, most in ((out[group], most) for group, most in GROUPS.items()):
         rows.sort(key=lambda r: (not r["same"], barter.LEVELS.index(r["level"]) if r["level"] else 0, r["deal"]["kind"] == "unknown", r["deal"]["far"], r["deal"]["odd"], -r["deal"]["gain_rub"]))
         del rows[most:]
     return out
 
 
 def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay | None, mine: str, want: list[str], keys: list[str],
-        mine_rub: float | None = None, city: str = "", note: Callable[[str], None] = lambda text: None) -> dict[str, Any]:
+        mine_rub: float | None = None, city: str = "", note: Callable[[str], None] = lambda text: None,
+        halted: Callable[[], bool] = lambda: False) -> dict[str, Any]:
     """Поиск обмена. mine_rub: своя оценка вещи, без неё берём обычную цену с площадок."""
     fx.rates()  # один запрос курсов до параллельных потоков
     got: dict[str, dict[str, Listing]] = {key: {} for key in keys}
@@ -198,7 +273,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay | None, mine
     def pull(key: str) -> None:
         src = sources.REGISTRY[key]
         for text in queries(src.country, mine, want):
-            if quit_now.is_set():
+            if quit_now.is_set() or halted():
                 return
             search = sources.simple_search(key, text, LIMIT, city_id=cities.city_id(city, key), city=cities.latin(city))
             search.swap = True
@@ -206,6 +281,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay | None, mine
                 for item in itertools.islice(sources.fetch(key, fetcher, search, relay=relay, channel=channel), LIMIT):
                     with lock:
                         got[key][item.uid] = item
+                    if quit_now.is_set() or halted():
+                        return
             except Exception as exc:
                 if "пустой ответ" in str(exc):  # по редким словам ничего нет, это не отказ
                     continue
@@ -215,14 +292,18 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay | None, mine
     pool = ThreadPoolExecutor(max_workers=6)
     jobs = {pool.submit(pull, key): key for key in keys}
     try:
-        for job in as_completed(jobs, timeout=float((cfg.http or {}).get("compare_deadline") or DEADLINE)):
-            key = jobs[job]
-            job.result()
-            note(f"{sources.REGISTRY[key].title}: {'не ответила' if key in fails and not got[key] else 'ответила'}")
-    except TimeoutError:
-        for job, key in jobs.items():
-            if not job.done():
-                fails.setdefault(key, "не успела ответить")
+        left, until = set(jobs), time.monotonic() + float((cfg.http or {}).get("compare_deadline") or DEADLINE)
+        while left and time.monotonic() < until:
+            done, left = wait(left, timeout=min(TICK, max(0.0, until - time.monotonic())), return_when=FIRST_COMPLETED)
+            if halted():  # «Остановить» не ждёт, пока площадка доделает все запросы
+                note("остановлено")
+                break
+            for job in done:
+                key = jobs[job]
+                job.result()
+                note(f"{sources.REGISTRY[key].title}: {'не ответила' if key in fails and not got[key] else 'ответила'}")
+        for job in left:
+            fails.setdefault(jobs[job], "не успела ответить")
     finally:
         quit_now.set()
         pool.shutdown(wait=False, cancel_futures=True)
@@ -246,9 +327,10 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay | None, mine
     guess = usual(market, mine)
     price = mine_rub or (guess["rub"] if guess else 0)
     out = judge(items, market, mine, price, want, fx, city)
-    for group in ("ready", "silent", "shops"):
+    for group in GROUPS:
         out[group] = [{**row, "lot": listing_dict(found)} for row in out[group] if (found := db.get_listing(row["uid"]))]
-    return {**out, "mine": {"title": mine, "rub": round(price), "own": bool(mine_rub), "usual": guess}, "want": want, "city": city, "word": WORDS.get(sources.REGISTRY[keys[0]].country, ("trade",))[0],
+    return {**out, "mine": {"title": mine, "rub": round(price), "own": bool(mine_rub), "usual": guess, "odd": bool(mine_rub and guess and not guess["rub"] / ODD_PRICE <= mine_rub <= guess["rub"] * ODD_PRICE)},
+            "want": want, "city": city, "city_known": not city or cities.known(city), "word": words_of(keys[0])[0], "letter": letter(sources.REGISTRY[keys[0]].country),
             "sources": [{"source": key, "count": len(got[key]), "error": fails.get(key, "")} for key in keys]}
 
 

@@ -33,7 +33,7 @@ class Listing:
         d["seller_id"] = str((self.raw or {}).get("user_id") or "")
         d["mark"] = str((self.raw or {}).get("mark") or "")
         d.pop("raw", None)
-        # в базу из сырого ответа идёт только цена до скидки или скидка, которую не поняли
-        if kept := {k: v for k, v in (self.raw or {}).items() if k in ("full_price", "price_step")}:
+        # в базу из сырого ответа идёт только цена до скидки, непонятая скидка и метка «Обмен» вместо цены
+        if kept := {k: v for k, v in (self.raw or {}).items() if k in ("full_price", "price_step", "swap")}:
             d["raw"] = kept
         return d

@@ -54,7 +54,7 @@ ALIASES = {
     "velosiped": "велосипед", "kompyuter": "компьютер", "planshet": "планшет",
     # машины: на OLX.uz самый большой раздел, пишут и «Кобальт», и «Cobalt», и «Kobalt»
     "шевроле": "chevrolet", "shevrole": "chevrolet", "кобальт": "cobalt", "кобалт": "cobalt", "kobalt": "cobalt",
-    "джентра": "gentra", "жентра": "gentra", "jentra": "gentra", "нексия": "nexia", "нексиа": "nexia",
+    "джентра": "gentra", "гентра": "gentra", "жентра": "gentra", "jentra": "gentra", "нексия": "nexia", "нексиа": "nexia",
     "neksiya": "nexia", "neksia": "nexia", "спарк": "spark", "малибу": "malibu", "дамас": "damas",
     "матиз": "matiz", "лачетти": "lacetti", "лачети": "lacetti", "ласетти": "lacetti", "lasetti": "lacetti",
     "каптива": "captiva", "трекер": "tracker", "оникс": "onix", "эквинокс": "equinox", "тахо": "tahoe",
@@ -62,7 +62,7 @@ ALIASES = {
     "хёндай": "hyundai", "хенде": "hyundai", "соната": "sonata", "элантра": "elantra", "солярис": "solaris",
     "киа": "kia", "кия": "kia", "к5": "k5", "спортейдж": "sportage", "рио": "rio", "бмв": "bmw",
     "мерседес": "mercedes", "мерс": "mercedes", "лексус": "lexus", "ауди": "audi", "фольксваген": "volkswagen",
-    "поло": "polo", "лада": "lada", "приора": "priora", "веста": "vesta", "гранта": "granta", "нива": "niva",
+    "поло": "polo", "лада": "lada", "ладу": "lada", "приора": "priora", "веста": "vesta", "гранта": "granta", "нива": "niva",
     "бид": "byd", "чери": "chery", "тигго": "tiggo", "джили": "geely", "монджаро": "monjaro", "хавал": "haval",
     "тико": "tico",
     # квартиры: «2 xonali kvartira» и «2-комн. квартира» это та же «2 комнатная квартира»

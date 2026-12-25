@@ -532,7 +532,32 @@ async function swap() {
     $(".swap-worth").remove(); await find("iPhone 13 128GB", "");
     check(/PlayStation 5 Slim/.test(text()) && /Xiaomi 15/.test(text()) && !/Steam Deck/.test(text()), "без желания показано не то: " + text().slice(0, 300));
     check(all("#swap-recent button").length === 2, "недавние обмены не запомнились");
-    $("#swap-flip").click(); check($("#swap-want").value === "iPhone 13 128GB", "стрелка не меняет местами");
+    // 156: стрелка не теряет ни остальные желания, ни свою вещь
+    $("#swap-flip").click(); check($("#swap-mine").value === "iPhone 13 128GB" && /менять местами нечего/.test($("#swap-status").textContent), "156: стрелка стёрла свою вещь");
+    $("#swap-want").value = "iPhone 16, Samsung S24, PS5"; $("#swap-flip").click();
+    check($("#swap-mine").value === "iPhone 16" && $("#swap-want").value === "iPhone 13 128GB", "стрелка не меняет местами");
+    $("#swap-flip").click(); check($("#swap-want").value === "iPhone 16, Samsung S24, PS5" && $("#swap-mine").value === "iPhone 13 128GB", "156: желания потерялись: " + $("#swap-want").value);
+    // 160, 157: незнакомый город и лишнее желание названы
+    $(".swap-worth").remove(); $("#swap-city").value = "Атлантида"; await find("iPhone 13 128GB", "iPhone 15, PS5, Steam Deck, MacBook Air M2");
+    check(/Города «Атлантида» не знаю/.test(text()) && /Не искал: MacBook Air M2/.test(text()), "157, 160: " + text().slice(0, 300));
+    // 161: недавний обмен возвращает город
+    $("#swap-city").value = ""; $(".swap-worth").remove(); all("#swap-recent button")[0].click();
+    check($("#swap-city").value === "Атлантида", "161: город прошлого обмена забыт"); for (let i = 0; i < 80 && !$(".swap-worth"); i++) await sleep(200);
+    // 151: своей цены нет, честность обмена не обещаем. 155: ноль значит «не доплачиваю». 152: счётчики те же, что в заголовке
+    $("#swap-city").value = ""; $(".swap-worth").remove(); await find("iPhone 13 128GB", "iPhone 15");
+    const bare = w.eval('((d) => swapVerdict(d) + " " + swapGain({ deal: d, known: 5 }).textContent)({ kind: "pay", pay_rub: 27000, gain_rub: 0, value_rub: 60000, guess: true })');
+    check(/По рынку с тебя около/.test(bare) && /не назвал/.test(bare) && !/честный/.test(bare), "151: " + bare);
+    const counts = () => all(".swap-tools .modes small").map((n) => Number(n.textContent)), ready = () => Number($("#swap-ready").textContent.replace(/\D/g, ""));
+    check(counts()[0] === ready() && counts()[0] >= counts()[1] + counts()[2] + counts()[3], "152: счётчики " + counts() + " при " + ready());
+    const cap = $(".swap-tools input"); cap.value = "0"; cap.dispatchEvent(new w.Event("input", { bubbles: true }));
+    check(counts()[0] === ready() && counts()[3] === 0 && !cards().some((c) => c.classList.contains("pay")), "155: ноль не убрал доплату: " + counts()); cap.value = ""; cap.dispatchEvent(new w.Event("input", { bubbles: true }));
+    // 158: старая ошибка пересчёта уходит. 173: лишние нули замечены, нормальная цена возвращает всех
+    const was = ready(), worth = async (v) => { $(".swap-worth input").value = v; $(".swap-worth").dispatchEvent(new w.Event("submit", { cancelable: true, bubbles: true })); await sleep(400); };
+    await worth("0.1"); check(/Не получилось/.test($("#swap-status").textContent), "158: ошибки нет");
+    await worth("90000000000"); check(ready() < was && /проверь нули/.test(text()) && !$("#swap-status").textContent, "173: " + ready() + " " + $("#swap-status").textContent);
+    await worth("5000000"); check(ready() === was, "173: объявления не вернулись: " + ready() + " из " + was);
+    // 174: сумма в письме в деньгах продавца
+    const letter = w.eval('home.cur = "RUB"; swapLetter(swaps.data.ready.find((x) => x.deal.kind === "pay"))'); check(/Доплачу [\d\s\u00a0]+сум/.test(letter), "174: " + letter); w.eval('home.cur = "UZS"');
     country.value = "RU"; country.dispatchEvent(new w.Event("change")); await sleep(300);
     check(!$("#swap-body").children.length && all("#swap-sites input").some((i) => i.value === "avito"), "сменили страну, а обмены прежние");
     check(!errors.length, errors.join("\n")); w.close();

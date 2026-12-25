@@ -393,13 +393,16 @@ class WatchIn(BaseModel):
     swap: str = Field(default="", max_length=100)  # обмен: что отдаю взамен
 
 
+MAX_WORTH = 1e11  # дороже ничего на досках не меняют: это лишние нули
+
+
 class SwapIn(BaseModel):
     """Обмен: что отдаю, что хочу (можно пусто) и своя оценка вещи."""
 
     mine: Annotated[str, AfterValidator(query_size)]
     want: str = Field(default="", max_length=200)
     sources: Keys
-    mine_rub: Amount | None = None
+    mine_rub: Annotated[float, Field(ge=0, le=MAX_WORTH, allow_inf_nan=False)] | None = None
     city: str = Field(default="", max_length=100)
 
 
@@ -411,8 +414,8 @@ class SwapRow(BaseModel):
 
 
 class RecountIn(BaseModel):
-    mine_rub: Annotated[float, Field(gt=0, allow_inf_nan=False)]
-    rows: list[SwapRow] = Field(max_length=300)
+    mine_rub: Annotated[float, Field(ge=1, le=MAX_WORTH, allow_inf_nan=False)]
+    rows: list[SwapRow] = Field(max_length=500)
 
 
 MAX_UPLOAD = 1_000_000_000
@@ -879,13 +882,20 @@ def create_app(cfg_path: str) -> FastAPI:
         mine, want = payload.mine.strip(), swap.wanted(payload.want)
         if not norm_text(mine) or nothing_asked(mine):
             raise HTTPException(422, "напиши, что отдаёшь, например: iPhone 13 128")
+        if not re.search(r"[^\W\d_]", mine):
+            raise HTTPException(422, "одних цифр мало, добавь название: iPhone 13 128")
+        if payload.mine_rub and payload.mine_rub < 1:
+            raise HTTPException(422, "своя оценка слишком маленькая, проверь число")
         if payload.want.strip() and not want:
             raise HTTPException(422, "напиши, что хочешь взамен, или оставь поле пустым")
         keys = [k for k in payload.sources if not REGISTRY[k].retail]
         if not keys:
             raise HTTPException(422, "в магазинах не меняются, выбери доску объявлений")
-        return {"job": app.run_async("swap", lambda job: swap.run(app.cfg, db(), app.fx, app.fetcher, app.relay, mine, want, keys,
-                                                                 payload.mine_rub or None, payload.city.strip(), job.add))}
+        if len({REGISTRY[k].country for k in keys}) > 1:
+            raise HTTPException(422, "обмен ищем в одной стране: выбери площадки одной страны")
+        extra = swap.wishes(payload.want)[swap.MAX_WANTED:]
+        return {"job": app.run_async("swap", lambda job: {**swap.run(app.cfg, db(), app.fx, app.fetcher, app.relay, mine, want, keys, payload.mine_rub or None,
+                                                                    payload.city.strip(), job.add, lambda: job.halt), "skipped": extra})}
 
     @api.post("/api/swap/recount")
     def recount_swaps(payload: RecountIn) -> list[dict[str, Any]]:
