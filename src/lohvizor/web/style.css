@@ -198,7 +198,7 @@ button:disabled { opacity: .55; cursor: default; }
 .chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .more summary, .deal summary { cursor: pointer; color: var(--soft); padding: 6px 0; font-size: 15px; }
 .more .grid2 { padding: 8px 0; } #view-home .fld span, #view-routes .fld span { font-size: 13px; color: var(--soft); }
-.status { min-height: 26px; margin: 8px 0; } .status.busy::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 10px;
+.status { min-height: 26px; margin: 8px 0; } #home-status { scroll-margin-top: calc(var(--tabs, 108px) + 8px); } .status.busy::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 10px;
   vertical-align: -2px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .status.busy::before { animation-duration: 4s; } }
