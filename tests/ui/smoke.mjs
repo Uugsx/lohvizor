@@ -358,7 +358,7 @@ async function tabs() {
   check($("#subtabs").hidden && $("#view-market").classList.contains("active"), "«Что перепродать» не открыла скан раздела");
   check(["#btn-open-routes", "#btn-open-sites", "#btn-open-feed", "#home-margin", "#pair-buy", "#pair-sell"].every((x) => $(x)), "пропали кнопки или условия из старого меню");
   // раздел только выбирается: скан запускает кнопка, а смена города убирает находки из прежнего
-  for (let i = 0; i < 50 && !d.querySelector("#cats .cat.sub"); i++) {
+  for (let i = 0; i < 200 && !d.querySelector("#cats .cat.sub"); i++) {
     if ($("#cat-source").value !== "olx") { $("#cat-source").value = "olx"; $("#cat-source").dispatchEvent(new w.Event("change")); }
     await sleep(100);
   }

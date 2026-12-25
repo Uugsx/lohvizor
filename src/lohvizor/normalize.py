@@ -244,13 +244,13 @@ CARS = {"chevrolet": {"cobalt", "gentra", "nexia", "spark", "malibu", "damas", "
         "volkswagen": {"polo", "tiguan", "passat", "jetta"}, "chery": {"tiggo"}, "geely": {"monjaro"}, "bmw": set(), "mercedes": set(),
         "audi": set(), "lexus": set(), "haval": set(), "byd": set()}
 MAKER |= {maker: models for maker, models in CARS.items() if models}
-_CAR_WORDS = frozenset(CARS).union(*CARS.values())
+CAR_WORDS = frozenset(CARS).union(*CARS.values())
 _CAR_TOYS = re.compile(r"(?<!\w)(?:футболк|рубашк|кофт|поло\s|велосипед|модельк|игрушк)", re.I)
 
 
 def is_car(query: str) -> bool:
     """Ищут машину: у неё цену делает год."""
-    return bool(tokens(query) & _CAR_WORDS) and not _CAR_TOYS.search(query)
+    return bool(tokens(query) & CAR_WORDS) and not _CAR_TOYS.search(query)
 
 
 def title_has(title: str, query: str) -> bool:

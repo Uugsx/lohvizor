@@ -31,7 +31,7 @@ from .db import Db, fresh_since
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
-from .normalize import condition_kind, is_car, norm_text, title_has, word_rx
+from .normalize import CAR_WORDS, condition_kind, is_car, norm_text, title_has, word_rx
 from .relay import Relay
 from .sources.olx import SITES as OLX_SITES
 
@@ -42,6 +42,7 @@ DEEP_LIMIT = 400   # OLX листаем дальше, пока подходящ�
 DEEP_SECONDS = 25  # но не дольше этого: площадку ждут остальные
 SHOW = 40          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
 SHOP_FRESH = 86400  # старее суток цены магазина не показываем
+CAR_FLOOR = 40000  # руб.: дешевле машин на ходу не бывает, это запчасть или цена «от балды»
 MIN_SAMPLE = 3     # меньше объявлений: связку не считаем, это не рынок
 OUTLIER = 0.4      # дешевле 40% опорной цены: аксессуар, запчасть или приманка
 MARKET_GAP = 0.25  # вчетверо дешевле других стран: это уже другой товар, а не выгода
@@ -370,6 +371,7 @@ def _other_version(title: str, query: str) -> bool:
 _SERIES = re.compile(r"xbox\s+series\s+([xs])(?!\w)", re.I)
 
 
+_ROOM_COUNT = re.compile(r"(?<!\d)(\d) комнатная")
 _ROOM_IN = re.compile(r"(?<!\w)комнат[ау]\s+(?:в|во)(?!\w)", re.I)
 
 
@@ -384,6 +386,8 @@ def relevant(title: str, query: str, stop: list[str], accessories: bool = False,
         return False
     if years and (max(years) < low_year or (top_year and min(years) > top_year)):
         return False  # год не назван: не отбрасываем
+    if (rooms := _ROOM_COUNT.search(norm_text(query))) and rooms[1] not in _ROOM_COUNT.findall(norm_text(title)):
+        return False  # «2 комнатная»: двойка из адреса «дом 13/2» не считается
     if _ROOM_IN.search(title) and "квартира" in norm_text(query).split() and not _ROOM_IN.search(query):
         return False  # «Комната в 2-комнатной квартире» стоит в разы меньше
     if _other_version(title, query):
@@ -402,6 +406,12 @@ def relevant(title: str, query: str, stop: list[str], accessories: bool = False,
     if consoles.asked(query) and consoles.grade(title) == consoles.OTHER:
         return False  # «Gra PS5», «PS5 pultelis»: к приставке, а не она сама
     return not accessory(low, query)
+
+
+def whole_car(query: str) -> bool:
+    """Ищут саму машину: в запросе только марка, модель, поколение и год, а не «коврики cobalt»."""
+    words = norm_text(exact_year(split_years(query)[0])[0]).split()
+    return is_car(query) and all(w in CAR_WORDS or any(c.isdigit() for c in w) or len(w) < 3 for w in words)
 
 
 def is_broken(title: str) -> bool:
@@ -594,6 +604,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     same = ((lambda t: match.variant(t) == match.variant(query))
             if match.generation(query) else None)
     to_console = not accessories and consoles.asked(query)
+    whole = not accessories and whole_car(query)
     for key in keys:
         src, place = sources.REGISTRY[key], town(key)
         rows[key] = {"source": key, "title": src.title, "country": src.country,
@@ -628,6 +639,8 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 continue
             if item.city:
                 seen[item.city] += 1  # куда ещё посмотреть, если в городе пусто
+            if whole and rub < CAR_FLOOR:
+                continue  # бампер и магнитола к той же машине: их рынок вытеснил бы сами машины
             if cities.fits(town(key), item):
                 good.append((item, rub))
         if to_console:

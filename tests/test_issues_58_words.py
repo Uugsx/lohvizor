@@ -159,6 +159,11 @@ def test_car_years():
 
 
 # 133
+def test_car_itself_or_its_parts():
+    assert all(compare.whole_car(q) for q in ("cobalt", "chevrolet cobalt 2020", "cobalt 2018-2020", "nexia 3"))
+    assert not any(compare.whole_car(q) for q in ("коврики cobalt", "магнитола nexia 3", "iphone 13"))
+
+
 def test_searching_the_accessory_itself():
     for title in ("iPhone 13 + чехол в подарок", "iPhone 13 128 чехол в подарок", "iPhone 13 с чехлом"):
         assert not fits(title, "чехол iphone 13")
@@ -170,6 +175,7 @@ def test_flats():
     for title in ("Продаю 2-комн. кв.", "Двушка", "2-комнатная квартира"):
         assert fits(title, "2 комнатная квартира")
     assert not fits("Комната в 2-комнатной квартире", "2 комнатная квартира") and not fits("3-комн. кв.", "2 комнатная квартира")
+    assert not fits("Продается 4-х комнатная квартира, дом 13/2", "2 комнатная квартира")
 
 
 # 126
