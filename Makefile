@@ -29,17 +29,16 @@ fmt: dev  ## форматирование и автофиксы
 	$(BIN)/ruff check --fix .
 
 test: dev  ## юнит-тесты
-	$(BIN)/pytest
+	$(BIN)/pytest -n auto
 
 cov: dev  ## тесты с покрытием
 	$(BIN)/pytest --cov --cov-report=term-missing
 
 ui-test: dev  ## страница в jsdom с подставными площадками (нужен Node.js)
 	cd tests/ui && npm ci --silent
-	$(BIN)/python -m tests.ui.serve 8811 & pid=$$!; sleep 3; \
-	  node tests/ui/smoke.mjs 8811; code=$$?; kill $$pid; exit $$code
+	$(BIN)/python -m tests.ui.run
 
-check: lint test  ## то же, что гоняет CI
+check: lint test ui-test  ## то же, что гоняет CI
 
 run: dev config  ## разовый прогон по config.yaml
 	$(BIN)/lohvizor config.yaml once

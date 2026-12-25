@@ -424,13 +424,15 @@ $("#btn-scan").onclick = async () => {
 };
 
 /* ---------- объявления ---------- */
+let feedRun = 0;
 async function loadFeed() {
-  const box = $("#feed");
+  const box = $("#feed"), run = ++feedRun;
   box.innerHTML = '<div class="empty">загружаю…</div>';
   const mine = state.sources.filter((s) => s.country === home.country).map((s) => s.key).join(","), pick = $("#in-feed-src").value;
   const p = new URLSearchParams({ q: $("#in-feed-q").value.trim(), sort: $("#in-sort").value, source: pick === "mine" ? mine : pick, limit: 60 });
   if (state.category) p.set("category", state.category);
   const rows = await api("/api/listings?" + p);
+  if (run !== feedRun) return; // пока грузилось, спросили другое
   box.innerHTML = "";
   if (!rows.length) { box.innerHTML = '<div class="empty">' + tr(p.get("q") ? "Среди собранного такого нет. Напиши короче или найди это в «Поиске»." : "С этих площадок ещё ничего не собрано.") + "</div>"; return; }
   rows.forEach((r) => {

@@ -6,13 +6,31 @@ on:
   pull_request:
   workflow_dispatch:  # полный прогон вручную: Actions → ci → Run workflow
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Задания идут рядом: время всей проверки равно самому долгому из них
 jobs:
-  checks:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[dev]"
+      - run: |
+          ruff check .
+          pyflakes src tests packaging
+          mypy src/lohvizor
+
+  tests:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -22,45 +40,43 @@ jobs:
         include:
           - {os: windows-latest, python-version: "3.12"}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - name: зависимости
-        run: |
-          python -m pip install -U pip
-          pip install -e ".[dev]"
-      - name: линт
-        run: |
-          ruff check .
-          pyflakes src tests packaging
-          mypy src/lohvizor
+      - run: pip install -e ".[dev]"
       - name: тесты
-        run: pytest --cov --cov-report=xml
+        run: pytest -n auto
       - name: установщик и запуск
         run: |
           python install.py --no-setup
           lohvizor config.example.yaml demo
+
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e ".[dev]"
+      - run: npm ci --silent
+        working-directory: tests/ui
+      - name: страница в jsdom
+        run: python -m tests.ui.run
+
+  service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12", cache: pip}
       - name: служба на Linux-сервере
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: |
           ./server.sh --no-setup
           systemctl is-active lohvizor
           ./server.sh --no-setup
           sudo journalctl -u lohvizor -n 20 --no-pager
           sudo systemctl disable --now lohvizor
-      - name: страница в jsdom
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
-        run: |
-          cd tests/ui && npm ci --silent && cd ../..
-          python -m tests.ui.serve 8811 &
-          sleep 3
-          node tests/ui/smoke.mjs 8811
-      - name: артефакт покрытия
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage
-          retention-days: 3
-          path: coverage.xml

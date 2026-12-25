@@ -14,7 +14,6 @@ from types import SimpleNamespace
 
 import pytest
 from feedback_server import receiver
-from feedback_server import setup as feedback_setup
 
 from lohvizor import (
     advert,
@@ -183,6 +182,8 @@ def test_second_form_keeps_the_first_draft(web, monkeypatch):
 
 # 106
 def test_feedback_setup_survives_a_break(monkeypatch):
+    pytest.importorskip("grp")  # приёмник ставят только на Linux
+    from feedback_server import setup as feedback_setup
     news = iter([OSError("нет связи"), [{"update_id": 1, "message": {"text": "чужое", "chat": {"id": 1}}}]])
     calls = []
 

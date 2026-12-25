@@ -599,7 +599,8 @@ async function night() {
   site("olx_kz"); await till(() => late); site("olx"); await till(() => $("#cats .cat.sub")); late(); await sleep(400);
   check($("#cats .cat.sub"), "разделы пропали: ответ прежней площадки стёр список"); w.fetch = real;
   // 88, 89: пустой поиск по собранному и одна цена вместо двух
-  tab("feed"); $("#in-feed-q").value = "такого товара нет"; $("#btn-feed").click();
+  let stale; w.fetch = async (u, o) => { const slow = String(u).includes("/api/listings") && !stale; if (slow) await new Promise((r) => { stale = r; }); return real(u, o); };
+  tab("feed"); await till(() => stale); $("#in-feed-q").value = "такого товара нет"; $("#btn-feed").click(); await sleep(400); stale(); await sleep(400); w.fetch = real;
   check(await till(() => /Среди собранного такого нет/.test($("#feed").textContent)), "88: сказано, что ничего не собрано");
   $("#in-feed-src").value = "mine"; $("#in-feed-q").value = "iphone 13"; $("#btn-feed").click(); await till(() => $("#feed .price"));
   check($("#feed .price") && !$("#feed .price small"), "89: рядом две цены в одной валюте");
