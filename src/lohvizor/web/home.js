@@ -433,7 +433,7 @@ function priceTable(d) {
     cell.append(el("span", null, cash(lot.price_rub)), open); return { node: cell };
   };
   const all = (m) => d.mode === "resell" ? m.count : { node: button("cell-link", "показать " + m.count, () => home.only?.(m.source)) }; // там список только одной страны
-  const box = el("div");
+  const box = el("div", "by-place");
   box.append(table(["Где", "Обычная цена", "Дешевле всего", "Объявлений"], rows.map((m, i) =>
     [name(m), { text: cash(m.median_rub), cls: i ? "" : "best" }, low(m), all(m)])));
   return box;
