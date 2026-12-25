@@ -49,6 +49,28 @@ def test_download_checks_fingerprint(tmp_path, monkeypatch):
     assert [p.name for p in tmp_path.iterdir()] == ["app.bin"]
 
 
+def test_phone_only_downloads_and_keeps_running(web, monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "platform", "android")
+    serve(monkeypatch, b"apk")
+    new = {"version": "99.0.1", "file": updates.PAGE + "/download/v99.0.1/Lohvizor-Android.apk", "page": "https://p", "sha": hashlib.sha256(b"apk").hexdigest()}
+    monkeypatch.setattr(updates, "latest", lambda: new)
+    assert web.get("/api/update").json()["can"] is True
+    stopped = []
+    web.app.lohvizor.stop = lambda: stopped.append(1)
+    monkeypatch.setattr("lohvizor.server.BYE", 0)
+    job = web.post("/api/update/install", json={}).json()["job"]
+    for _ in range(100):
+        if web.get(f"/api/job/{job}").json()["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert web.get(f"/api/job/{job}").json()["state"] == "done"
+    assert (web.app.lohvizor.db.path.parent / "update/Lohvizor-Android.apk").read_bytes() == b"apk"
+    time.sleep(0.1)
+    assert not stopped
+    serve(monkeypatch, b"broken")  # второй раз не качаем
+    upgrade.prepare(new["file"], new["sha"], "99.0.1", web.app.lohvizor.db.path.parent, print)()
+
+
 def test_sources_and_unknown_fingerprint_are_not_touched(tmp_path):
     assert upgrade.target() is None  # из исходников обновлять нечего
     with pytest.raises(upgrade.UpgradeError):

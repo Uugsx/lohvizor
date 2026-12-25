@@ -15,6 +15,7 @@ import secrets
 import shutil
 import socket
 import sqlite3
+import sys
 import threading
 import time
 import uuid
@@ -1364,7 +1365,7 @@ def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
         def work(job: Job) -> dict[str, Any]:
             finish = upgrade.prepare(now["file"], sha, now["version"], app.db.path.parent, job.add)
             finish()
-            if app.stop:
+            if app.stop and sys.platform != "android":  # на телефоне программу закроет система, когда человек согласится
                 threading.Timer(BYE, app.stop).start()  # страница успеет прочитать, что происходит
             return {"version": now["version"]}
         with app.lock:

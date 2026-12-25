@@ -40,6 +40,8 @@ def file_name(system: str = sys.platform, machine: str | None = None) -> str:
         return "Lohvizor-Setup.exe"
     if system == "darwin":
         return "Lohvizor-Apple-Silicon.dmg" if (machine or platform.machine()) == "arm64" else "Lohvizor-Intel.dmg"
+    if system == "android":
+        return "Lohvizor-Android.apk"
     return "Lohvizor-x86_64.AppImage"
 
 
@@ -53,6 +55,8 @@ def latest() -> dict[str, str]:
         raise ValueError(f"непонятный номер версии: {tag[:40]!r}")
     want = file_name()
     asset: dict[str, Any] = next((a for a in data.get("assets") or [] if a.get("name") == want), {})
+    if not asset and want.endswith(".apk"):  # файл для телефона кладут в выпуск позже остальных: пока его нет, и звать некуда
+        return {"version": "", "file": "", "page": ""}
     link = str(asset.get("browser_download_url") or "")
     page = f"{PAGE}/tag/{tag}"
     ours = link.startswith(PAGE + "/download/")

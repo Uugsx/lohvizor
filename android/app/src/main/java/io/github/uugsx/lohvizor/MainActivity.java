@@ -175,6 +175,7 @@ public class MainActivity extends Activity {
             SharedPreferences saved = getPreferences(MODE_PRIVATE);
             if (saved.getLong("pages", 0) == updated) return;
             web.clearCache(true);
+            UpdateFile.at(this).delete(); // поставленное обновление больше не нужно
             saved.edit().putLong("pages", updated).apply();
         } catch (PackageManager.NameNotFoundException error) {
             Log.w(TAG, "version", error);
@@ -295,7 +296,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Единственное, что странице доступно от телефона: предложить сохранить файл. */
+    /** Всё, что странице доступно от телефона: предложить сохранить файл и поставить обновление. */
     private final class Phone {
         @JavascriptInterface
         public void save(String name, String content) {
@@ -319,6 +320,27 @@ public class MainActivity extends Activity {
             } catch (IOException error) {
                 Log.e(TAG, "keep", error);
             }
+        }
+
+        /** Новую версию программа уже скачала и сверила. Подпись проверяет сама система, согласие спрашивает она же. */
+        @JavascriptInterface
+        public void install() {
+            if (!UpdateFile.at(MainActivity.this).isFile()) return;
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW)
+                            .setDataAndType(UpdateFile.uri(MainActivity.this), UpdateFile.TYPE)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (ActivityNotFoundException error) {
+                    Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        /** Не гасить экран, пока качается обновление. */
+        @JavascriptInterface
+        public void awake(boolean on) {
+            runOnUiThread(() -> root.setKeepScreenOn(on));
         }
 
         private void ask(String name, String type) {
