@@ -539,7 +539,71 @@ async function swap() {
   }
 }
 
-const parts = { russian, english, tabs, issues, swap }, asked = process.argv.slice(3);
+/* пункты 58-143, которые видно только на странице */
+async function night() {
+  const page = await open("ru"), { w, d } = page, $ = (s) => d.querySelector(s), all = (s) => [...d.querySelectorAll(s)], real = w.fetch;
+  const fire = (n, type) => n.dispatchEvent(new w.Event(type, { cancelable: true, bubbles: true })), tab = (v) => $(`.tab[data-view="${v}"]`).click();
+  const till = async (ok) => { for (let i = 0; i < 80 && !ok(); i++) await sleep(100); return ok(); };
+  $("#home-country").value = "UZ"; fire($("#home-country"), "change"); await sleep(300);
+  // 76: город из запроса не остаётся на следующий поиск, вписанный руками остаётся
+  const sent = []; w.fetch = (u, o) => { if (String(u).endsWith("/api/compare")) sent.push(JSON.parse(o.body)); return real(u, o); };
+  await search(page, "iphone 13 ташкент"); check($("#home-city").value, "76: город из запроса не показан");
+  await search(page, "iphone 13 128"); check(sent[1].city === "" && !$("#home-city").value, "76: город прилип к следующему поиску: " + sent[1].city);
+  $("#home-city").value = "Ташкент"; fire($("#home-city"), "input");
+  await search(page, "iphone 13"); check(sent[2].city === "Ташкент" && $("#home-city").value === "Ташкент", "76: вписанный город пропал");
+  $("#home-city").value = ""; fire($("#home-city"), "input");
+  // 64: щелчок по прошлому запросу посреди поиска начинает его
+  $("#home-q").value = "iphone 13 128"; fire($("#home-form"), "submit"); await sleep(30);
+  all("#recent button").find((b) => b.textContent === "iphone 13").click();
+  await till(() => !$("#home-go").disabled);
+  check(sent.at(-1).query === "iphone 13" && w.eval("home.asked") === "iphone 13", "64: прошлый запрос не начал искать: " + sent.at(-1).query);
+  // 80: слово с минусом уходит в стоп-слова и в слежение
+  await search(page, "iphone 13 -магазин");
+  check(w.eval("home.last.stop") === "магазин" && !all("#home-result .lot-title").some((x) => /магазин/.test(x.textContent)), "80: слово с минусом не убрано");
+  w.fetch = real;
+  // 103: «Разница» равна разности показанных сумм
+  const sums = w.eval(`home.rates = { RUB: 1, UZS: 1 / 155 }; home.cur = "UZS"; [leftText({ clean: true, buy_rub: 29097, sell_rub: 37935, profit_rub: 8838, margin: .3 }), cash(29097), cash(37935)]`)
+    .map((s) => Number(s.replace(/\(.*/, "").replace(/\D/g, "")));
+  check(sums[0] === sums[2] - sums[1], "103: разница не сходится: " + sums);
+  // 73, 87: цену не поняли или нет курса
+  const hint = w.eval(`renderHome({ ...home.last, markets: [], links: [], cities: [], price_left: "до 4,5" }); $("#home-result").textContent`);
+  check(/Не понял цену «до 4,5»/.test(hint), "73: нет подсказки о цене");
+  await search(page, "iphone 13 128");
+  check(/Курса JPY нет/.test(w.eval(`renderHome({ ...home.last, price_unknown: "JPY" }); $("#home-result").textContent`)), "87: не сказано, что курса нет");
+  // 140: прикинутый вес виден
+  check(/Вес посылки прикинул: 5 кг/.test(w.eval(`home.last.weight_guess = 5; resellCard({ buy: "olx", sell: "avito", memory: "", deal: { buy_rub: 1, sell_rub: 9, shipping_rub: 2, duty_rub: 0, fees_rub: 0, reserve_rub: 0, profit_rub: 6, margin: 6 } }).textContent`)), "140: вес не назван");
+  // 105: программа чтения экрана знает, какая вкладка открыта
+  check(all("[aria-current=page]").length === 1 && $('.tab[data-view="home"]').getAttribute("aria-current") === "page", "105: открытая вкладка не помечена");
+  tab("demand"); check(all("[aria-current=page]").map((x) => x.dataset.view).join() === "demand", "105: пометка не перешла на другую вкладку");
+  // 143: «Остановить» у «Спроса» и у «Что перепродать»
+  const jobs = {}; w.fetch = async (u, o) => {
+    const path = String(u), reply = (x) => new Response(JSON.stringify(x), { headers: { "Content-Type": "application/json" } });
+    if (o?.method === "POST" && /\/api\/(demand|section)$/.test(path)) { const id = path.split("/").pop(); jobs[id] = "running"; return reply({ job: id }); }
+    const m = path.match(/\/api\/job\/(demand|section)(\/stop)?$/);
+    if (!m) return real(u, o);
+    if (m[2]) { jobs[m[1]] = "stopped"; return reply({ ok: true }); }
+    return reply({ kind: m[1], state: jobs[m[1]], log: ["смотрю"], result: {}, error: "" });
+  };
+  await sleep(300); $("#demand-go").click(); await sleep(200);
+  check(!$("#demand-halt").hidden && $("#demand-go").hidden, "143: у «Спроса» нет «Остановить»");
+  $("#demand-halt").click(); await till(() => !$("#demand-go").hidden);
+  check($("#demand-halt").hidden && /Остановил/.test($("#demand-status").textContent), "143: «Спрос» не остановился");
+  tab("market"); await sleep(300); $("#cat-q").value = "iphone 13"; $("#btn-cat").click(); await sleep(200);
+  check(!$("#btn-cat-halt").hidden && $("#btn-cat").hidden, "143: у скана нет «Остановить»");
+  $("#btn-cat-halt").click(); await sleep(200);
+  check(jobs.section === "stopped" && !$("#btn-cat").hidden && /Остановил/.test($("#cat-panel").textContent), "143: скан не остановился");
+  w.fetch = real;
+  // 88, 89: пустой поиск по собранному и одна цена вместо двух
+  tab("feed"); $("#in-feed-q").value = "такого товара нет"; $("#btn-feed").click();
+  check(await till(() => /Среди собранного такого нет/.test($("#feed").textContent)), "88: сказано, что ничего не собрано");
+  $("#in-feed-src").value = "mine"; $("#in-feed-q").value = "iphone 13"; $("#btn-feed").click(); await till(() => $("#feed .price"));
+  check($("#feed .price") && !$("#feed .price small"), "89: рядом две цены в одной валюте");
+  // 69: снимок, который программа не примет, не проходит и на странице
+  check(w.eval("SHOT_MAX") <= 2000000 / 3 * 4, "69: страница пропускает слишком большой снимок");
+  page.errors.forEach((e) => problems.push("ошибка JS (пункты 58-143): " + e)); w.close();
+}
+
+const parts = { russian, english, tabs, issues, night, swap }, asked = process.argv.slice(3);
 for (const name of asked.length ? asked : Object.keys(parts)) await parts[name]();
 if (problems.length) {
   console.log("Страница: найдено " + problems.length);

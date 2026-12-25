@@ -43,7 +43,6 @@ from lohvizor.sources import avito, common, mvideo, olx, wildberries
 
 from .test_bot import CHAT, lot, say
 from .test_issues_58 import lot as thing
-from .test_issues_58 import web  # noqa: F401
 from .test_server import yaml_cfg
 from .test_smoke import StubFx, make_cfg
 
@@ -164,7 +163,7 @@ def test_report_error_keeps_dates_and_hides_logins():
     assert "2026-12-24" in text and "ivan" not in text and "secret" not in text and "123 45" not in text
 
 
-def test_blank_report_is_stopped_before_sending(web, monkeypatch):  # noqa: F811
+def test_blank_report_is_stopped_before_sending(web, monkeypatch):
     app, client = web
     for text in ("     ", "   x", "\u200b\u200b\u200b\u200b"):
         got = client.post("/api/report/preview", json={"text": text})
@@ -175,7 +174,7 @@ def test_blank_report_is_stopped_before_sending(web, monkeypatch):  # noqa: F811
 
 
 # 70
-def test_second_form_keeps_the_first_draft(web, monkeypatch):  # noqa: F811
+def test_second_form_keeps_the_first_draft(web, monkeypatch):
     _, client = web
     first, *_ = [client.post("/api/report/preview", json={"text": f"Проблема {n}"}).json()["draft"] for n in range(server.DRAFTS)]
     monkeypatch.setattr(report, "send", lambda body, shot: {"ok": True, "id": "1", "text": body["text"]})
@@ -243,7 +242,7 @@ def test_shop_words_take_the_price_out(tmp_path):
     db.close()
 
 
-def test_page_watch_ignores_letter_case(web, monkeypatch):  # noqa: F811
+def test_page_watch_ignores_letter_case(web, monkeypatch):
     app, client = web
     monkeypatch.setenv("TG_TOKEN", "1:x")
     monkeypatch.setenv("TG_CHAT", "5")
@@ -255,12 +254,12 @@ def test_page_watch_ignores_letter_case(web, monkeypatch):  # noqa: F811
 @pytest.mark.parametrize(("path", "body"), [
     ("/api/compare", '{"query":"iphone 13","sources":["olx"],"weight":NaN}'), ("/api/compare", '{"query":"iphone 13","sources":["olx"],"budget_rub":Infinity}'),
     ("/api/watch", '{"query":"iphone 13","sources":["olx"],"price_max":1e400}')])
-def test_not_a_number_is_a_plain_refusal(web, path, body):  # noqa: F811
+def test_not_a_number_is_a_plain_refusal(web, path, body):
     assert web[1].post(path, content=body, headers={"Content-Type": "application/json"}).status_code == 422
 
 
 # 76, 80, 87
-def test_compare_reads_city_minus_and_currency(web, monkeypatch):  # noqa: F811
+def test_compare_reads_city_minus_and_currency(web, monkeypatch):
     app, client = web
     asked = []
     monkeypatch.setattr(server.compare, "run", lambda *a: asked.append((a[5], a[7], a[11])) or {})
@@ -280,7 +279,7 @@ def test_compare_reads_city_minus_and_currency(web, monkeypatch):  # noqa: F811
 
 
 # 88, 90
-def test_collected_listings_understand_the_price(web):  # noqa: F811
+def test_collected_listings_understand_the_price(web):
     app, client = web
     for n, price in enumerate((30000.0, 60000.0)):
         app.db.upsert_listing(thing("iPhone 13", str(n), price).to_row(), "iphone 13", price)
@@ -298,7 +297,7 @@ def test_cheap_compares_each_model_with_its_own_price(tmp_path):
 
 
 # 135, 110
-def test_settings_have_limits(web):  # noqa: F811
+def test_settings_have_limits(web):
     _, client = web
     assert client.post("/api/settings", json={"match": {"max_age_days": 10**15}}).status_code == 422
     assert client.post("/api/settings", json={"econ": {"chudo": 1}}).status_code == 422
@@ -306,7 +305,7 @@ def test_settings_have_limits(web):  # noqa: F811
     assert fresh_since(10**15) >= 1
 
 
-def test_full_disk_is_explained(web, monkeypatch):  # noqa: F811
+def test_full_disk_is_explained(web, monkeypatch):
     app, client = web
 
     def full(*a, **k):
@@ -319,7 +318,7 @@ def test_full_disk_is_explained(web, monkeypatch):  # noqa: F811
 
 
 # 143
-def test_section_and_demand_can_be_stopped(web, monkeypatch):  # noqa: F811
+def test_section_and_demand_can_be_stopped(web, monkeypatch):
     app, client = web
     go = threading.Event()
 

@@ -65,3 +65,19 @@ def no_real_rates(monkeypatch):
             raise OSError("в тестах сети нет")
         return live(self)
     monkeypatch.setattr(Fx, "_live", quiet)
+
+
+@pytest.fixture
+def web(tmp_path):
+    """Программа и клиент к ней, курсы постоянные."""
+    from fastapi.testclient import TestClient
+
+    from lohvizor import server
+
+    from .test_server import yaml_cfg
+    from .test_smoke import StubFx
+
+    api = server.create_app(str(yaml_cfg(tmp_path)))
+    api.lohvizor.fx = StubFx()
+    yield api.lohvizor, TestClient(api, raise_server_exceptions=False)
+    api.lohvizor.db.close()

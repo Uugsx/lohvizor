@@ -11,17 +11,6 @@ from lohvizor import compare, editions, flags, flip, goods, match, sections, ser
 from lohvizor.db import Db
 from lohvizor.models import Listing
 
-from .test_server import yaml_cfg
-from .test_smoke import StubFx
-
-
-@pytest.fixture
-def web(tmp_path):
-    api = server.create_app(str(yaml_cfg(tmp_path)))
-    api.lohvizor.fx = StubFx()
-    yield api.lohvizor, TestClient(api, raise_server_exceptions=False)
-    api.lohvizor.db.close()
-
 
 def lot(title: str, uid: str = "1", price: float = 1000.0, source: str = "olx", **extra) -> Listing:
     return Listing(source=source, ext_id=uid, title=title, url=f"https://x/{uid}", price=price, currency="RUB", seller=uid, **extra)
