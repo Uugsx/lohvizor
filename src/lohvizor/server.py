@@ -29,7 +29,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -704,7 +704,10 @@ def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
             kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
             if kind != "application/json":
                 return JSONResponse({"detail": "только со страницы программы"}, status_code=403)
-        return await call_next(request)
+        answer = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            answer.headers["Cache-Control"] = "no-cache"  # хранить можно, но спрашивать, не изменилось ли: иначе после обновления страница ещё часами старая
+        return answer
 
     @api.exception_handler(RequestValidationError)
     async def wrong_input(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -723,8 +726,10 @@ def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
 
     # ---------- статика ----------
     @api.get("/")
-    def index() -> FileResponse:
-        return FileResponse(WEB / "index.html")
+    def index() -> HTMLResponse:
+        # номер версии в адресах: копии, которые браузер запомнил у прежней версии, больше не подойдут
+        page = (WEB / "index.html").read_text(encoding="utf-8")
+        return HTMLResponse(re.sub(r'(/static/[\w.-]+\.(?:js|css))"', rf'\1?v={__version__}"', page))
 
     api.mount("/static", StaticFiles(directory=str(WEB)), name="static")
 

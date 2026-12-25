@@ -1,4 +1,6 @@
 """Сообщение о новой версии: один вопрос в сутки, одно сообщение на версию, чужим ссылкам не верим."""
+import re
+
 import pytest
 import requests
 from fastapi.testclient import TestClient
@@ -127,3 +129,17 @@ def test_phone_waits_for_its_file(db, monkeypatch):
     monkeypatch.setattr(updates, "latest", REAL)
     now = updates.state(db, by_hand=True)
     assert now["version"] == "" and not now["failed"] and not now["can"]
+
+
+def test_browser_does_not_keep_old_page(tmp_path):
+    api = server.create_app(str(yaml_cfg(tmp_path)))
+    client = TestClient(api)
+    page = client.get("/")
+    links = re.findall(r'"(/static/[^"]+\.(?:js|css)[^"]*)"', page.text)
+    assert links and all(x.endswith("?v=" + updates.__version__) for x in links)
+    for path in ("/", *links):
+        got = client.get(path)
+        assert got.status_code == 200 and got.headers["cache-control"] == "no-cache"
+    script = next(x for x in links if ".js" in x)
+    assert client.get(script, headers={"If-None-Match": client.get(script).headers["etag"]}).status_code == 304
+    api.lohvizor.db.close()
