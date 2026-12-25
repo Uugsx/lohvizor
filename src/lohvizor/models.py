@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 
+MAX_PRICE = 1e13  # дороже не бывает ни в одной валюте
+
 
 @dataclass
 class Listing:
@@ -21,6 +23,10 @@ class Listing:
     images: list[str] = field(default_factory=list)
     published_at: str = ""
     raw: dict | None = None
+
+    def __post_init__(self) -> None:
+        if self.price is not None and not 0 <= self.price <= MAX_PRICE:  # -1, 1e30 и NaN с площадки: цену не назвали
+            self.price = None
 
     @property
     def uid(self) -> str:

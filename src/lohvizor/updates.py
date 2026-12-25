@@ -30,7 +30,7 @@ TIMEOUT = 8
 
 def number(text: str) -> tuple[int, ...]:
     """«v1.4.0» → (1, 4, 0). Пусто, если это не номер версии."""
-    m = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})", text.strip())
+    m = re.fullmatch(r"v?(\d+(?:\.\d+){1,3})(?:\+[\w.]+)?", text.strip())
     return tuple(int(x) for x in m[1].split(".")) if m else ()
 
 
@@ -79,7 +79,7 @@ def state(db: Db, ask: bool = True, by_hand: bool = False) -> dict[str, Any]:
             known = {**known, "asked": now, "wait": AFTER_FAIL}
         db.set_meta("update", json.dumps(known))
     fresh = (on or by_hand) and number(known.get("version", "")) > number(__version__)
-    return {"can": bool(on and fresh and known.get("sha") and upgrade.target()), "on": on, "current": __version__, "version": known.get("version", "") if fresh else "",
+    return {"can": bool(on and fresh and known.get("sha") and upgrade.target()), "on": on, "stuck": bool(fresh and upgrade.stuck(db.path.parent)), "current": __version__, "version": known.get("version", "") if fresh else "",
             "file": known.get("file", "") if fresh else "", "page": known.get("page", "") if fresh else "",
             "failed": known.get("wait") == AFTER_FAIL, "hidden": fresh and db.get_meta("update_skip") == known["version"]}
 

@@ -24,9 +24,9 @@ ATTACH_TRIES, ATTACH_PAUSE = 3, 1.5
 # Программа держит свои файлы, поэтому подменяет её отдельный процесс, когда она закроется.
 # Не закрылась за две минуты: ничего не трогаем, остаётся прежняя.
 MAC = """
-app=$1; new=$2; old=$3; n=0
+app=$1; new=$2; old=$3; note=$4; n=0
 while ps -axwwo command= | grep -F "$app/Contents/MacOS/" | grep -v grep >/dev/null; do
-  n=$((n+1)); [ $n -gt 120 ] && { rm -rf "$new"; open "$app"; exit 1; }
+  n=$((n+1)); [ $n -gt 120 ] && { rm -rf "$new"; : > "$note"; open "$app"; exit 1; }
   sleep 1
 done
 rm -rf "$old"
@@ -34,9 +34,9 @@ mv "$app" "$old" && { mv "$new" "$app" || mv "$old" "$app"; }
 open "$app"
 """
 LINUX = """
-app=$1; new=$2; old=$3; pid=$4; n=0
+app=$1; new=$2; old=$3; pid=$4; note=$5; n=0
 while kill -0 "$pid" 2>/dev/null && [ $n -lt 120 ]; do n=$((n+1)); sleep 1; done
-if kill -0 "$pid" 2>/dev/null; then rm -f "$new"; exit 1; fi
+if kill -0 "$pid" 2>/dev/null; then rm -f "$new"; : > "$note"; exit 1; fi
 cp -p "$app" "$old"; mv -f "$new" "$app"
 exec "$app"
 """
@@ -46,10 +46,17 @@ for ($n = 0; $n -lt 120; $n++) {
   if (-not (Get-Process | Where-Object { $_.Path -eq $exe })) { break }
   Start-Sleep -Seconds 1
 }
-if (Get-Process | Where-Object { $_.Path -eq $exe }) { exit 1 }
+if (Get-Process | Where-Object { $_.Path -eq $exe }) { New-Item -ItemType File -Force -Path $env:LV_NOTE | Out-Null; exit 1 }
 Start-Process -Wait -FilePath $env:LV_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 Start-Process -FilePath $exe
 """
+
+
+STUCK = "not-closed"  # отметка от последнего шага: старая программа так и не закрылась
+
+
+def stuck(data: Path) -> bool:
+    return (data / "update" / STUCK).exists()
 
 
 class UpgradeError(RuntimeError):
@@ -153,20 +160,21 @@ def prepare(url: str, sha: str, version: str, data: Path, step: Callable[[str], 
     app = target()
     if not app or not sha:
         raise UpgradeError("Эту копию обнови вручную: скачай файл и поставь поверх")
-    folder = data / "update"
+    folder, note = data / "update", data / "update" / STUCK
+    note.unlink(missing_ok=True)
     file = download(url, sha, folder, step)
     step("Проверяю и ставлю")
     if sys.platform == "darwin":
         new = unpack_mac(file, app, version)
         file.unlink(missing_ok=True)
-        return lambda: spawn(["/bin/sh", "-c", MAC, "lohvizor-update", str(app), str(new), str(folder / "previous.app")])
+        return lambda: spawn(["/bin/sh", "-c", MAC, "lohvizor-update", str(app), str(new), str(folder / "previous.app"), str(note)])
     if sys.platform == "win32":
         def install() -> None:
-            os.environ.update(LV_EXE=str(app), LV_SETUP=str(file))
+            os.environ.update(LV_EXE=str(app), LV_SETUP=str(file), LV_NOTE=str(note))
             spawn(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", WINDOWS])
         return install
     new = app.with_name(f".{app.name}.new")
     shutil.copyfile(file, new)
     new.chmod(0o755)
     file.unlink(missing_ok=True)
-    return lambda: spawn(["/bin/sh", "-c", LINUX, "lohvizor-update", str(app), str(new), str(folder / "previous.AppImage"), str(os.getpid())])
+    return lambda: spawn(["/bin/sh", "-c", LINUX, "lohvizor-update", str(app), str(new), str(folder / "previous.AppImage"), str(os.getpid()), str(note)])

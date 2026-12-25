@@ -90,6 +90,11 @@ PLUS_SIGN = re.compile(r"(?<=[0-9a-z])(?<!(?<!\w)[a-z])(?<![gt]b)\+(?![\w+])")
 # «i phone 13»; «самсунг с23» с русской «с»; «редми ноут 12» это Redmi Note, а не ноутбук
 _I_PHONE = re.compile(r"(?<!\w)(?:i\s+phone|ай\s+фон)(?=\s?\d|\s|$)")
 _RU_GALAXY = re.compile(r"(?<!\w)((?:самсунг|samsung|галакси|galaxy)\s+)([са])\s?(?=\d{2}(?!\d))")
+# опечатки продавцов перед номером модели: «Samsun S23», «iphon 13»
+_SLIPS = ((re.compile(r"(?<!\w)(?:samsun|samsng|samung|sumsung|samsyng|самсун|сумсунг|самсунк)(?=\s+(?:galaxy|галакси|note|[saса]\s?\d))"), "samsung"),
+          (re.compile(r"(?<!\w)(?:iphon|ipone|iphne|ihpone|iphnoe|афон|айфо|айфн|аифон)(?=\s?\d{1,2}(?!\d))"), "iphone"))
+_IPHONE_PM = re.compile(r"(?<!\w)((?:iphone|айфон)\s?\d{2})\s?(?:pm|пм)(?!\w)")  # «iPhone 13 PM» это Pro Max
+_IPHONE_X = re.compile(r"(?<!\w)(iphone|айфон)(?=(?:x[rs]?|se)(?:\s?max)?(?!\w))")
 _RU_NOTE = re.compile(r"(?<!\w)((?:редми|redmi)\s+)ноут(?=\s?\d)")
 # «2 комнаты», «двухкомнатная», «2-к. квартира»: одна и та же «2 комнатная»
 _ROOMS = re.compile(r"(?<!\w)(\d)\s?-?\s?(?:х|ух|ех)?\s?-?\s?(?:комнат\w*|комн(?!\w)\.?|к\.?(?=\s+(?:квартир|kvartir)))")
@@ -111,7 +116,7 @@ _GREEK_MIXED = re.compile(r"(?=\w*[a-z])(?=\w*[α-ω])\w+", re.I)
 
 def plain_letters(text: str) -> str:
     """Буквы, которые выглядят как латиница, но ею не являются."""
-    return _GREEK_MIXED.sub(lambda m: m[0].translate(_GREEK), text.translate(_WIDE))
+    return _GREEK_MIXED.sub(lambda m: m[0].translate(_GREEK), text.translate(_WIDE)).replace("ı", "i")  # турецкая «ıphone»
 
 
 def respell(text: str) -> str:
@@ -183,6 +188,9 @@ def word_rx(word: str) -> re.Pattern[str]:
 def norm_text(text: str) -> str:
     t = one_script(HIDDEN.sub("", plain_letters(text or "").lower()).replace("ё", "е"))
     t = _INNER_QUOTE.sub("", t)
+    for rx, brand in _SLIPS:
+        t = rx.sub(brand, t)
+    t = _IPHONE_X.sub(r"\1 ", _IPHONE_PM.sub(r"\1 pro max", t))
     t = _ROOMS.sub(r"\1 комнатная", _ROOM_WORD.sub(lambda m: f"{_ROOM_NUM[m[1]]} комнатная", t))
     t = _FLAT.sub(r"\1 квартира", _FLAT_WORD.sub(lambda m: ("1" if m[1] == "одн" else "2") + " комнатная квартира", t))
     t = PLUS_SIGN.sub(" plus", t)
@@ -279,7 +287,7 @@ def title_has(title: str, query: str) -> bool:
 
 # Слова ищем с начала слова: иначе «нов» находится в «Новосибирске» и «обновлении», «new» в «renewed».
 _USED = re.compile(
-    r"(?<!\w)(?:used|не\s*нов|почти\s+нов|практически\s+нов|состояни\w*\s+(?:почти\s+)?нов(?:ого|ой)|нов(?:ое|ом)\s+состояни|almost\s+new|б/у|бу(?!\w)|б\.у|бывш|gebraucht|usado|używan|d['’]\s?occasion|usato|second[\s-]?hand|ishlatilgan"
+    r"(?<!\w)(?:used|не\s*нов|почти\s+нов|not\s+new|практически\s+нов|состояни\w*\s+(?:почти\s+)?нов(?:ого|ой)|нов(?:ое|ом)\s+состояни|almost\s+new|б/у|бу(?!\w)|б\.у|бывш|gebraucht|usado|używan|d['’]\s?occasion|usato|second[\s-]?hand|ishlatilgan"
     r"|қолданыл|колдонулг|refurb|renewed|восстанов|как\s*нов|wie\s*neu|like\s*new|neuwertig"
     # узбекское «как новый» и «идеальное состояние» пишут про б/у; «b/u» латиницей и «ишлатилган» кириллицей
     r"|yangidek|yangiday|янгидек|ideal\s+holat|идеальн\w*\s+состоя|b/u(?!\w)|ишлатилган)|中古|중고", re.I)
@@ -292,7 +300,7 @@ _NEW = re.compile(
 
 # новое тут не сам товар: «iPhone 13 новый экран», «Новая батарея, iPhone 13», «новые цены»
 _NEW_THING = re.compile(r"(?<!\w)(?:нов\w*|new|yangi)\s+(?:оригинальн\w+\s+|родн\w+\s+)?(?:(?P<never>цен\w*|год\w*|поступлени\w*|прайс\w*|price\w*)"
-                        r"|(?:батаре|акб|аккум|экран|диспле|чехол|чехл|стекл|корпус|зарядк|резин|шин[аы]|ремеш|коробк|двигател|мотор|battery|screen|case)\w*)", re.I)
+                        r"|(?:батаре|акб|аккум|экран|диспле|чехол|чехл|стекл|корпус|зарядк|резин|шин[аы]|ремеш|ремн|ремень|коробк|двигател|мотор|наушник|джойстик|геймпад|пульт|кабел|блок\s+пит|battery|batare|bateri|akb|akk?um|ekran|displ|korpus|quloqchin|joysti|chexol|headphone|earphone|charger|controller|screen|case)\w*)", re.I)
 _SELLS = re.compile(r"(?<!\w)(?:прода\w*|срочно|sotiladi)(?!\w)", re.I)
 
 

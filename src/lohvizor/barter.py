@@ -234,7 +234,7 @@ def read(title: str, description: str, business: bool = False, marked: bool = Fa
     text = re.sub(r"[ \t\u00a0]+", " ", re.sub(r"(?<!\w)у\.\s?е\.?(?!\w)", "$", text))  # точки в «у.е.» не конец фразы
     doc = _Text(text)
     trade_in = _TRADE_IN.search(text)
-    refused, clerk, quote, wants, spans = False, False, "", "", []
+    refused, clerk, quote, wants, spans = False, False, "", "", []  # type: ignore[var-annotated]
     anything = strict = False
     for m in itertools.islice(_ROOT.finditer(text), MAX_ROOTS):
         start, end = doc.phrase(m.end())
@@ -246,7 +246,7 @@ def read(title: str, description: str, business: bool = False, marked: bool = Fa
             continue
         others = _OTHERS_NO.search(before[-90:])
         strict = strict or bool(others)
-        denied = not others and _NO_BEFORE.search(before[-120:])
+        denied = not others and bool(_NO_BEFORE.search(before[-120:]))
         if text[end:end + 1] == "?" and _ANSWER_NO.match(text[end + 1:end + 30]):  # «Обмен? Нет»
             denied = True
         if denied or _NO_ROOT.search(m[0]) or _NO_AFTER.match(after) or _NO_TURKIC.match(after) or _FOR_MONEY.match(after):

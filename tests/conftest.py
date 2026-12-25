@@ -93,3 +93,10 @@ def quick_base(monkeypatch):
         make(self, *args, **kw)
         self.execute("PRAGMA synchronous=OFF")
     monkeypatch.setattr(db._Conn, "__init__", quick)
+
+
+@pytest.fixture(autouse=True)
+def no_time_zone(monkeypatch):
+    """Страну по часам задаёт сам тест: иначе в Ташкенте и на GitHub ответы были бы разными."""
+    from lohvizor import zone
+    monkeypatch.setattr(zone, "name", lambda: "Etc/UTC")

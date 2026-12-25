@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import errno
 import json
 import os
+import shutil
 import sqlite3
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -27,8 +30,17 @@ STOP_TIMEOUT = 15  # сек
 LAUNCH_TIMEOUT = 60  # сек: первый запуск на медленном диске долгий
 
 
-def _boot(cfg_path: str):
-    cfg = config_mod.load(cfg_path)
+def _boot(cfg_path: str, look: bool = False):
+    """look: команда только читает. Папка закрыта для записи: смотрим в копию базы."""
+    cfg = config_mod.load(cfg_path, make=not look)
+    folder = cfg.db.parent
+    if look and not (folder.exists() and os.access(folder, os.W_OK) and (not cfg.db.exists() or os.access(cfg.db, os.W_OK))):
+        spare = Path(tempfile.mkdtemp(prefix="lohvizor-")) / cfg.db.name
+        atexit.register(shutil.rmtree, spare.parent, ignore_errors=True)
+        for tail in ("", "-wal"):
+            if (part := cfg.db.with_name(cfg.db.name + tail)).exists():
+                shutil.copyfile(part, spare.with_name(spare.name + tail))
+        cfg.db = spare
     db = Db(cfg.db)
     try:
         db.housekeep()  # раз в сутки, иначе ничего не делает
@@ -119,7 +131,7 @@ def cmd_watch(args) -> int:
 
 
 def cmd_fx(args) -> int:
-    cfg, db, fetcher, *_ = _boot(args.config)
+    cfg, db, fetcher, *_ = _boot(args.config, look=True)
     fx = Fx(db, fetcher, cfg.fx)
     r = fx.rates()
     print(json.dumps(r, ensure_ascii=False, indent=2))
@@ -129,7 +141,7 @@ def cmd_fx(args) -> int:
 
 
 def cmd_report(args) -> int:
-    cfg, db, *_ = _boot(args.config)
+    cfg, db, *_ = _boot(args.config, look=True)
     rows = db.top_pairs(args.top, args.days)
     if not rows:
         echo("пар нет, сначала запусти: once")

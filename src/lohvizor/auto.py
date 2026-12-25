@@ -45,8 +45,17 @@ def one_market(buy: str, sell: str) -> bool:
     return buy == sell or {buy, sell} <= EAEU or {buy, sell} <= EU
 
 
+# «Магнит на холодильник», «Шланг для стиральной машины»: вес не тот, что у самой вещи
+_ADDON = re.compile(r"(?<!\w)(?:для|на|к|под|for|für|pour|do|uchun)\s+(?:\w+\s+){0,2}$", re.I)
+_SMALL = re.compile(r"^\W*(?:магнит|шланг|насос|кронштейн|подставк|аккумулятор|батаре|насадк|фильтр|щ[её]тк|мешк|мешок|ножк|ручк|полк[аи]|уплотнител|тэн|ремень|блок\s+питания|плат[аы]|держател|сумк|накладк|клавиатур|матриц|экран\w*|диспле|шлейф)", re.I)
+_BULKY = re.compile(r"стол|тумб|шкаф|стойк|кресл", re.I)
+
+
 def weigh(title: str) -> float:
     """Сколько примерно весит посылка с такой вещью, кг."""
+    found = next((m for rx, _ in _HEAVY if (m := rx.search(title or ""))), None)
+    if found and not _BULKY.search(title[:found.start()]) and (_ADDON.search(title[:found.start()]) or _SMALL.match(title)):
+        return WEIGHT
     return next((float(kg) for rx, kg in _HEAVY if rx.search(title or "")), WEIGHT)
 
 

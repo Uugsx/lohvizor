@@ -57,6 +57,7 @@ from . import (
     swap,
     updates,
     upgrade,
+    zone,
 )
 from . import setup as setup_mod
 from .bot import Telegram, announcer, nothing_asked, price_left, split_filters, sub_sources
@@ -99,6 +100,7 @@ def _keys(value: list[str]) -> list[str]:
 Direction = Annotated[str, AfterValidator(_direction)]
 Place = Annotated[str, AfterValidator(_place)]
 Keys = Annotated[list[str], AfterValidator(_keys)]
+MAX_WEIGHT = 1000  # кг: тяжелее по почте не ходит ничего, это опечатка
 Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Currency = Annotated[str, Field(pattern="^[A-Z]{3}$")]
 
@@ -158,7 +160,7 @@ class CompareIn(BaseModel):
     query: Annotated[str, AfterValidator(query_size)]
     sources: Keys
     stop: list[str] = []
-    weight: Amount | None = None
+    weight: Annotated[float, Field(ge=0, le=MAX_WEIGHT, allow_inf_nan=False)] | None = None
     accessories: bool = False
     deep: bool = False  # ищут, что перепродать: добрать цены на найденные модели
     budget_rub: Amount | None = None  # покупка не дороже
@@ -836,6 +838,10 @@ def create_app(cfg_path: str) -> FastAPI:
             out.setdefault(" ".join(name.split()).casefold().replace("ё", "е"), name)
         return list(out.values())
 
+    def home_of() -> str:
+        """Страна: выбранная или по часам, как у страницы и бота. Иначе «до 5 млн» считались бы рублями."""
+        return app.cfg.home or zone.country()
+
     @api.post("/api/compare")
     def compare_prices(payload: CompareIn) -> dict[str, Any]:
         if not norm_text(payload.query):
@@ -845,7 +851,7 @@ def create_app(cfg_path: str) -> FastAPI:
             raise HTTPException(422, "это условия, а что искать, не сказано. Добавь название, например: iphone 13 до 5 млн сум")
 
         # «iphone 13 до 5 млн сум»: цену в названиях не пишут, ищем без неё, а её отдаём странице
-        home = of_country(app.cfg.home) if app.cfg.home else []
+        home = of_country(home_of()) if home_of() else []
         # валюту показа выбрали сами: «до 30000» пишут в ней же
         shown = app.cfg.cur if app.cfg.cur and app.fx.to_rub(1, app.cfg.cur) else "RUB"  # нет курса: страница показывает рубли
         default = (shown if app.cfg.cur else REGISTRY[payload.sources[0]].currency if len(payload.sources) == 1
@@ -986,7 +992,7 @@ def create_app(cfg_path: str) -> FastAPI:
                  "fresh": "last_seen DESC"}.get(sort, "price_rub ASC")
         sql = "SELECT * FROM listings WHERE price_rub IS NOT NULL"
         args: list[Any] = []
-        cur = app.cfg.cur if app.cfg.cur and app.fx.to_rub(1, app.cfg.cur) else REGISTRY[of_country(app.cfg.home)[0]].currency if of_country(app.cfg.home) else "RUB"
+        cur = app.cfg.cur if app.cfg.cur and app.fx.to_rub(1, app.cfg.cur) else REGISTRY[of_country(home_of())[0]].currency if of_country(home_of()) else "RUB"
         words, price, _, _ = split_filters(q, cur, city=False) if q.strip() else ("", None, "", "")
         if price and (rate := app.fx.to_rub(1, price[2])):
             for sign, edge in ((">=", price[0]), ("<=", price[1])):
@@ -1173,7 +1179,7 @@ def create_app(cfg_path: str) -> FastAPI:
 
     @api.get("/api/stock/{uid:path}/advert")
     def stock_advert(uid: str) -> dict[str, Any]:
-        data = advert.draft(db(), uid, app.cfg.home, app.cfg.match.get("max_age_days"))
+        data = advert.draft(db(), uid, home_of(), app.cfg.match.get("max_age_days"))
         if not data:
             raise HTTPException(404, "не найдено")
         return data
@@ -1466,10 +1472,13 @@ def create_app(cfg_path: str) -> FastAPI:
 
 
 OPEN_WARNING = ("Внимание: страница открыта для всех в этой сети, пароля нет. Соседи увидят поиск и склад. "
-                "Настройки, копия данных и обновление доступны только с этого компьютера.")
+                "Менять слежения, склад и настройки, выгружать таблицу и обновлять можно только с этого компьютера.")
 # то, что нельзя отдавать соседям по Wi-Fi: пароли прокси, вся база, подмена программы
 OWNER_ONLY = ("/api/settings", "/api/backup", "/api/restore", "/api/update/install", "/api/shutdown", "/api/autostart",
-              "/api/bot", "/api/report")
+              "/api/bot", "/api/report", "/api/export.csv")
+# смотреть с телефона можно, а менять слежения, склад и списки, запускать сбор и проверки только с этого компьютера
+OWNER_WRITE = ("/api/watch", "/api/stock", "/api/hidden", "/api/shops", "/api/listing", "/api/scan", "/api/section", "/api/categories", "/api/demand",
+               "/api/sites", "/api/update", "/api/digest", "/api/probe", "/api/fx")
 
 
 def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -1501,7 +1510,7 @@ class NetworkGuard:
             why = ""
             if not _address(name) and name.lower() not in own:
                 why = "незнакомое имя сервера, открой страницу по адресу"
-            elif scope["path"].startswith(OWNER_ONLY) and neighbour(client):
+            elif neighbour(client) and (scope["path"].startswith(OWNER_ONLY) or (scope["method"] not in ("GET", "HEAD") and scope["path"].startswith(OWNER_WRITE))):
                 why = "это можно только на компьютере, где запущена программа"
             if why:
                 await JSONResponse({"detail": why}, status_code=403)(scope, receive, send)

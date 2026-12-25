@@ -269,8 +269,10 @@ def matches(sub: Any, item: Listing, fx: Fx) -> bool:
     if give and swap.anyone(sub["query"], give):
         if compare.stopped(item.title, split_words(sub["stop"])) or not compare.for_sale(item.title.lower()):
             return False
-    elif not compare.relevant(item.title, sub["query"], split_words(sub["stop"]), year=compare.made(item)):
+    elif not compare.relevant(swap.offered(item.title) if give else item.title, sub["query"], split_words(sub["stop"]), year=compare.made(item)):
         return False
+    elif not give and compare.trade_only(item.title, sub["query"]):
+        return False  # «Обмен Nexia 3 на Cobalt»: не продают, а меняют
     if consoles.asked(sub["query"]) and (cost := fx.to_rub(item.price, item.currency)) \
             and not consoles.only([(item, cost)], sub["query"], compare.is_broken):
         return False  # «Elden Ring PS5»: игру от приставки отличает цена
@@ -587,8 +589,20 @@ def split_talk(text: str) -> str:
     return rest if norm_text(rest) else text
 
 
+_COUNT = {"полутора": 1.5, "одного": 1, "двух": 2, "трех": 3, "четырех": 4, "пяти": 5, "шести": 6, "семи": 7, "восьми": 8, "девяти": 9, "десяти": 10, "двенадцати": 12,
+          "пятнадцати": 15, "двадцати": 20, "тридцати": 30, "сорока": 40, "пятидесяти": 50, "шестидесяти": 60, "семидесяти": 70, "восьмидесяти": 80, "девяноста": 90, "ста": 100,
+          "двухсот": 200, "трехсот": 300, "четырехсот": 400, "пятисот": 500, "шестисот": 600, "семисот": 700, "восьмисот": 800, "девятисот": 900,
+          "один": 1, "два": 2, "три": 3, "четыре": 4, "пять": 5, "шесть": 6, "семь": 7, "восемь": 8, "девять": 9, "десять": 10, "пятьдесят": 50, "сто": 100, "двести": 200, "триста": 300, "пятьсот": 500}
+_COUNT_RX = "|".join(sorted((w.replace("е", "[её]") for w in _COUNT), key=len, reverse=True))
+_SPOKEN = re.compile(rf"(?<!\w)({_COUNT_RX})(?=\s+(?:до\s+(?:{_COUNT_RX})\s+)?(?:миллион|млн|тысяч|тыс|лям))", re.I)
+_MIXED_SUM = re.compile(r"(\d+)\s*(?:млн|mln|миллион\w*)(?:(\d{3})(?!\d)(?:\s*(?:тыс\w*|ming))?|\s+(\d{3})\s*(?:тыс\w*|ming))", re.I)  # «до 5 млн 128»: 128 это память
+
+
 def _tidy_price(text: str) -> str:
     """Одно написание цены: «100 т.р.» и «100тыс.р» -> «100 тыс руб», «narxi 5 mlngacha» -> «5 mln gacha»."""
+    text = _SPOKEN.sub(lambda m: f"{_COUNT[m[1].lower().replace('ё', 'е')]:g}", text)  # «до пяти миллионов»
+    text = re.sub(r"(?<!\w)(?:до\s+)?полмиллиона(?!\w)", "до 500 тыс", text, flags=re.I)
+    text = _MIXED_SUM.sub(lambda m: f"{int(m[1]) * 1000 + int(m[2] or m[3])} тыс", text)  # «4млн500»
     text = re.sub(r"(?<=\d)\s*т(?:ыс)?\.?\s?р\.?(?=$|[\s,;–-])", " тыс руб", text, flags=re.I)
     text = re.sub(r"(долл\w*)\s+сша(?!\w)", r"\1", text, flags=re.I)
     text = re.sub(r"(?<=[a-z\d$])(?<!\s)gacha(?!\w)", " gacha", text, flags=re.I)
@@ -1299,14 +1313,21 @@ class Bot:
 
     def digest_tick(self, now: float | None = None) -> bool:
         """Утренняя сводка, раз в день. Нечего сказать: молчим."""
-        if not self.chats or not digest.due(self.db, now):
+        if not self.chats:
             return False
-        text = digest.build(self.db, self.cfg, self.cash)
-        got = [(self.say(chat, text) or {"ok": True}).get("ok") for chat in sorted(self.chats)] if text else []
-        if got and not any(got):
+        fresh, left = digest.due(self.db, now), digest.owed(self.db, now)
+        if not fresh and not left:
+            return False
+        text = digest.build(self.db, self.cfg, self.cash) if fresh else left["text"]
+        chats = sorted(self.chats if fresh else self.chats & set(left["chats"])) if text else []
+        got = {chat: self.say(chat, text) or {"ok": True} for chat in chats}
+        failed = [chat for chat, res in got.items() if not res.get("ok") and res.get("error_code") not in (400, 403)]  # заблокировали бота: повтор не поможет
+        if fresh and got and len(failed) == len(got):
             return False  # нет связи с Telegram: попробуем ещё раз, а не пропустим день
-        digest.done(self.db, now)
-        return bool(text)
+        if fresh:
+            digest.done(self.db, now)
+        digest.owe(self.db, text, failed, 0 if fresh else left["tries"] + 1, now)  # одному не дошло: дошлём только ему
+        return len(failed) < len(got)
 
     def digest_loop(self, stop: threading.Event) -> None:
         while not stop.wait(DIGEST_TICK):

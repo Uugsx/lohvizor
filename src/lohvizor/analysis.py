@@ -182,6 +182,7 @@ def cheap_local(db: Db, fx: Fx, category: str | None, q: str | None,
     rows = local_listings(db, category, None, q, 400, since=since)
     from . import goods
     from .compare import junk
+    from .flip import STUB
 
     def kind(title: str) -> Any:
         """Без запроса у каждой модели своя обычная цена: айфон с приставкой не сравнить."""
@@ -201,7 +202,7 @@ def cheap_local(db: Db, fx: Fx, category: str | None, q: str | None,
         if not row["price_rub"] or not med or junk(row["title"] or "", q or "") or _bad(row):
             continue  # «Куплю» и чехлы всегда «дешевле рынка», но это не находка
         below = 1 - row["price_rub"] / med
-        if below <= 0.05:
+        if below <= 0.05 or row["price_rub"] < med * STUB:  # 1 сум это не цена, а «договоримся»
             continue
         items.append({"buy": listing_dict(row), "below_local": round(below, 4),
                       "median_local": round(med), "index": round(below, 4)})

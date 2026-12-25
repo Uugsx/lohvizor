@@ -223,8 +223,10 @@ function stamp(v) {
 function ago(lot) {
   const t = stamp(lot.published_at);
   if (!t) return "";
-  const days = Math.floor((Date.now() - t) / 864e5);
-  if (days < 0) return "";
+  // по календарю, а не по 24 часам: вчерашнее в 23:00 утром уже «вчера». Дата без времени это день площадки, а не полночь по Гринвичу
+  const only = /^(\d{4})-(\d\d)-(\d\d)$/.exec(String(lot.published_at).trim()), day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(new Date()) - (only ? new Date(only[1], only[2] - 1, only[3]).getTime() : day(new Date(t)))) / 864e5);
+  if (days < 0) return days === -1 ? "сегодня" : "";
   if (days > 365) return "больше года назад";
   return days === 0 ? "сегодня" : days === 1 ? "вчера" : many(days, "день", "дня", "дней") + " назад";
 }
@@ -895,9 +897,9 @@ const NEWS_AGAIN = 6 * 3600 * 1000;
 function drawUpdate(u) {
   const box = $("#update"); box.hidden = !u.version || u.hidden;
   if (box.hidden) return;
-  const text = el("div"); text.append(el("strong", null, "Вышла версия " + u.version), el("p", "muted", "У тебя " + u.current + (u.can ? ". Настройки и база сохранятся." : ". Поставь новую поверх, настройки и база сохранятся.")));
+  const text = el("div"); text.append(el("strong", null, "Вышла версия " + u.version), ...(u.stuck ? [el("p", "note", "Прошлый раз обновление не встало: программа не закрылась за две минуты. Закрой её совсем и попробуй ещё раз.")] : []), el("p", "muted", "У тебя " + u.current + (u.can ? ". Настройки и база сохранятся." : ". Поставь новую поверх, настройки и база сохранятся.")));
   const install = button("btn", "Обновить", async () => {
-    const say = (t) => { $("p", text).textContent = t; };
+    const say = (t) => { $("p.muted", text).textContent = t; };
     box.querySelectorAll("button, a").forEach((b) => { b.hidden = true; });
     try {
       await watchJob((await api("/api/update/install", { method: "POST" })).job, (j) => { if (j.log.length) say(j.log.slice(-1)[0]); });
@@ -1118,6 +1120,8 @@ window.addEventListener("hashchange", applyHash);
       + "Отметь ниже, где искать, или выбери страну справа вверху.";
     // пока грузилось, страну могли уже выбрать руками: её не перебиваем
     setCountry(home.picked ? home.country : s.home || HERE[zone] || "");
+    // страну угадали по часам: сервер, сводка и бот должны считать в тех же деньгах, что и страница
+    if (!home.picked && !s.home && home.country) api("/api/settings", { method: "POST", body: JSON.stringify({ home: home.country }) }).catch(() => {});
     pickDir(...savedPair(), false); loadDeals();
     showRecent();
     applyHash();

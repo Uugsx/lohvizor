@@ -1312,7 +1312,7 @@
 "доплата с тебя": "you add cash",
 "🔁 обмен: отдаю {}": "🔁 swap: giving {}",
 "Все": "All",
-"Внимание: страница открыта для всех в этой сети, пароля нет. Соседи увидят поиск и склад. Настройки, копия данных и обновление доступны только с этого компьютера.": "Warning: the page is open to everyone on this network and has no password. Others can see your searches and stock. Settings, the data copy and updates work only on this computer.",
+"Внимание: страница открыта для всех в этой сети, пароля нет. Соседи увидят поиск и склад. Менять слежения, склад и настройки, выгружать таблицу и обновлять можно только с этого компьютера.": "Warning: this page is open to everyone on this network, with no password. Others will see your searches and stock. Only this computer can change watches, stock and settings, export the table and update.",
 "это можно только на компьютере, где запущена программа": "this works only on the computer that runs the program",
 "незнакомое имя сервера, открой страницу по адресу": "unknown server name, open the page by its address",
 "Как найти обмен": "How to find a swap",
@@ -1418,5 +1418,7 @@
 "против обмена: {}": "against swaps: {}",
 "хотят другое: {}": "want something else: {}",
 "висят дольше двух месяцев: {}": "listed for over two months: {}",
-"намного дешевле твоей вещи: {}": "far cheaper than your item: {}"
+"намного дешевле твоей вещи: {}": "far cheaper than your item: {}",
+"крашеная": "repainted",
+"Прошлый раз обновление не встало: программа не закрылась за две минуты. Закрой её совсем и попробуй ещё раз.": "Last time the update did not install: the program did not close within two minutes. Quit it completely and try again."
 }

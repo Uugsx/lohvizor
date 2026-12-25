@@ -188,6 +188,10 @@ def _spare(low: str, query: str) -> bool:
 _DETAILS = re.compile(r"\d\s*(?:гб|gb|тб|tb)(?!\w)|(?<!\w)б/у(?!\w)", re.I)
 
 
+_SERVICE_LOT = re.compile(r"^\W*(замен|ремонт|переклейк|прошивк|разблокировк|диагностик|шнурк|стельк|подошв)\w*\s", re.I)
+_FOR_BIKE = re.compile(r"^\W*велосипедн\w+\s+(\w{3,})", re.I)
+
+
 def accessory(title: str, query: str) -> bool:
     """Чехол, стекло, запчасть к товару из запроса, если запрос не про них самих."""
     low = title.lower()
@@ -198,6 +202,10 @@ def accessory(title: str, query: str) -> bool:
         if low[:m.start()].endswith(", ") and (low.count(",", 0, m.start()) > 2 or _DETAILS.search(low[:m.start()])):
             continue  # Lalafo: «iPhone 13, Б/у, 128 ГБ, Белый, Чехол»: комплект перечислен через запятую
         return True
+    if (work := _SERVICE_LOT.match(low)) and not re.search(rf"(?<!\w){work[1][:5]}", query):
+        return True  # «Замена стекла iPhone 13», «Шнурки Nike»
+    if (kind := _FOR_BIKE.match(low)) and "велосипед" in query and "велосипед" not in low[kind.end():] and not re.search(rf"(?<!\w){kind[1][:4]}", query):
+        return True  # «Велосипедный шлем» это не велосипед
     if _WRECK.search(low) and not _WRECK.search(query):  # «Nexia 3 на разборку»
         return True
     return made_for(title, query) or _spare(low, query.lower())
@@ -285,14 +293,22 @@ _YEAR = re.compile(r"(?<![\d.,])(?:19[89]\d|20[0-3]\d)(?!\d|\s?(?:сум|руб|
 _Y = r"((?:19[89]|20[0-3])\d)"
 _END_YEAR = r"(?:\s*(?:гг?\.?|год\w*))?\s*$"
 _YEAR_SPAN = re.compile(rf"\s+(?:с\s+|от\s+)?{_Y}\s*(?:[-–—]|до|по)\s*{_Y}{_END_YEAR}", re.I)
-_YEAR_PLUS = re.compile(rf"\s+(?:{_Y}\s*\+|(?:не\s+старше|новее|начиная\s+с)\s+{_Y}){_END_YEAR}", re.I)
+_YEAR_PLUS = re.compile(rf"\s+(?:{_Y}\s*\+|(?:не\s+старше|(?<!не\s)новее|начиная\s+с)\s+{_Y}){_END_YEAR}", re.I)
 _YEAR_TILL = re.compile(rf"\s+(?:не\s+новее\s+{_Y}{_END_YEAR}|(?:до|старше)\s+{_Y}\s*(?:г\.?|год\w*)\s*$)", re.I)
 _YEAR_ONE = re.compile(rf"\s+{_Y}{_END_YEAR}", re.I)
 _YEAR_SHORT = re.compile(r"(?<![\d.,])([012]\d)\s?-?\s?(?:год\w{0,2}|г\.?\s?в\.?)(?!\w)", re.I)  # «Cobalt 20 год»
 
 
+_YEAR_BARE = re.compile(rf"\s+(?:до|по)\s+{_Y}\s*$", re.I)
+_YEAR_HEAD = re.compile(rf"^((?:не\s+(?:старше|новее)|новее|старше|начиная\s+с|до|от|с)\s+{_Y}(?:\s*(?:г\.?|год\w*))?)\s+(\S.*)$", re.I)
+
+
 def split_years(query: str) -> tuple[str, int, int]:
     """«cobalt 2018-2020» -> («cobalt», 2018, 2020). Нет границы: 0."""
+    if (m := _YEAR_HEAD.match(query)) and is_car(m[3]):  # «до 2020 cobalt»
+        query = f"{m[3]} {m[1]}"
+    if (m := _YEAR_BARE.search(query)) and is_car(query[:m.start()]) and not _YEAR_SPAN.search(query):
+        return query[:m.start()].strip(), 0, int(m[1])  # машина за 2020 рублей не бывает: это год
     if m := _YEAR_SPAN.search(query):
         return query[:m.start()].strip(), *sorted((int(m[1]), int(m[2])))  # type: ignore[return-value]
     if m := _YEAR_PLUS.search(query):

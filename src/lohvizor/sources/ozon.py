@@ -80,12 +80,14 @@ def parse(state: dict[str, Any]) -> list[Listing]:
             tile = json.loads(raw)
         except (TypeError, ValueError):
             continue
-        for item in tile.get("items") or []:
+        for item in (tile.get("items") or []) if isinstance(tile, dict) else []:
+            if not isinstance(item, dict):
+                continue  # одна странная карточка не должна ронять всю страницу
             sku = str(item.get("sku") or "")
             link = str((item.get("action") or {}).get("link") or "")
             if not sku or not link:
                 continue
-            states = item.get("mainState") or []
+            states = [s for s in item.get("mainState") or [] if isinstance(s, dict)]
             title = _title(states)
             prices = [s for s in states if s.get("type") == "priceV2"]
             price = None

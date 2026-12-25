@@ -7,8 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from lohvizor import cities, sources, swap
 from lohvizor import bot as bot_module
+from lohvizor import cities, sources, swap
 from lohvizor.db import Db
 
 from . import test_bot, test_watch_input

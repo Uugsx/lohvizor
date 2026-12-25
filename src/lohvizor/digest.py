@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import html
+import json
 import time
 from collections.abc import Callable
+from typing import Any
 
-from . import life, sections, stock
+from . import life, sections, stock, zone
 from .config import Config
 from .db import Db, fresh_since
 from .sources import REGISTRY, of_country
@@ -14,6 +16,7 @@ FROM_HOUR, TILL_HOUR = 9, 22  # компьютер включили позже �
 DAY = 86400
 TOP = 3
 DROP = 0.97
+TRIES = 12  # столько раз дошлём сводку чату, до которого она не дошла
 
 
 def enabled(db: Db) -> bool:
@@ -34,6 +37,17 @@ def done(db: Db, now: float | None = None) -> None:
     db.set_meta("digest_day", time.strftime("%Y-%m-%d", time.localtime(now)))
 
 
+def owed(db: Db, now: float | None = None) -> dict[str, Any]:
+    """Кому сегодняшняя сводка не дошла. Вчерашнюю не досылаем."""
+    left = json.loads(db.get_meta("digest_left") or "{}")
+    return left if left.get("day") == time.strftime("%Y-%m-%d", time.localtime(now)) and left.get("chats") else {}
+
+
+def owe(db: Db, text: str, chats: list[str], tries: int, now: float | None = None) -> None:
+    left = {"day": time.strftime("%Y-%m-%d", time.localtime(now)), "text": text, "chats": chats, "tries": tries} if chats and tries < TRIES else {}
+    db.set_meta("digest_left", json.dumps(left, ensure_ascii=False))
+
+
 def _link(title: str, url: str | None) -> str:
     text = html.escape(title[:80])
     return f'<a href="{html.escape(url)}">{text}</a>' if url and url.startswith("http") else text
@@ -50,7 +64,7 @@ def build(db: Db, cfg: Config, cash: Callable[[float | None], str]) -> str:
 def finds(db: Db, cfg: Config, cash: Callable[[float | None], str], since: int, age: float | None) -> str:
     used = {k for r in db.conn.execute("SELECT source FROM subs WHERE active=1") for k in (r["source"] or "").split(",")}
     best, bias = [], life.bias(db)
-    for key in dict.fromkeys([*of_country(cfg.home), *sorted(used)]):
+    for key in dict.fromkeys([*of_country(cfg.home or zone.country()), *sorted(used)]):
         if key not in REGISTRY or REGISTRY[key].retail:
             continue
         new = {r["uid"] for r in db.conn.execute("SELECT uid FROM listings WHERE source=? AND first_seen>? AND last_seen>0", (key, since))}

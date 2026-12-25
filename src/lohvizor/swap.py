@@ -191,6 +191,15 @@ def _remembered(db: Db, key: str, since: int) -> list[Listing]:
             for r in db.candidates(key, None, (0, 0), 5000, since)]
 
 
+_TRADE = re.compile(r"^\W*(?:обмен|меняю|обмін|obmen)\w*\s+(?P<own>.*\S)\s+(?:на|for)\s+\S.*$", re.I)
+
+
+def offered(title: str) -> str:
+    """Что отдают: «Обмен Nexia 3 на Cobalt» это Nexia 3."""
+    found = _TRADE.match(title)
+    return found["own"] if found else title
+
+
 def stale(item: Listing) -> bool:
     """Выложено давно. Дату не сообщили: не придираемся."""
     at = published_ts(item.published_at)
@@ -223,7 +232,7 @@ def judge(items: Iterable[Listing], market: flip.Items, mine: str, mine_rub: flo
         if item.uid in seen or again in seen or not compare.for_sale(item.title.lower()) or not cities.fits(city, item):
             continue
         seen |= {item.uid, again}
-        asked, same = _asked(item.title, want)
+        asked, same = _asked(offered(item.title), want)
         if (want and not asked) or (not want and (_own(item.title, mine) or compare.junk(item.title, mine))):
             continue
         if not want and barter.GAME.search(item.title) and not barter.GAME.search(mine):

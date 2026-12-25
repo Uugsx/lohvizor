@@ -9,11 +9,13 @@ import html
 import re
 from functools import lru_cache
 
-BROKEN, LOCKED, FAKE, PARTIAL, SEVERAL, DEFECT, REPAIRED, BATTERY, CREDIT, ORDER = (
-    "broken", "locked", "fake", "partial", "several", "defect", "repaired", "battery", "credit", "order")
+from .normalize import is_car
+
+BROKEN, LOCKED, FAKE, PARTIAL, SEVERAL, DEFECT, REPAIRED, BATTERY, CREDIT, ORDER, PAINTED = (
+    "broken", "locked", "fake", "partial", "several", "defect", "repaired", "battery", "credit", "order", "painted")
 BAD = {BROKEN, LOCKED, FAKE, PARTIAL, SEVERAL}
 LABELS = {BROKEN: "есть поломка", LOCKED: "заблокирован", FAKE: "копия, не оригинал", PARTIAL: "неполный комплект", SEVERAL: "в объявлении разные товары", DEFECT: "есть дефекты", REPAIRED: "меняли детали",
-          BATTERY: "слабая батарея", CREDIT: "цена с условием: рассрочка или обмен", ORDER: "под заказ или предоплата"}
+          BATTERY: "слабая батарея", CREDIT: "цена с условием: рассрочка или обмен", ORDER: "под заказ или предоплата", PAINTED: "крашеная"}
 
 _PART = r"(?:экран|диспле|стекл|модул|матриц|батаре|аккумулятор|акб|корпус|крышк|камер|ekran|displey|batare)"
 
@@ -27,6 +29,7 @@ _RULES = [(kind, re.compile(rx if kind in (FAKE, PARTIAL) else rf"(?<!\w)(?:{rx}
              r"|(?:динамик|микрофон)\w*\s+(?:хрип\w+|трещ\w+)|перегрева\w+ся|(?:тачскрин|сенсор|тач)\w*\s+глюч\w+|глюч\w+\s+(?:тачскрин|сенсор|тач)\w*"
              r"|(?:отходит|отош[её]л)\s+шлейф|шлейф\s+(?:отходит|отош[её]л)|кнопк\w*\s+(?:\w+\s+)?(?:западает|запала|залипает)"
              # машины: битая и стуки. «Не бит, не крашен» снимает отрицание
+             r"|не\s+на\s+ходу|(?:сгнил\w*|гнил(?:ой|ая|ые|ое))\s+(?:\w+\s+)?(?:кузов|порог|днищ|авто|машин)\w*|(?:кузов|порог|днищ)\w*\s+(?:сгнил\w*|гнил\w*|насквозь)"
              r"|после\s+(?:дтп|аварии)|бит(?:ая|ый)(?=\s*(?:[.,;!\n]|$|в\s|на\s+(?:ходу|запчаст)|машин|авто))|(?:двигатель|мотор|движок|коробка|акпп|ходовая)\s+(?:стучит|пинается|троит|дымит|ест\s+масло|надо\s+делать|требует)"
              r"|(?:полос\w*|пятн\w*|битые?\s+пиксел\w*)(?=[^.!\n]{0,25}(?:экран|диспле|матриц))"
              r"|(?:экран|диспле|матриц)\w*[^.!\n]{0,25}(?:полос\w*|пятн\w*|бит\w+\s+пиксел\w*|выгор\w+)|(?:есть\s+)?битые\s+пиксел\w*"
@@ -40,6 +43,7 @@ _RULES = [(kind, re.compile(rx if kind in (FAKE, PARTIAL) else rf"(?<!\w)(?:{rx}
     (PARTIAL, r"(?:^|\bкейс\w*\s*(?:\+|и)\s*|\bтолько\s+)(?:один\s+)?(?:правый|левый|один)\s+наушник|\b(?:правый|левый)\s+или\s+(?:правый|левый)"
               r"|\bнет\s+(?:правого|левого|одного)\s+наушника|\bтолько\s+(?:кейс|коробка)\b"
               r"|\bпрода(?:м|ю|[её]тся)\s+(?:футляр[\s-]*аккумулятор|зарядный\s+(?:кейс|футляр))|потер\w+\s+(?:самих\s+)?наушник"),
+    (PAINTED, r"(?:пере)?крашен(?:ая|ый|а|ое|ые|о)?(?!\w)|под\s+покраску|(?:кузов|двер|крыл|капот|бампер)\w*\s+(?:пере)?крашен\w*"),
     (DEFECT, r"дефект\w*|\bdefect(?!\s*free)\w*"),
     (REPAIRED, rf"(?:замен\w*|менял\w*|поменя\w*|помен\w+|переклеен\w*)\s+(?:\w+\s+){{0,3}}{_PART}\w*|{_PART}\w*\s+(?:\w+\s+){{0,2}}(?:замен\w*|менял\w*|поменя\w*|переклеен\w*|не\s*оригинал\w*|копия)"
                r"|восстановлен(?!и)\w*|(?:ekran|displey|akkum\w*|batare\w*)\s+(?:almash\w*|alishgan)|(?:перекрашен\w*|крашен\w*)\s+(?:капот|крыл|двер|бампер|багажник)\w*|(?:капот|крыл\w+|двер\w+|бампер)\s+(?:пере)?крашен\w*|remont\s+(?:bo.?lgan|qilingan)|refurbished|refabricad\w*|generalüberholt|(?:ekran|displey|batare\w*|akb|akum\w*)\s+almash\w*|almashgan"
@@ -122,7 +126,10 @@ def find(text: str) -> tuple[tuple[str, str], ...]:
     """((вид, слова продавца), …) без повторов."""
     clean = _latin(_TAG.sub("\n", html.unescape(text or "")))
     out: dict[str, str] = {}
+    car = is_car(clean.partition("\n")[0])
     for kind, rx in _RULES:
+        if kind == PAINTED and not car:
+            continue  # крашеный шкаф это не изъян
         for m in rx.finditer(clean):
             if kind in out:
                 break

@@ -204,7 +204,8 @@ def check_types(raw: dict[str, Any]) -> None:
         _number(f"searches: {s.get('name') or n}: limit", s.get("limit"))
 
 
-def load(path: str | Path) -> Config:
+def load(path: str | Path, make: bool = True) -> Config:
+    """make=False: только посмотреть, папку для базы не создаём."""
     p = Path(path).expanduser().resolve()
     raw = read_yaml(p)
     check_types(raw)
@@ -247,7 +248,8 @@ def load(path: str | Path) -> Config:
         sources=raw.get("sources") or ["olx", "avito"],
     )
     try:
-        cfg.db.parent.mkdir(parents=True, exist_ok=True)
+        if make:
+            cfg.db.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
         raise ConfigError(f"Не могу создать папку для базы {cfg.db.parent}. Разреши запись или укажи другой путь в строке «db».") from exc
     return cfg
