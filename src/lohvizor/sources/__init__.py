@@ -92,9 +92,15 @@ def simple_search(key: str, query: str, limit: int, price_min: float | None = No
     """Поиск по одной площадке: свежие первыми, цены в валюте площадки."""
     sq = SourceQuery(price_min=int(price_min) if price_min else None,
                      price_max=int(price_max) if price_max else None)
-    from ..compare import split_year  # «камри от 2015»: год проверяем сами, площадка ищет по словам
+    from ..compare import (  # «камри от 2015»: год проверяем сами, площадка ищет по словам
+        exact_year,
+        split_years,
+    )
 
-    search = Search(name="simple", query=split_year(query)[0], limit=limit, city=city, sources={key: sq})
+    query = split_years(query)[0]
+    if key.startswith("olx"):  # тут год лежит отдельным полем, а в названии его часто нет
+        query = exact_year(query)[0]
+    search = Search(name="simple", query=query, limit=limit, city=city, sources={key: sq})
     if key == "avito":
         sq.location_id = city_id or avito.RUSSIA_ID
         sq.extra = {"sort": avito.SORT_DATE}

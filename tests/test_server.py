@@ -108,7 +108,7 @@ class ServerTest(unittest.TestCase):
         for it in OLX_ITEMS:
             self.app.db.upsert_listing(it.to_row(), it.title.lower(),
                                        self.app.fx.to_rub(it.price, it.currency))
-        cheap = self.client.get("/api/cheap").json()
+        cheap = self.client.get("/api/cheap?q=iphone").json()
         self.assertTrue(cheap["items"])
         self.assertGreater(cheap["items"][0]["below_local"], 0.2)
         sell = Listing(source="avito", ext_id="9", title="iPhone 13 128Gb", url="https://avito.ru/9", price=55000, currency="RUB")

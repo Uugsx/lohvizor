@@ -187,10 +187,13 @@ DEAL_STATUSES = ("work", "bought", "sold", "dropped")
 DEFAULT_MAX_AGE_DAYS = 14
 
 
+MAX_AGE = 3650  # дней: дольше десяти лет объявления не живут
+
+
 def fresh_since(days: float | None) -> int:
     """Граница last_seen. 0 дней снимает лимит, но снятые (last_seen=0) всё равно вне выдачи."""
     limit = DEFAULT_MAX_AGE_DAYS if days is None else float(days)
-    return int(time.time() - limit * 86400) if limit > 0 else 1
+    return max(1, int(time.time() - min(limit, MAX_AGE) * 86400)) if limit > 0 else 1
 
 
 class _Conn(sqlite3.Connection):
@@ -268,7 +271,7 @@ class Db:
         from . import normalize
         # отпечаток правил храним в user_version базы: отдельной строки в таблицах не нужно
         rules = [getattr(normalize, name, None) for name in
-                 ("GB", "GLUED", "CONSOLE", "PS_PLUS", "PLUS_SIGN", "_PUNCT", "_STOP", "HIDDEN")]
+                 ("GB", "GLUED", "CONSOLE", "PS_PLUS", "PLUS_SIGN", "_PUNCT", "_STOP", "HIDDEN", "_ROOMS", "_FLAT", "_FLAT_WORD")]
         mark = int(hashlib.sha1(repr((sorted(normalize.ALIASES.items()),
                                       [sorted(r) if isinstance(r, set) else getattr(r, "pattern", r)
                                        for r in rules], dup.RULES)).encode()).hexdigest()[:7], 16)  # множество без порядка

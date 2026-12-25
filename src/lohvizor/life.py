@@ -15,6 +15,7 @@ from . import compare, flags, flip, goods
 from .analysis import median
 from .db import Db
 from .http_client import Fetcher
+from .i18n import echo
 from .models import Listing
 from .normalize import published_ts
 from .sources import olx
@@ -60,7 +61,7 @@ def watch(db: Db, fetcher: Fetcher, stop: threading.Event) -> None:
         try:
             check(db, fetcher, stop=stop)
         except Exception as exc:  # фоновая статистика не должна ронять программу
-            print(f"скорость продажи не обновлена: {type(exc).__name__}: {exc}")
+            echo(f"скорость продажи не обновлена: {type(exc).__name__}: {exc}")
 
 
 def sweep(db: Db, source: str, scope: str, found: list[Listing]) -> int:

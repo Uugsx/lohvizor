@@ -51,3 +51,17 @@ def no_release_check(monkeypatch):
 def russian_console(monkeypatch):
     """Тексты консоли зависят от языка системы, в CI он английский."""
     monkeypatch.setenv("LC_ALL", "ru_RU.UTF-8")
+
+
+@pytest.fixture(autouse=True)
+def no_real_rates(monkeypatch):
+    """За курсами на cbu.uz тесты не ходят: с настоящим клиентом сразу «нет связи», подставной работает как был."""
+    from lohvizor.fx import Fx
+    from lohvizor.http_client import Fetcher
+    live = Fx._live
+
+    def quiet(self):
+        if isinstance(self._fetcher, Fetcher):
+            raise OSError("в тестах сети нет")
+        return live(self)
+    monkeypatch.setattr(Fx, "_live", quiet)

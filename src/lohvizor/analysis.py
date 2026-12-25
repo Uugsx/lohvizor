@@ -5,7 +5,7 @@ import json
 import sqlite3
 from typing import Any
 
-from . import flags, match, routes
+from . import auto, flags, match, routes
 from .db import Db, fresh_since
 from .fx import Fx
 from .normalize import condition_kind, norm_text
@@ -131,7 +131,7 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
         if scored:
             best, sc = scored[0]
             deal = routes.best(row["price"], row["currency"], best["price"], best["currency"],
-                               buy_src, sell_src, fx, econ, cfg.routes)
+                               buy_src, sell_src, fx, econ, cfg.routes, guess=auto.weigh(row["title"] or ""))
             sell = listing_dict(best)
         else:
             checked += 1
@@ -172,22 +172,32 @@ def build_analysis(cfg, db: Db, fx: Fx, direction: str, category: str | None,
     }
 
 
+CHEAP_MIN = 3  # похожих, чтобы без запроса назвать обычную цену модели
+
+
 def cheap_local(db: Db, fx: Fx, category: str | None, q: str | None,
                 limit: int = 40, max_age_days: float | None = None) -> dict[str, Any]:
     """«Что здесь дешевле рынка» — без второй площадки."""
     since = fresh_since(max_age_days)
     rows = local_listings(db, category, None, q, 400, since=since)
+    from . import goods
     from .compare import junk
+
+    def kind(title: str) -> Any:
+        """Без запроса у каждой модели своя обычная цена: айфон с приставкой не сравнить."""
+        return "" if q else goods.key(title)
 
     # медиана по всему рынку без чехлов и «куплю»: они и тянули её вниз
     where, args = _where("olx", category, q, since)
-    pool = [r["price_rub"] for r in db.conn.execute(
-        f"SELECT price_rub, title{where} ORDER BY price_rub ASC", args)
-        if r["price_rub"] and not junk(r["title"] or "", q or "")]
-    med = median(pool)
+    pools: dict[Any, list[float]] = {}
+    for r in db.conn.execute(f"SELECT price_rub, title{where} ORDER BY price_rub ASC", args):
+        if r["price_rub"] and not junk(r["title"] or "", q or ""):
+            pools.setdefault(kind(r["title"] or ""), []).append(r["price_rub"])
+    meds = {key: median(prices) for key, prices in pools.items() if q or len(prices) >= CHEAP_MIN}
 
     items = []
     for row in rows:
+        med = meds.get(kind(row["title"] or ""))
         if not row["price_rub"] or not med or junk(row["title"] or "", q or "") or _bad(row):
             continue  # «Куплю» и чехлы всегда «дешевле рынка», но это не находка
         below = 1 - row["price_rub"] / med

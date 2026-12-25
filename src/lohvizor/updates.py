@@ -17,6 +17,7 @@ import requests
 
 from . import __version__, upgrade
 from .db import Db
+from .i18n import echo
 
 LATEST = "https://api.github.com/repos/Uugsx/lohvizor/releases/latest"
 PAGE = "https://github.com/Uugsx/lohvizor/releases"
@@ -74,7 +75,7 @@ def state(db: Db, ask: bool = True, by_hand: bool = False) -> dict[str, Any]:
         try:
             known = {**latest(), "asked": now, "wait": AGAIN}
         except (requests.RequestException, ValueError, AttributeError) as exc:  # нет сети: не повод мешать человеку
-            print(f"новую версию проверить не удалось: {type(exc).__name__}")
+            echo(f"новую версию проверить не удалось: {type(exc).__name__}")
             known = {**known, "asked": now, "wait": AFTER_FAIL}
         db.set_meta("update", json.dumps(known))
     fresh = (on or by_hand) and number(known.get("version", "")) > number(__version__)
@@ -98,4 +99,4 @@ def watch(db: Db, say: Callable[[str], None], stop: threading.Event) -> None:
         try:
             tick(db, say)
         except Exception as exc:  # проверка версии не должна ронять бота
-            print(f"о новой версии не сообщил: {type(exc).__name__}: {exc}")
+            echo(f"о новой версии не сообщил: {type(exc).__name__}: {exc}")

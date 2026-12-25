@@ -1,5 +1,5 @@
 /* «Сообщить о проблеме»: форма, потом показываем всё, что уйдёт, и только после этого кнопка «Отправить» */
-const rep = { shot: "", draft: "" }, repBox = $("#report"), SHOT_SIDE = 1600, SHOT_MAX = 2700000;
+const rep = { shot: "", draft: "" }, repBox = $("#report"), SHOT_SIDE = 1600, SHOT_MAX = 2660000;
 function openReport() {
   $("#oops").hidden = true; repStep(false); $("#report-note").textContent = "";
   if (!repBox.open) repBox.showModal();
@@ -56,7 +56,7 @@ async function sendReport(b) {
       $("#report-text").value = ""; setShot(""); trouble.last = "";
       $("#report-acts").replaceChildren(button("btn", "Закрыть", () => repBox.close())); return;
     }
-    $("#report-result").textContent = r.why === "often" ? "Слишком много сообщений подряд. Попробуй позже или открой заявку на GitHub: её увидят все, без контакта и снимка." : "Не отправилось. Попробуй ещё раз или открой заявку на GitHub: её увидят все, без контакта и снимка.";
+    $("#report-result").textContent = r.why === "bad" ? "Сообщение не приняли. Нажми «Исправить», перепиши текст попроще и отправь снова." : r.why === "often" ? "Слишком много сообщений подряд. Попробуй позже или открой заявку на GitHub: её увидят все, без контакта и снимка." : "Не отправилось. Попробуй ещё раз или открой заявку на GitHub: её увидят все, без контакта и снимка.";
     if (!$("#report-acts a")) $("#report-acts").append(outLink("quiet", "Открыть на GitHub", r.issue));
   } catch (e) { $("#report-result").textContent = "Не получилось: " + e.message; }
   b.disabled = false;

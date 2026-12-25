@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import errno
 import io
 import ipaddress
 import itertools
@@ -25,7 +26,6 @@ from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -36,6 +36,7 @@ from . import (
     __version__,
     advert,
     analysis,
+    asking,
     backup,
     catalog,
     compare,
@@ -62,11 +63,11 @@ from .bot import Telegram, announcer, nothing_asked, price_left, split_filters, 
 from .bot import run as run_bot
 from .cities import CITIES
 from .config import Config, Search, SourceQuery, load
-from .db import DEAL_STATUSES, Db
+from .db import DEAL_STATUSES, MAX_AGE, Db
 from .fx import Fx
 from .http_client import Fetcher
 from .i18n import tr
-from .normalize import norm_text
+from .normalize import HIDDEN, norm_text
 from .relay import Relay
 from .sources import REGISTRY, avito, of_country, olx, parse_direction, simple_search
 from .sources.avito_places import PLACES
@@ -74,6 +75,8 @@ from .sources.avito_places import PLACES
 WEB = Path(__file__).resolve().parent / "web"
 DEFAULT_CITY = 4  # Ташкент
 MAX_JOBS = 50  # сколько завершённых заданий помнить
+DRAFTS = 5     # сколько непосланных сообщений о проблеме помнить
+SAY_MIN = 3    # знаков в рассказе о проблеме
 
 
 def _direction(value: str) -> str:
@@ -225,6 +228,9 @@ PARTS = {"fees_pct", "reserve_pct", "min_margin_pct", "rate", "min_score"}  # д
 AMOUNTS = {"shipping_rub", "min_profit_rub", "free_limit_eur", "free_limit_usd", "max_age_days", "max_pairs_per_listing"}
 
 
+ECON = {"shipping_rub", "fees_pct", "reserve_pct", "min_margin_pct", "min_profit_rub", "duty", "duty_pct", "count", "auto"}
+
+
 def check_numbers(data: dict[str, Any]) -> None:
     """Отрицательный сбор или слово вместо числа сломали бы все расчёты, поэтому такое не сохраняем."""
     def number(val: Any) -> bool:
@@ -233,6 +239,8 @@ def check_numbers(data: dict[str, Any]) -> None:
     for key, val in data.items():
         if key in PARTS | AMOUNTS and not number(val):
             raise HTTPException(422, "в настройках нужны числа не меньше нуля")
+        if key == "max_age_days" and val > MAX_AGE:
+            raise HTTPException(422, f"срок объявлений: не больше {MAX_AGE} дней, 0 снимает предел")
         if key == "min_score" and not 0 < val <= 1:
             raise HTTPException(422, "порог схожести: число больше 0 и не больше 1, например 0.55")
         if key in PARTS and val > 1:
@@ -340,8 +348,15 @@ class UpdateIn(BaseModel):
     check: bool = False
 
 
+def _said(value: str) -> str:
+    """Пробелы и невидимые символы это ещё не рассказ о проблеме."""
+    if len(HIDDEN.sub("", value).strip()) < SAY_MIN:
+        raise ValueError("Напиши, что случилось, хотя бы парой слов")
+    return value
+
+
 class ReportIn(BaseModel):
-    text: str = Field(min_length=3, max_length=2500)
+    text: Annotated[str, Field(max_length=2500), AfterValidator(_said)]
     contact: str = Field(default="", max_length=120)
     error: str = Field(default="", max_length=2000)
     hide: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=20)] = []  # запросы со страницы: их вырезаем, дальше не шлём
@@ -419,6 +434,19 @@ class SettingsIn(BaseModel):
     lang: Literal["ru", "en"] | None = None
 
 
+def disk_full(exc: BaseException) -> bool:
+    return getattr(exc, "errno", None) == errno.ENOSPC or "disk is full" in str(exc)
+
+
+def plain_error(exc: BaseException) -> str:
+    """Причина по-русски там, где система отвечает по-английски."""
+    if disk_full(exc):
+        return "На диске кончилось место. Освободи немного и повтори"
+    if isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc):
+        return "База сейчас занята, повтори через минуту"
+    return str(exc) or type(exc).__name__
+
+
 class Stopped(BaseException):
     """Человек нажал «Остановить». Не Exception: иначе приняли бы за сбой площадки и искали дальше."""
 
@@ -480,9 +508,13 @@ class App:
                 raw[key] = val
             tmp = self.cfg_path.with_name(f".{self.cfg_path.name}.{os.getpid()}.tmp")
             # в файле бывают пароли прокси: права остаются прежними, а временный файл виден только владельцу
-            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-                f.write(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False))
-            shutil.copymode(self.cfg_path, tmp)
+            try:
+                with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                    f.write(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False))
+                shutil.copymode(self.cfg_path, tmp)
+            except OSError:  # кончилось место: пустой обрывок рядом с настройками не оставляем
+                tmp.unlink(missing_ok=True)
+                raise
             for attempt in range(5):  # Windows не даёт подменить файл, пока его читает бот: ждём миг
                 try:
                     os.replace(tmp, self.cfg_path)
@@ -629,7 +661,7 @@ class App:
             except Stopped:
                 job.state = "stopped"
             except Exception as exc:
-                job.error = str(exc)
+                job.error = plain_error(exc)
                 job.state = "error"
 
         threading.Thread(target=runner, daemon=True).start()
@@ -664,8 +696,15 @@ def create_app(cfg_path: str) -> FastAPI:
 
     @api.exception_handler(RequestValidationError)
     async def wrong_input(request: Request, exc: RequestValidationError) -> JSONResponse:
-        rows = [{**e, "msg": explain(e)} for e in exc.errors()]
-        return JSONResponse({"detail": jsonable_encoder(rows)}, status_code=422)
+        # само значение назад не отдаём: NaN и Infinity в JSON не записать, и ответ падал бы сам
+        rows = [{"type": e.get("type"), "loc": e.get("loc"), "msg": explain(e)} for e in exc.errors()]
+        return JSONResponse({"detail": rows}, status_code=422)
+
+    @api.exception_handler(sqlite3.Error)
+    @api.exception_handler(OSError)
+    async def no_luck(request: Request, exc: Exception) -> JSONResponse:
+        """Кончилось место или заперта база: человеку нужна причина, а не «Internal Server Error»."""
+        return JSONResponse({"detail": plain_error(exc)}, status_code=507 if disk_full(exc) else 500)
 
     def db() -> Db:
         return app.db
@@ -743,6 +782,8 @@ def create_app(cfg_path: str) -> FastAPI:
         def fn(job: Job) -> dict[str, Any]:
             def step(n: int) -> None:
                 job.step = n
+                if job.halt:
+                    raise Stopped
                 if n % 20 == 0:
                     job.add(f"собрано {n}")
             return sections.run(app.cfg, db(), app.fx, app.fetcher, payload.source, payload.category_id,
@@ -803,21 +844,28 @@ def create_app(cfg_path: str) -> FastAPI:
         # «iphone 13 до 5 млн сум»: цену в названиях не пишут, ищем без неё, а её отдаём странице
         home = of_country(app.cfg.home) if app.cfg.home else []
         # валюту показа выбрали сами: «до 30000» пишут в ней же
-        default = (app.cfg.cur or REGISTRY[payload.sources[0]].currency if app.cfg.cur or len(payload.sources) == 1
+        shown = app.cfg.cur if app.cfg.cur and app.fx.to_rub(1, app.cfg.cur) else "RUB"  # нет курса: страница показывает рубли
+        default = (shown if app.cfg.cur else REGISTRY[payload.sources[0]].currency if len(payload.sources) == 1
                    else REGISTRY[home[0]].currency if home else "RUB")
         own_city = payload.city.strip()  # заполненное поле важнее города из запроса
-        query, price, condition, city = split_filters(payload.query, default, city=not own_city)
+        asked, minus = asking.split_minus(payload.query)
+        query, price, condition, city = split_filters(asked, default)
         city = own_city or city
+        stop = [*payload.stop, *(w for w in minus if w not in payload.stop)]
         budget = payload.budget_rub or None
         if payload.deep and not budget and price and price[1]:  # «наушники akg до 1000»
             budget = app.fx.to_rub(price[1], price[2])
 
         def fn(job: Job) -> dict[str, Any]:
             out = compare.run(app.cfg, db(), app.fx, app.fetcher, app.relay, query,
-                              payload.sources, payload.stop, payload.weight, payload.accessories, job.add,
+                              payload.sources, stop, payload.weight, payload.accessories, job.add,
                               city, {c: t.strip() for c, t in payload.towns.items() if t.strip()}, payload.deep, budget)
             if price:
                 out["price"] = {"min": price[0], "max": price[1], "cur": price[2]}
+                if not app.fx.to_rub(1, price[2]):
+                    out["price_unknown"] = price[2]
+            if minus:
+                out["minus"] = minus
             if condition:
                 out["condition"] = condition
             if left := price_left(query):
@@ -871,7 +919,7 @@ def create_app(cfg_path: str) -> FastAPI:
         j = app.jobs.get(jid)
         if not j:
             raise HTTPException(404, "нет такого задания")
-        if j.kind not in ("compare", "swap"):  # обновление и сбор обрывать на середине нельзя
+        if j.kind not in ("compare", "swap", "section", "demand"):  # обновление и список разделов обрывать на середине нельзя
             raise HTTPException(409, "это задание не остановить")
         j.halt = True
         return {"ok": True}
@@ -928,6 +976,15 @@ def create_app(cfg_path: str) -> FastAPI:
                  "fresh": "last_seen DESC"}.get(sort, "price_rub ASC")
         sql = "SELECT * FROM listings WHERE price_rub IS NOT NULL"
         args: list[Any] = []
+        cur = app.cfg.cur if app.cfg.cur and app.fx.to_rub(1, app.cfg.cur) else REGISTRY[of_country(app.cfg.home)[0]].currency if of_country(app.cfg.home) else "RUB"
+        words, price, _, _ = split_filters(q, cur, city=False) if q.strip() else ("", None, "", "")
+        if price and (rate := app.fx.to_rub(1, price[2])):
+            for sign, edge in ((">=", price[0]), ("<=", price[1])):
+                if edge:
+                    sql += f" AND price_rub {sign} ?"
+                    args.append(edge * rate)
+        else:
+            words = q.strip()
         if source:
             keys = source.split(",")
             sql += f" AND source IN ({','.join('?' * len(keys))})"
@@ -939,7 +996,7 @@ def create_app(cfg_path: str) -> FastAPI:
                 " (listings.seller_id<>'' AND h.key='seller:' || listings.source || ':' || listings.seller_id))")
         sql += f" ORDER BY {order}"
         # слова запроса сверяем сами: LIKE находил «iPhone 130» и «13 Pro Max», а «%» понимал как «что угодно»
-        fit = (r for r in db().conn.execute(sql, args) if not q.strip() or compare.same_model(r["title"] or "", q.strip()))
+        fit = (r for r in db().conn.execute(sql, args) if not words or compare.same_model(r["title"] or "", words))
         return [analysis.listing_dict(r) for r in itertools.islice(fit, max(1, min(limit, 200)))]
 
     def seller_facts(row: sqlite3.Row) -> dict[str, Any] | None:
@@ -1147,9 +1204,12 @@ def create_app(cfg_path: str) -> FastAPI:
         if payload.gain and all(REGISTRY[k].retail for k in payload.sources):
             raise HTTPException(422, hunt.NO_HUNT)
         keys = ",".join(payload.sources)
-        old = db().conn.execute("SELECT id FROM subs WHERE chat_id=? AND query=? AND source=? AND stop=? AND city=?"
-                                " AND (gain IS NOT NULL)=? AND COALESCE(swap, '')=?",  # охота, обмен и обычное слежение живут рядом
-                                (chat, payload.query, keys, payload.stop, payload.city.strip(), int(bool(payload.gain)), payload.swap.strip())).fetchone()
+        def face(query: str, stop: str, city: str) -> tuple[str, str, str]:
+            return norm_text(query), stop.casefold(), city.strip().casefold()  # «IPHONE 13» и «iphone 13» это одно слежение
+        near = db().conn.execute("SELECT id, query, stop, city FROM subs WHERE chat_id=? AND source=?"
+                                 " AND (gain IS NOT NULL)=? AND COALESCE(swap, '')=? ORDER BY id",  # охота, обмен и обычное слежение живут рядом
+                                 (chat, keys, int(bool(payload.gain)), payload.swap.strip())).fetchall()
+        old = next((r for r in near if face(r["query"], r["stop"], r["city"]) == face(payload.query, payload.stop, payload.city)), None)
         lo, hi = payload.price_min or None, payload.price_max or None
         if lo and hi and lo > hi:  # «от 500 до 100» значит «от 100 до 500», так же понимает бот
             lo, hi = hi, lo
@@ -1250,9 +1310,10 @@ def create_app(cfg_path: str) -> FastAPI:
         """Показать, что уйдёт автору. Здесь ничего не отправляется."""
         body = report.build(payload.text, payload.contact, payload.error, payload.hide, payload.lang,
                             app.db.path.parent / "lohvizor.log", payload.details)
-        drafts.clear()
         key = uuid.uuid4().hex
         drafts[key] = body
+        for old in list(drafts)[:-DRAFTS]:  # форма бывает открыта в двух вкладках
+            del drafts[old]
         return {"draft": key, "body": body, "ready": bool(report.RECEIVER), "issue": report.issue(body)}
 
     @api.post("/api/report/send")
@@ -1317,6 +1378,8 @@ def create_app(cfg_path: str) -> FastAPI:
     @api.post("/api/settings")
     def set_settings(payload: SettingsIn) -> dict[str, Any]:
         check_routes(payload.routes or [])  # из копии прежних настроек маршруты берём как были
+        if odd := sorted(set(payload.econ or {}) - ECON - set(app.cfg.econ)):
+            raise HTTPException(422, f"неизвестная настройка: {', '.join(odd)[:100]}")
         return store_settings(payload)
 
     def store_settings(payload: SettingsIn) -> dict[str, Any]:
@@ -1448,6 +1511,7 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
     else:
         api.add_middleware(NetworkGuard)
         print(tr(OPEN_WARNING), flush=True)
+    api.lohvizor.db.set_meta("page_url", f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}")  # type: ignore[attr-defined]  # вторая копия на той же базе найдёт первую
     server = uvicorn.Server(uvicorn.Config(api, host=host, port=port, log_level="warning",
                                            timeout_graceful_shutdown=3))
 

@@ -31,6 +31,8 @@ notify:
 fx:
   cache_ttl: 21600             # сек, кэш курсов CBU
   fallback_rub_uzs: 155.0      # если CBU недоступен
+  # fallback_usd_uzs: 12000    # то же для доллара и евро
+  # fallback_eur_uzs: 12600
 
 econ:
   shipping_rub: 1800           # карго/почта на единицу

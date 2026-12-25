@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup
 from . import compare
 from .db import Db
 from .http_client import Fetcher
+from .i18n import echo
 from .normalize import norm_text
 
 CLOSED = ("ozon.ru", "wildberries.ru", "wb.ru", "market.yandex.ru", "dns-shop.ru", "citilink.ru", "mvideo.ru", "megamarket.ru",
@@ -309,4 +310,4 @@ def watch(db: Db, fetcher: Fetcher, say: Say, stop: threading.Event) -> None:
         try:
             tick(db, fetcher, say, stop)
         except Exception as exc:  # магазины не должны ронять программу
-            print(f"цены в магазинах не обновлены: {type(exc).__name__}: {exc}")
+            echo(f"цены в магазинах не обновлены: {type(exc).__name__}: {exc}")

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -31,7 +33,7 @@ def _boot(cfg_path: str):
     try:
         db.housekeep()  # раз в сутки, иначе ничего не делает
     except Exception as exc:  # чистка не должна мешать запуску
-        print(f"чистка базы пропущена: {type(exc).__name__}: {exc}")
+        echo(f"чистка базы пропущена: {type(exc).__name__}: {exc}")
     fetcher = Fetcher(cfg)
     fx = Fx(db, fetcher, cfg.fx)
     tg = cfg.tg()
@@ -64,14 +66,19 @@ def cmd_init(args) -> int:
     cfg, db, *_ = _boot(args.config)
     c = db.counts()
     fx = Fx(db, Fetcher(cfg), cfg.fx)
-    print(f"db {cfg.db} · таблицы готовы · {json.dumps(c)}")
-    print(f"курс: 1 RUB = {fx.rates()['uzs_per_rub']:.2f} UZS · {fx_note(fx)}")
+    echo(f"db {cfg.db} · таблицы готовы · {json.dumps(c)}")
+    echo(f"курс: 1 RUB = {fx.rates()['uzs_per_rub']:.2f} UZS · {fx_note(fx)}")
     return 0
 
 
 def cmd_once(args) -> int:
     cfg, db, fetcher, fx, notifier = _boot(args.config)
     total = {"pairs": 0, "fetched": 0, "stored": 0}
+    names = [s.name for s in cfg.searches]
+    if odd := [n for n in args.search or [] if n not in names]:
+        echo(f"Нет такого поиска: {', '.join(odd)}. В настройках есть: {', '.join(names) or '-'}")
+        db.close()
+        return 2
     for search in cfg.searches:
         if args.search and search.name not in args.search:
             continue
@@ -82,8 +89,8 @@ def cmd_once(args) -> int:
             total[k] += st[k]
     if fetcher.blocked:
         for host, why in fetcher.blocked.items():
-            print(f"блокировка {host}: {' '.join(why.split())[:160]}")
-    print(f"итог: http {fetcher.stats} · {total}")
+            echo(f"блокировка {host}: {' '.join(why.split())[:160]}")
+    echo(f"итог: http {fetcher.stats} · {total}")
     db.close()
     return 0
 
@@ -91,14 +98,14 @@ def cmd_once(args) -> int:
 def cmd_watch(args) -> int:
     cfg, db, fetcher, fx, notifier = _boot(args.config)
     interval = max(MIN_INTERVAL, args.interval)
-    print(f"watch: {len(cfg.searches)} поиск(ов), интервал {interval}s, Ctrl+C остановит")
+    echo(f"watch: {len(cfg.searches)} поиск(ов), интервал {interval}s, Ctrl+C остановит")
     try:
         while True:
             for search in cfg.searches:
                 try:
                     st = run_search(cfg, db, fetcher, fx, notifier, search)
                 except Exception as exc:  # сбой одного прогона не должен останавливать слежение
-                    print(f"{time.strftime('%H:%M:%S')} [{search.name}] сбой: {type(exc).__name__}: {exc}")
+                    echo(f"{time.strftime('%H:%M:%S')} [{search.name}] сбой: {type(exc).__name__}: {exc}")
                     continue
                 print(f"{time.strftime('%H:%M:%S')} [{search.name}] fetched={st['fetched']} "
                       f"pairs={st['pairs']} notified={st['notified']} errors={st['errors']}")
@@ -107,7 +114,7 @@ def cmd_watch(args) -> int:
                 notifier.poll_callbacks()
             time.sleep(interval)
     except KeyboardInterrupt:
-        print("стоп")
+        echo("стоп")
         return 0
 
 
@@ -117,7 +124,7 @@ def cmd_fx(args) -> int:
     r = fx.rates()
     print(json.dumps(r, ensure_ascii=False, indent=2))
     print(f"1 RUB = {r['uzs_per_rub']:.2f} UZS · 1 USD = {r['uzs_per_usd']:.0f} UZS")
-    print(fx_note(fx))
+    echo(fx_note(fx))
     return 0
 
 
@@ -125,14 +132,14 @@ def cmd_report(args) -> int:
     cfg, db, *_ = _boot(args.config)
     rows = db.top_pairs(args.top, args.days)
     if not rows:
-        print("пар нет, сначала запусти: once")
+        echo("пар нет, сначала запусти: once")
         return 0
     for r in rows:
         print(f"#{r['id']} {r['direction']} {r['margin'] * 100:.0f}% {r['profit_rub']:,.0f} ₽"
               f" score={r['score']:.2f} [{r['status']}]")
         print(f"  buy  {r['buy_title'][:80]}, {r['buy_price']} {r['buy_cur']} {r['buy_city']}")
         print(f"  sell {r['sell_title'][:80]}, {r['sell_price']} {r['sell_cur']} {r['sell_city']}")
-    print(f"всего: {len(rows)}")
+    echo(f"всего: {len(rows)}")
     return 0
 
 
@@ -144,7 +151,7 @@ def cmd_probe(args) -> int:
         search = Search(name=args.query, query=args.query, direction="both",
                         must_keywords=[args.query.lower()], limit=args.limit)
     if search is None:
-        print("нет подходящего поиска в конфиге")
+        echo("нет подходящего поиска в конфиге")
         return 2
     n = 0
     try:
@@ -156,8 +163,8 @@ def cmd_probe(args) -> int:
             if n >= args.limit:
                 break
     except Exception as exc:
-        print(f"{src}: ошибка: {exc}")
-    print(f"{src}: {n} объявл. · http {fetcher.stats} · blocked {fetcher.blocked}")
+        echo(f"{src}: ошибка: {exc}")
+    echo(f"{src}: {n} объявл. · http {fetcher.stats} · blocked {fetcher.blocked}")
     return 0 if n else 1
 
 
@@ -190,8 +197,8 @@ def cmd_demo(args) -> int:
         print(f"\n=== {direction} ===")
         made = pair_direction(cfg, db, fx, notifier, search, direction, buy_src, sell_src,
                               {"notified": 0})
-        print(f"сделок: {made}")
-    print("\n(данные из фикстур; боевой прогон: once)")
+        echo(f"сделок: {made}")
+    echo("\n(данные из фикстур; боевой прогон: once)")
     return 0
 
 
@@ -265,7 +272,54 @@ def stop_running(url: str) -> bool:
 
 def cmd_stop(args) -> int:
     url = f"http://{args.host}:{args.port}"
-    return 0 if not already_running(url) or stop_running(url) else 1
+    if not already_running(url):
+        echo(f"Lot(h)vizor не запущен: по адресу {url} его нет")
+        return 0
+    if not stop_running(url):
+        echo("Не получилось выключить, попробуй ещё раз")
+        return 1
+    echo("Lot(h)vizor выключен")
+    return 0
+
+
+def twin(args, own_db: Path) -> str:
+    """Адрес уже работающей копии: на этом порту или на другом, но с той же базой. Две копии мешали бы друг другу."""
+    url = f"http://{args.host}:{args.port}"
+    if already_running(url):
+        return url
+    if not own_db.exists():
+        return ""
+    db = Db(own_db)
+    other = db.get_meta("page_url") or ""
+    db.close()
+    return other if other not in ("", url) and running_state(other).get("db") == str(own_db) else ""
+
+
+def port_taken(host: str, port: int) -> bool:
+    import socket
+
+    with socket.socket() as s:
+        if os.name != "nt":  # после недавнего выключения порт ещё «остывает»: это не занятый порт
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind((host, port))
+        except OSError as exc:
+            return exc.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE))
+    return False
+
+
+def first_copy(args) -> int | None:
+    """None: можно запускаться. Иначе код выхода: программа уже открыта или порт занят другой."""
+    if url := twin(args, config_mod.load(args.config).db):
+        echo(f"Lot(h)vizor уже работает: {url}")
+        if not args.no_browser:
+            import webbrowser
+            webbrowser.open(url)
+        return 0
+    if port_taken(args.host, args.port):
+        echo(f"Порт {args.port} занят другой программой. Укажи другой, например: --port {args.port % 65535 + 1}")
+        return 1
+    return None
 
 
 def cmd_launch(args) -> int:
@@ -305,12 +359,8 @@ def cmd_start(args) -> int:
     from .server import serve
 
     url = f"http://{args.host}:{args.port}"
-    if already_running(url):  # повторный клик по ярлыку: второй бот и сервер не нужны
-        echo(f"Lot(h)vizor уже работает: {url}")
-        if not args.no_browser:
-            import webbrowser
-            webbrowser.open(url)
-        return 0
+    if (code := first_copy(args)) is not None:  # повторный клик по ярлыку: второй бот и сервер не нужны
+        return code
     if args.log:
         Path(args.log).parent.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = open(args.log, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
@@ -328,6 +378,8 @@ def cmd_start(args) -> int:
 def cmd_ui(args) -> int:
     from .server import serve
 
+    if (code := first_copy(args)) is not None:
+        return code
     serve(args.config, host=args.host, port=args.port, open_browser=not args.no_browser)
     return 0
 
@@ -425,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
         echo("\nОткрыть программу: lohvizor start")
         return 0
     args = parser.parse_args(argv)
-    if args.cmd in ("setup", "start", "launch", "bot", "autostart", "shortcut", "ui", "demo") \
+    if args.cmd in ("init", "setup", "start", "launch", "bot", "autostart", "shortcut", "ui", "demo") \
             and ensure_config(args.config):
         echo(f"создан {args.config}")
     if not Path(args.config).expanduser().exists():
@@ -438,6 +490,15 @@ def main(argv: list[str] | None = None) -> int:
         return args.func(args)
     except config_mod.ConfigError as exc:  # опечатка в настройках: человеку нужна строка, а не трассировка Python
         echo(str(exc))
+        return 1
+    except (sqlite3.OperationalError, PermissionError) as exc:
+        text = str(exc).lower()
+        if "disk is full" in text:
+            echo("На диске кончилось место. Освободи немного и повтори")
+        elif isinstance(exc, PermissionError) or "unable to open" in text or "readonly" in text:
+            echo(f"Не могу записать в папку программы: {exc}.\nРазреши запись в эту папку или укажи в config.yaml другой путь в строке «db».")
+        else:
+            raise
         return 1
 
 

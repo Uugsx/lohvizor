@@ -19,6 +19,7 @@ import requests
 from PIL import Image
 
 from .db import Db
+from .i18n import echo
 
 SIDE = 16
 NEAR = 14            # столько из 256 точек может отличаться у одного и того же снимка
@@ -130,4 +131,4 @@ def watch(db: Db, stop: threading.Event) -> None:
                                    " ORDER BY last_seen DESC LIMIT ?", (int(time.time()) - FRESH, BATCH)).fetchall()
             scan(db, [r["uid"] for r in rows])
         except Exception as exc:  # фоновая работа не должна ронять программу
-            print(f"фото не сравнились: {type(exc).__name__}: {exc}")
+            echo(f"фото не сравнились: {type(exc).__name__}: {exc}")

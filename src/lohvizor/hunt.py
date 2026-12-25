@@ -23,7 +23,7 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
     items = hidden.clean(db, items)
     for item in items:
         rub = fx.to_rub(item.price, item.currency)
-        if rub and compare.relevant(item.title, query, stop):
+        if rub and compare.relevant(item.title, query, stop, year=compare.made(item)):
             db.upsert_listing(item.to_row(), norm_text(item.title), rub)  # рынок копится от обхода к обходу
             pool[item.uid] = (item, rub)
     if REGISTRY[source].retail:

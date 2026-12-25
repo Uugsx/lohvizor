@@ -19,6 +19,7 @@ from .config import Config
 from .db import Db
 from .fx import Fx
 from .http_client import Fetcher
+from .i18n import echo
 from .normalize import norm_text, published_ts
 from .relay import Relay
 from .sources import olx
@@ -32,7 +33,8 @@ FAST, SLOW = 7, 21  # дней: «берут быстро» и «продаёт�
 WEEK = 7 * life.DAY
 SHOW = 60
 EVERY = 900       # как часто проверять, не пора ли собрать за сегодня
-_busy = threading.Lock()
+_busy: set[str] = set()  # площадки, которые собираем прямо сейчас
+_gate = threading.Lock()
 _SERIES = re.compile(r"\bseries\s*([sx])\b", re.I)
 
 
@@ -53,8 +55,10 @@ _NAMES = {_group(name): name for name in POPULAR}
 def gather(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, key: str, note: Callable[[str], None] = lambda text: None,
            relay: Relay | None = None) -> dict[str, Any]:
     """Свежие объявления ходовых товаров. По одному запросу на товар, при отказах останавливаемся."""
-    if not _busy.acquire(blocking=False):
-        raise ValueError("уже собираю, подожди")
+    with _gate:
+        if key in _busy:
+            raise ValueError("уже собираю, подожди")
+        _busy.add(key)
     try:
         got = fails = asked = 0
         error = ""
@@ -81,7 +85,7 @@ def gather(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, key: str, note: Callab
         db.set_meta(f"demand_at:{key}", str(int(time.time())))
         return {"got": got, "asked": asked, "error": error}
     finally:
-        _busy.release()
+        _busy.discard(key)
 
 
 def _mood(pace: dict[str, Any] | None) -> str:
@@ -149,4 +153,4 @@ def watch(lot: Any, stop: threading.Event) -> None:
             if time.time() - int(lot.db.get_meta(f"demand_at:{key}") or 0) > life.DAY / 2:
                 gather(lot.cfg, lot.db, lot.fx, lot.fetcher, key, relay=lot.relay)
         except Exception as exc:  # фоновый сбор не должен ронять программу
-            print(f"спрос не обновлён: {type(exc).__name__}: {exc}")
+            echo(f"спрос не обновлён: {type(exc).__name__}: {exc}")

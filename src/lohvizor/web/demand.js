@@ -54,13 +54,14 @@ $("#demand-auto").onchange = async (e) => {
   catch (err) { box.checked = !box.checked; $("#demand-status").textContent = "Не получилось: " + err.message; }
 };
 $("#demand-go").onclick = async (e) => {
-  const go = e.target, line = $("#demand-status"); go.disabled = true; line.textContent = "Собираю…";
+  const go = e.target, halt = $("#demand-halt"), line = $("#demand-status"); go.hidden = true; halt.hidden = false; halt.disabled = true; line.textContent = "Собираю…";
   try {
     const jid = (await api("/api/demand", { method: "POST", body: JSON.stringify({ source: demand.source }) })).job;
-    const r = (await watchJob(jid, (j) => { if (j.log.length) line.textContent = j.log.slice(-1)[0]; })).result;
-    line.textContent = r.error ? "Собрал не всё: площадка перестала отвечать. Попробуй позже." : "";
+    halt.onclick = () => { halt.disabled = true; haltJob(jid); line.textContent = "Останавливаю…"; }; halt.disabled = false;
+    const j = await watchJob(jid, (j) => { if (j.log.length && !halt.disabled) line.textContent = j.log.slice(-1)[0]; }), r = j.result;
+    line.textContent = j.state === "stopped" ? "Остановил. Что успел собрать, осталось." : r.error ? "Собрал не всё: площадка перестала отвечать. Попробуй позже." : "";
     await loadDemand();
   } catch (err) { line.textContent = "Не получилось: " + err.message; }
-  go.disabled = false;
+  go.hidden = false; halt.hidden = true;
 };
 document.querySelector('.tab[data-view="demand"]').addEventListener("click", loadDemand);

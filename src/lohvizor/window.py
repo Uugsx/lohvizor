@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from .i18n import echo
+
 TITLE = "Lot(h)vizor"
 SIZE, SMALLEST = (1240, 860), (420, 520)
 LOOK_AGAIN = 2.0      # сек между проверками, работает ли программа
@@ -124,6 +126,6 @@ def show(url: str, data: Path, check: bool = False) -> bool:
         # private_mode=False: недавние запросы и выбор на странице должны пережить закрытие
         webview.start(beside, private_mode=False, storage_path=str(data / "window"))
     except Exception as exc:  # без окна программа остаётся рабочей: откроем браузер
-        print(f"окно не открылось: {type(exc).__name__}: {exc}")
+        echo(f"окно не открылось: {type(exc).__name__}: {exc}")
         return shown.is_set() and not check
     return works if check else True

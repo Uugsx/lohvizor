@@ -51,7 +51,7 @@ COPY_SPREAD = 3.0  # во сколько раз копия дешевле обы
 COPY_SHARE = 0.6   # дешевле этой доли дорогой половины: копия
 COPY_MIN = 2       # сколько копий должно быть, чтобы верить, что это правда копии
 TOO_GOOD = 1.0     # маржа от 100% почти всегда значит, что сравнили разные товары
-ACCESSORIES = ("амбушюр", "чехол", "чехл", "стекло", "запчаст", "дисплей", "шлейф", "копия", "ремонт", "коробка от",
+ACCESSORIES = ("макет", "амбушюр", "чехол", "чехл", "стекло", "запчаст", "дисплей", "шлейф", "копия", "ремонт", "коробка от",
                "etui", "szkło", "hülle", "schutz", "case", "cover", "husa", "folie",
                "capa", "pelicula", "калъф", "протектор", "backcover", "defekt", "uszkodzon", "funda", "coque", "custodia", "hoesje", "skal", "deksel", "tok ", "maska", "obal", "baterija", "οθόνη",
                "bontott", "ケース", "フィルム", "케이스", "كفر", "جراب", "ốp lưng", "for parts", "i buy", "we buy",
@@ -89,9 +89,18 @@ def _word_rx(word: str) -> str:
     return rf"(?<!\w){body}" + (r"(?!\w)" if word.endswith(" ") else "")
 
 
+_TWIN = (("дисплей", "экран"), ("шин", "резин"), ("чехол", "чехл"))
+
+
+def _wide(query: str) -> str:
+    """Ищут дисплей: «Экран iPhone 13» тоже он, а не посторонняя деталь."""
+    return query + "".join(f" {b if a in query else a}" for a, b in _TWIN if (a in query) != (b in query))
+
+
 @functools.lru_cache(maxsize=256)
 def _accessory_rx(query: str) -> re.Pattern[str] | None:
     """Слова аксессуаров с начала слова: «obal» не должен находиться в «Global version», «case» в «showcase»."""
+    query = _wide(query)
     rent = any(w in query for w in RENT)  # ищут аренду: тогда «сдаю» и «аренда» это и есть товар
     parts = [_word_rx(w) for w in ACCESSORIES if w.strip() not in query and not (rent and w.strip() in RENT)]  # ищут сам чехол: такие не отбрасываем
     return re.compile("|".join(parts), re.I) if parts else None
@@ -107,10 +116,14 @@ _STILL_SALE = re.compile(r"(?<!\w)(?:не|без|not|no)\s+(?:муляж|реп�
 _PART_WORDS = {"коробк": "", "аккумулятор": "", "акб": "", "батаре": "", "плат[аы]": "phone", "крышк": "", "камер": "phone",
                "ремеш": "", "бампер": "", "фар[аыу]": "car", "диски?": "car", "шин[аы]": "car", "резин": "car", "капот": "car",
                "двигател": "car", "коврик": "car", "установк": "before", "монтаж": "before", "заправк": "before", "чистк": "before",
-               "кейс": "", "футляр": "", "зарядк": "", "зарядн": "", "пл[её]нк": "", "держател": "", "насад": ""}
+               "кейс": "", "футляр": "", "зарядк": "", "зарядн": "", "пл[её]нк": "", "держател": "", "насад": "",
+               "кабел": "", "провод(?!н)": "", "наклейк": "", "накладк": "", "подставк": "", "хаб(?!\\w)": "", "лоток": "", "(?:сим|sim)\\W?лоток": "",
+               "корпус": "phone", "динамик": "phone", "модул": "phone", "(?:face|touch)\\s?id\\s+модул": "phone", "клавиатур": "phone", "матриц": "phone", "экран": "phone", "кнопк": "phone",
+               "двер[ьи]": "car", "генератор": "car", "радиатор": "car", "глушител": "car", "магнитол": "car", "стартер": "car", "зеркал": "car", "сидень": "car",
+               "руль": "car", "багажник": "car", "крыл[оь]": "car", "амортизатор": "car", "карбюратор": "car", "лобов": "car"}
 _PART_AFTER = re.compile(r"\s*(?:(?:оригинал\w*|нов\w+|задн\w+|пуст\w+|original|в\s+наличии|есть\s+в\s+наличии)\s*)*[.!]*$", re.I)
 _SERVICE = re.compile(r"установк|монтаж|заправк|чистк")  # «Кондиционер, установка» это про сам кондиционер
-_PHONE = re.compile(r"(?<!\w)(?:iphone|ipad|macbook|samsung|xiaomi|pixel|realme|honor|huawei|poco|airpods|watch|playstation|xbox)(?!\w)")
+_PHONE = re.compile(r"(?<!\w)(?:iphone|ipad|macbook|samsung|xiaomi|pixel|realme|honor|huawei|poco|airpods|watch|playstation|xbox|laptop|thinkpad|lenovo|asus|acer|dell|hp|msi)(?!\w)")
 
 
 _FOR = {"для", "for", "под", "на", "für", "pour", "para", "per", "do", "voor"}
@@ -141,6 +154,7 @@ _AFTER = re.compile(r"^\w*[\s,]*(?:в\s+подарок|подарок|беспл
 
 @functools.lru_cache(maxsize=256)
 def _part_rx(query: str) -> re.Pattern[str] | None:
+    query = _wide(query)
     norm = norm_text(query)
     about = {"": True, "before": True, "phone": bool(_PHONE.search(norm)), "car": is_car(query)}
     stems = [stem for stem, only in _PART_WORDS.items() if about[only] and not re.search(rf"(?<!\w){stem}", query)]
@@ -183,7 +197,35 @@ def accessory(title: str, query: str) -> bool:
         if low[:m.start()].endswith(", ") and (low.count(",", 0, m.start()) > 2 or _DETAILS.search(low[:m.start()])):
             continue  # Lalafo: «iPhone 13, Б/у, 128 ГБ, Белый, Чехол»: комплект перечислен через запятую
         return True
+    if _WRECK.search(low) and not _WRECK.search(query):  # «Nexia 3 на разборку»
+        return True
     return made_for(title, query) or _spare(low, query.lower())
+
+
+_GIFTED = re.compile(r"^\w*[\s,]*(?:(?:в|как)\s+подарок|подарок|бесплатно|в\s+комплекте|sovg)", re.I)
+
+
+def _only_extra(title: str, query: str) -> bool:
+    """Ищут чехол, а продают «iPhone 13 + чехол в подарок»: цена тут телефона."""
+    low, asked = title.lower(), _wide(query.lower())
+    words = [_word_rx(w) for w in ACCESSORIES if w.strip() in asked] + [rf"(?<!\w){w}" for w in _PART_WORDS if re.search(rf"(?<!\w){w}", asked)]
+    if not words or not (rx := re.compile("|".join(words))).search(asked) or _BUNDLED.search(asked[:rx.search(asked).start()]):  # type: ignore[union-attr]
+        return False
+    hits = list(rx.finditer(low))
+    rest = {w for w in norm_text(rx.sub(" ", asked)).split() if len(w) > 2}
+    model = next((m.start() for m in re.finditer(r"[^\W_]+", low) if rest & set(norm_text(m[0]).split())), None)
+    return bool(hits) and model is not None and all(m.start() > model and (_BUNDLED.search(low[max(0, m.start() - 16):m.start()])
+                                                                            or _GIFTED.match(low[m.end():m.end() + 30])) for m in hits)
+
+
+# в объявлении «в рассрочку» часто стоит месячный платёж; «можно в рассрочку» это обычная цена
+_CREDIT = re.compile(r"(?<!\w)(?:в\s+(?:рассрочк|кредит)\w*|muddatli\s+to\w+ga)", re.I)
+_CASH_TOO = re.compile(r"(?<!\w)(?:можно|возможн\w*|есть|или|налич\w*|также|доступн\w*|без|не)(?!\w)|[/+]", re.I)
+_WRECK = re.compile(r"(?<!\w)(?:авто)?разбор(?:к\w*|е|у)?(?!\w)", re.I)
+
+
+def _monthly(title: str) -> bool:
+    return bool(_CREDIT.search(title)) and not _CASH_TOO.search(title)
 
 
 def for_sale(title: str) -> bool:
@@ -239,6 +281,52 @@ _YEAR_FROM = re.compile(r"\s+(?:от|from|с)\s+((?:19[89]\d|20[0-3]\d)(?<!00))(
 _YEAR = re.compile(r"(?<![\d.,])(?:19[89]\d|20[0-3]\d)(?!\d|\s?(?:сум|руб|₽|\$|€))")
 
 
+_Y = r"((?:19[89]|20[0-3])\d)"
+_END_YEAR = r"(?:\s*(?:гг?\.?|год\w*))?\s*$"
+_YEAR_SPAN = re.compile(rf"\s+(?:с\s+|от\s+)?{_Y}\s*(?:[-–—]|до|по)\s*{_Y}{_END_YEAR}", re.I)
+_YEAR_PLUS = re.compile(rf"\s+(?:{_Y}\s*\+|(?:не\s+старше|новее|начиная\s+с)\s+{_Y}){_END_YEAR}", re.I)
+_YEAR_TILL = re.compile(rf"\s+(?:не\s+новее\s+{_Y}{_END_YEAR}|(?:до|старше)\s+{_Y}\s*(?:г\.?|год\w*)\s*$)", re.I)
+_YEAR_ONE = re.compile(rf"\s+{_Y}{_END_YEAR}", re.I)
+_YEAR_SHORT = re.compile(r"(?<![\d.,])([012]\d)\s?-?\s?(?:год\w{0,2}|г\.?\s?в\.?)(?!\w)", re.I)  # «Cobalt 20 год»
+
+
+def split_years(query: str) -> tuple[str, int, int]:
+    """«cobalt 2018-2020» -> («cobalt», 2018, 2020). Нет границы: 0."""
+    if m := _YEAR_SPAN.search(query):
+        return query[:m.start()].strip(), *sorted((int(m[1]), int(m[2])))  # type: ignore[return-value]
+    if m := _YEAR_PLUS.search(query):
+        return query[:m.start()].strip(), int(m[1] or m[2]), 0
+    if m := _YEAR_TILL.search(query):
+        return query[:m.start()].strip(), 0, int(m[1] or m[2])
+    return (*split_year(query), 0)
+
+
+def exact_year(query: str) -> tuple[str, int]:
+    """«cobalt 2020»: год машины, а не часть названия."""
+    m = _YEAR_ONE.search(query)
+    return (query[:m.start()].strip(), int(m[1])) if m and is_car(query[:m.start()]) else (query, 0)
+
+
+def title_years(title: str) -> list[int]:
+    return [int(y) for y in _YEAR.findall(title)] or [2000 + int(y) for y in _YEAR_SHORT.findall(title)]
+
+
+def made(item: Listing) -> int:
+    """Год выпуска из отдельного поля площадки."""
+    try:
+        return int((item.raw or {}).get("year") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+_TRADE = re.compile(r"^\W*(?:обмен|меняю|обмін)\w*\s.*\S\s+на\s+\S", re.I)
+
+
+def trade_only(title: str, query: str) -> bool:
+    """«Обмен Nexia 3 на Cobalt»: не продают, а меняют. В поиске обмена такое как раз и нужно."""
+    return bool(_TRADE.search(title)) and not _SWAP.search(query)
+
+
 def split_year(query: str) -> tuple[str, int]:
     """«камри от 2015» -> («камри», 2015). Нет года: 0."""
     m = _YEAR_FROM.search(query)
@@ -282,12 +370,22 @@ def _other_version(title: str, query: str) -> bool:
 _SERIES = re.compile(r"xbox\s+series\s+([xs])(?!\w)", re.I)
 
 
-def relevant(title: str, query: str, stop: list[str], accessories: bool = False) -> bool:
-    query, year = split_year(query)
+_ROOM_IN = re.compile(r"(?<!\w)комнат[ау]\s+(?:в|во)(?!\w)", re.I)
+
+
+def relevant(title: str, query: str, stop: list[str], accessories: bool = False, year: int = 0) -> bool:
+    """year: год выпуска, если площадка отдаёт его отдельно от названия."""
+    query, low_year, top_year = split_years(query)
+    query, one = exact_year(query)
     if not same_model(title, query):
         return False
-    if year and (years := [int(y) for y in _YEAR.findall(title)]) and max(years) < year:
+    years = title_years(title) or ([year] if year else [])
+    if one and one not in years:
+        return False
+    if years and (max(years) < low_year or (top_year and min(years) > top_year)):
         return False  # год не назван: не отбрасываем
+    if _ROOM_IN.search(title) and "квартира" in norm_text(query).split() and not _ROOM_IN.search(query):
+        return False  # «Комната в 2-комнатной квартире» стоит в разы меньше
     if _other_version(title, query):
         return False
     if swapped_for(title, query) or _gift(title, query):
@@ -297,7 +395,7 @@ def relevant(title: str, query: str, stop: list[str], accessories: bool = False)
     if (xbox := _SERIES.search(query)) and not re.search(rf"s[eé]ries?\W*(?:[xs]\W+(?:xbox\W+s[eé]ries?\W*)?)?{xbox[1]}(?!\w)", title, re.I):
         return False  # «Xbox Series S, Hyper X Headset»: буква X тут от наушников
     low = title.lower()
-    if stopped(title, stop) or not for_sale(low):
+    if stopped(title, stop) or not for_sale(low) or _monthly(title) or _only_extra(title, query):
         return False
     if accessories:
         return True
@@ -388,14 +486,14 @@ YEARS = 3  # машины сравниваем по три года выпуск
 
 
 def car_year(title: str) -> int:
-    return max((int(y) for y in _YEAR.findall(title)), default=0)
+    return max(title_years(title), default=0)
 
 
 def kinds(items: Items, car: bool = False, copies: bool = True) -> dict[Kind, list[float]]:
     """Цены по памяти и состоянию: 128 ГБ не сравнивают с 512, а б/у с новым. Машины сравниваем по годам."""
     out: dict[Kind, list[float]] = {}
     for item, rub in solid(items, copies)[0]:
-        year = car_year(item.title) if car else 0
+        year = (car_year(item.title) or made(item)) if car else 0
         if car and not year:
             continue  # без года непонятно, с чем сравнивать
         size = f"{year - year % YEARS}-{year - year % YEARS + YEARS - 1}" if car else flip.memory(item.title)
@@ -478,7 +576,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         try:
             for item in offers:
                 found.append(item)
-                good += relevant(item.title, query, stop or [], accessories) and cities.fits(city, item)
+                good += relevant(item.title, query, stop or [], accessories, made(item)) and cities.fits(city, item)
                 if len(found) >= first and (good >= SHOW or time.monotonic() > stop_at):
                     break
         except Exception:
@@ -521,11 +619,11 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             once |= again
             rub = fx.to_rub(item.price, item.currency)
             if not rub:
-                if item.price and item.currency and relevant(item.title, query, stop or [], accessories):
+                if item.price and item.currency and relevant(item.title, query, stop or [], accessories, made(item)):
                     lost += 1  # цена есть, а курса нет: это не «ничего не нашлось»
                     rows[key]["no_rate"] = item.currency.upper()
                 continue
-            if not relevant(item.title, query, stop or [], accessories):
+            if not relevant(item.title, query, stop or [], accessories, made(item)) or trade_only(item.title, query):
                 others += to_console and title_has(item.title, query) and consoles.grade(item.title) == consoles.OTHER
                 continue
             if item.city:
@@ -547,7 +645,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         if sources.REGISTRY[key].retail:  # в магазине за день и цена другая, и товара может не быть
             since = max(since, int(time.time()) - SHOP_FRESH)
         good = [(x, rub) for x, rub in sections.known(db, key, since)
-                if relevant(x.title, query, stop or [], accessories) and cities.fits(town(key), x)]
+                if relevant(x.title, query, stop or [], accessories, made(x)) and cities.fits(town(key), x)]
         if to_console:
             good = consoles.only(good, query, is_broken)
         if good:
@@ -625,7 +723,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         row.update({**summary(usual, copies), "count": len(clean)})
         priced[row["source"]] = kinds(usual, car, copies)
         if car:
-            years |= {y for x, _ in clean if (y := car_year(x.title))}
+            years |= {y for x, _ in clean if (y := car_year(x.title) or made(x))}
         found = raw.get(row["source"], [])
         own = [p for p in found if not budget or p[1] <= budget]
         shown = [p for p in clean if not budget or p[1] <= budget][:SHOW]
@@ -656,6 +754,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     # странице нужны все расходы: какие вычитать, пользователь решает галочками уже после поиска
     econ = {k: v for k, v in (cfg.econ or {}).items() if k not in ("count", "auto", "duty_pct")}
     links = []
+    guess = auto.weigh(query)  # свой вес не вписали: прикидываем по виду товара
     for buy in ready:
         for sell in ready:
             if sources.REGISTRY[sell["source"]].retail:
@@ -667,13 +766,13 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
                 continue  # одинаковых по памяти и состоянию мало: прибыль была бы выдумкой
             (size, fresh), cost, price = pair
             deal = routes.best(round(cost), "RUB", round(price), "RUB", buy["source"],
-                               sell["source"], fx, econ, cfg.routes, weight)
+                               sell["source"], fx, econ, cfg.routes, weight, guess)
             if deal:
-                links.append({"buy": buy["source"], "sell": sell["source"], "memory": size, "new": fresh, "deal": {**deal.as_dict(), "auto_shipping": auto.shipping(buy["country"], sell["country"], fx, weight),
+                links.append({"buy": buy["source"], "sell": sell["source"], "memory": size, "new": fresh, "deal": {**deal.as_dict(), "auto_shipping": auto.shipping(buy["country"], sell["country"], fx, weight or guess),
                                        "auto_duty": auto.duty(buy["country"], sell["country"], deal.buy_rub, fx)},
                               "doubtful": deal.margin >= TOO_GOOD})
     links.sort(key=lambda x: (x["deal"]["profit_rub"] <= 0, x["doubtful"],
                               -x["deal"]["profit_rub"]))
     asked = colors.split(query)[1]
     plain = sum(not colors.named(x["title"]) for m in markets for x in m["items"]) if asked else 0
-    return {"query": query, "no_color": plain, "mixed": not goods.key(query), "years": [min(years), max(years)] if len(years) > 1 and max(years) - min(years) >= YEARS and not _YEAR.search(query) else [], "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60]}
+    return {"query": query, "no_color": plain, "mixed": not goods.key(query), "years": [min(years), max(years)] if len(years) > 1 and max(years) - min(years) >= YEARS and not _YEAR.search(query) else [], "city": city, "cities": [c for c, _ in seen.most_common(8)], "markets": markets, "links": links[:60], "weight_guess": None if weight else guess}

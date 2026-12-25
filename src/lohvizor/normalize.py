@@ -68,6 +68,8 @@ ALIASES = {
     # квартиры: «2 xonali kvartira» и «2-комн. квартира» это та же «2 комнатная квартира»
     "kvartira": "квартира", "kvartirasi": "квартира", "xonali": "комнатная", "комн": "комнатная",
     "комнатную": "комнатная", "комнатной": "комнатная",
+    # одно и то же разными словами: «Экран iPhone 13» и «дисплей iphone 13», «Резина R16» и «шины r16»
+    "экран": "дисплей", "displey": "дисплей", "ekran": "дисплей", "резина": "шина", "резину": "шина", "резины": "шина",
 }
 # «ps5», «PS 5», «пс4»: номер приставки остаётся, иначе запрос «ps5» находил PlayStation 4
 # «Play Station 5», «Playstaion», «плейстейшин», «بلايستيشن»: пишут кто как, а приставка одна
@@ -90,7 +92,9 @@ _I_PHONE = re.compile(r"(?<!\w)(?:i\s+phone|ай\s+фон)(?=\s?\d|\s|$)")
 _RU_GALAXY = re.compile(r"(?<!\w)((?:самсунг|samsung|галакси|galaxy)\s+)([са])\s?(?=\d{2}(?!\d))")
 _RU_NOTE = re.compile(r"(?<!\w)((?:редми|redmi)\s+)ноут(?=\s?\d)")
 # «2 комнаты», «двухкомнатная», «2-к. квартира»: одна и та же «2 комнатная»
-_ROOMS = re.compile(r"(?<!\w)(\d)\s?-?\s?(?:х|ух|ех)?\s?-?\s?(?:комнат\w*|к\.?(?=\s+(?:квартир|kvartir)))")
+_ROOMS = re.compile(r"(?<!\w)(\d)\s?-?\s?(?:х|ух|ех)?\s?-?\s?(?:комнат\w*|комн(?!\w)\.?|к\.?(?=\s+(?:квартир|kvartir)))")
+_FLAT = re.compile(r"(\d комнатная)\s*кв(?!\w)(?!\.?\s*м)\.?")  # «2-комн. кв.»
+_FLAT_WORD = re.compile(r"(?<!\w)(одн|дв)ушк\w+")  # «двушка»
 _ROOM_WORD = re.compile(r"(?<!\w)(одно|двух|трех|четырех)комнатн\w+")
 _ROOM_NUM = {"одно": "1", "двух": "2", "трех": "3", "четырех": "4"}
 _INNER_QUOTE = re.compile(r"(?<=\w)['‘ʻ’ʼ`](?=\w)")  # «Levi's» и «levis»
@@ -180,6 +184,7 @@ def norm_text(text: str) -> str:
     t = one_script(HIDDEN.sub("", plain_letters(text or "").lower()).replace("ё", "е"))
     t = _INNER_QUOTE.sub("", t)
     t = _ROOMS.sub(r"\1 комнатная", _ROOM_WORD.sub(lambda m: f"{_ROOM_NUM[m[1]]} комнатная", t))
+    t = _FLAT.sub(r"\1 квартира", _FLAT_WORD.sub(lambda m: ("1" if m[1] == "одн" else "2") + " комнатная квартира", t))
     t = PLUS_SIGN.sub(" plus", t)
     t = _RU_NOTE.sub(r"\1note", _RU_GALAXY.sub(lambda m: m[1] + ("s" if m[2] == "с" else "a"), _I_PHONE.sub("iphone", t)))
     # «128 гб» и «128GB» — один и тот же объём памяти
@@ -274,7 +279,7 @@ def title_has(title: str, query: str) -> bool:
 
 # Слова ищем с начала слова: иначе «нов» находится в «Новосибирске» и «обновлении», «new» в «renewed».
 _USED = re.compile(
-    r"(?<!\w)(?:used|не\s*нов|б/у|бу(?!\w)|б\.у|бывш|gebraucht|usado|używan|d['’]\s?occasion|usato|second[\s-]?hand|ishlatilgan"
+    r"(?<!\w)(?:used|не\s*нов|почти\s+нов|практически\s+нов|состояни\w*\s+(?:почти\s+)?нов(?:ого|ой)|нов(?:ое|ом)\s+состояни|almost\s+new|б/у|бу(?!\w)|б\.у|бывш|gebraucht|usado|używan|d['’]\s?occasion|usato|second[\s-]?hand|ishlatilgan"
     r"|қолданыл|колдонулг|refurb|renewed|восстанов|как\s*нов|wie\s*neu|like\s*new|neuwertig"
     # узбекское «как новый» и «идеальное состояние» пишут про б/у; «b/u» латиницей и «ишлатилган» кириллицей
     r"|yangidek|yangiday|янгидек|ideal\s+holat|идеальн\w*\s+состоя|b/u(?!\w)|ишлатилган)|中古|중고", re.I)
@@ -285,6 +290,21 @@ _NEW = re.compile(
     r"|now[yae]|nouveau|nouvelle|neuf|neuve|nuov[oa]|sealed|unused)(?!\w))|未使用|새상품", re.I)
 
 
+# новое тут не сам товар: «iPhone 13 новый экран», «Новая батарея, iPhone 13», «новые цены»
+_NEW_THING = re.compile(r"(?<!\w)(?:нов\w*|new|yangi)\s+(?:оригинальн\w+\s+|родн\w+\s+)?(?:(?P<never>цен\w*|год\w*|поступлени\w*|прайс\w*|price\w*)"
+                        r"|(?:батаре|акб|аккум|экран|диспле|чехол|чехл|стекл|корпус|зарядк|резин|шин[аы]|ремеш|коробк|двигател|мотор|battery|screen|case)\w*)", re.I)
+_SELLS = re.compile(r"(?<!\w)(?:прода\w*|срочно|sotiladi)(?!\w)", re.I)
+
+
+def _not_about(title: str) -> str:
+    """Название без «новых» мелочей: чехол в подарок ещё не делает новым телефон."""
+    def cut(m: re.Match[str]) -> str:
+        ahead, after = _SELLS.sub("", title[:m.start()]).strip(" ,.!"), title[m.end():]
+        extra = m["never"] or ahead or re.match(r"\s*(?:[,.;!+]|в\s+подарок|в\s+комплекте)", after)
+        return " " if extra else m[0]  # «Новый чехол iPhone 13»: продают сам чехол
+    return _NEW_THING.sub(cut, title)
+
+
 def condition_kind(condition: str, title: str = "") -> str:
     """Состояние в одном виде для фильтра: `new`, `used` или пусто, если площадка молчит."""
     for text in (condition, title):
@@ -292,7 +312,7 @@ def condition_kind(condition: str, title: str = "") -> str:
             continue
         if _USED.search(text):  # «не новый», «как новый» и «used like new» это б/у
             return "used"
-        if _NEW.search(text):
+        if _NEW.search(_not_about(text)):
             return "new"
     return ""
 

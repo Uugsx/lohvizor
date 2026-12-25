@@ -42,7 +42,7 @@
 
 
 <nav class="tabs">
-  <button class="tab active" data-view="home">Поиск</button>
+  <button class="tab active" data-view="home" aria-current="page">Поиск</button>
   <button class="tab" id="tab-resale" data-view="market">Что перепродать</button>
   <button class="tab" data-view="swap">Обмен</button>
   <button class="tab" data-view="demand">Спрос</button>
@@ -102,7 +102,7 @@
       <details class="more"><summary>Уточнить поиск</summary>
         <div class="grid2">
           <label class="fld"><span>Не показывать, если в названии есть</span><input id="home-stop" placeholder="разбит, icloud"></label>
-          <label class="fld"><span>Вес с упаковкой, кг (для доставки)</span><input id="home-weight" type="number" min="0" step="0.1" placeholder="0.5"></label>
+          <label class="fld"><span>Вес с упаковкой, кг (для доставки)</span><input id="home-weight" type="number" min="0" step="0.1" placeholder="прикину сам"></label>
           <label class="check"><input type="checkbox" id="home-acc"> Показывать чехлы, стёкла и запчасти</label>
         </div></details>
     </form>
@@ -131,6 +131,7 @@
     <div id="demand-tools" class="demand-tools">
       <label class="fld"><span>Площадка</span><select id="demand-source"></select></label>
       <button type="button" class="btn" id="demand-go">Собрать</button>
+      <button type="button" class="btn halt" id="demand-halt" hidden>Остановить</button>
       <label class="check"><input type="checkbox" id="demand-auto"> <span>Собирать раз в день, пока программа включена</span></label>
       <label class="fld"><span>Сначала</span><select id="demand-sort" aria-label="Порядок"><option value="speed">что уходит быстрее</option><option value="gain">где больше заработок</option><option value="count">чего больше в продаже</option></select></label>
     </div>
@@ -242,6 +243,7 @@
       <label class="fld"><span>Прибыль от</span>
         <input id="cat-gain" type="number" min="0" step="any" placeholder="любая"></label>
       <button id="btn-cat" class="primary">Сканировать</button>
+      <button id="btn-cat-halt" type="button" class="ghost" hidden>Остановить</button>
       <button id="btn-known" type="button" class="ghost">Из уже собранного</button>
       <button id="btn-refresh-cats" class="ghost">Обновить разделы</button>
       <span class="hint" id="cats-note"></span>

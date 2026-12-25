@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -168,9 +169,45 @@ def read_yaml(p: Path) -> dict[str, Any]:
     return raw
 
 
+BLOCKS = ("http", "avito", "notify", "fx", "econ", "match", "access", "bot")
+NUMBERS = (("http", ("timeout", "retries", "compare_deadline")), ("fx", ("cache_ttl", "fallback_rub_uzs", "fallback_usd_uzs", "fallback_eur_uzs")),
+           ("econ", ("shipping_rub", "fees_pct", "reserve_pct", "min_margin_pct", "min_profit_rub")),
+           ("match", ("max_age_days", "min_score", "max_pairs_per_listing")), ("bot", ("olx_interval", "other_interval", "avito_interval")))
+
+
+def _number(name: str, value: Any) -> None:
+    """Слово вместо числа ломало бы расчёты уже потом, непонятной ошибкой."""
+    try:
+        ok = value is None or math.isfinite(float(value))
+    except (TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise ConfigError(f"В настройках «{name}» нужно число, а стоит «{str(value)[:40]}».")
+
+
+def check_types(raw: dict[str, Any]) -> None:
+    for name in BLOCKS:
+        if raw.get(name) and not isinstance(raw[name], dict):
+            raise ConfigError(f"В настройках «{name}» нужны строки вида «имя: значение», а стоит «{str(raw[name])[:40]}».")
+    for name in ("searches", "routes", "sources"):
+        if raw.get(name) and not isinstance(raw[name], list):
+            raise ConfigError(f"В настройках «{name}» нужен список, а стоит «{str(raw[name])[:40]}».")
+    for name in ("searches", "routes"):
+        if any(not isinstance(x, dict) for x in raw.get(name) or []):
+            raise ConfigError(f"В настройках «{name}» каждая строка списка начинается с «- name: …».")
+    for block, keys in NUMBERS:
+        for key in keys:
+            _number(f"{block}: {key}", (raw.get(block) or {}).get(key))
+    for host, pause in ((raw.get("http") or {}).get("rate") or {}).items():
+        _number(f"http: rate: {host}", pause)
+    for n, s in enumerate(raw.get("searches") or [], 1):
+        _number(f"searches: {s.get('name') or n}: limit", s.get("limit"))
+
+
 def load(path: str | Path) -> Config:
     p = Path(path).expanduser().resolve()
     raw = read_yaml(p)
+    check_types(raw)
     base = p.parent
     db = Path(raw.get("db") or "data/lohvizor.sqlite3")
     if not db.is_absolute():
@@ -188,7 +225,7 @@ def load(path: str | Path) -> Config:
             exclude_keywords=[str(x).lower() for x in s.get("exclude_keywords") or []],
             olx=_sq(s.get("olx")),
             avito=_sq(s.get("avito")),
-            limit=int(s.get("limit") or 40),
+            limit=int(float(s.get("limit") or 40)),
             sources={k: _sq(v) for k, v in (s.get("sources") or {}).items()},
         ))
     cfg = Config(
@@ -209,5 +246,8 @@ def load(path: str | Path) -> Config:
         cur=str(raw.get("cur") or ""),
         sources=raw.get("sources") or ["olx", "avito"],
     )
-    cfg.db.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cfg.db.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ConfigError(f"Не могу создать папку для базы {cfg.db.parent}. Разреши запись или укажи другой путь в строке «db».") from exc
     return cfg

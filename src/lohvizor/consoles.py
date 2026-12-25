@@ -46,6 +46,9 @@ _THING = re.compile(
     r"|monitor\w*|телевизор\w*|televizor\w*|tv|laptop\w*|ноутбук\w*|đĩa|tay\s+cầm|παιχνίδι\w*|χειριστήρι\w*|თამაშ\w*|ჯოისტიკ\w*"
     r"|العاب|ألعاب|لعبة|يد|سماعة|аккаунт\w*|account\w*|konto|подписк\w*|subscription|plus|ключ\w*|key|code|kod)(?!\w)|ソフト|スタンド|ケース|冷蔵庫|ストレージ|カバー|(?:コントローラー|リモコン)(?!等|なし|無し|欠品)", re.I)
 _PLUS = re.compile(r"[+&]")
+# впереди приставки: «Диск Spider-Man PS5», «FIFA 24 PS5», «Кнопки PS5». После неё это может быть и подарок, и версия с дисководом
+_LEAD = re.compile(r"(?<!\w)(?:диск[аи]?(?!\s+верс)|кнопк[аи]|fifa|фифа|spider\W?man|человек.паук|gta|god\s+of\s+war|call\s+of\s+duty|mortal\s+kombat|cyberpunk"
+                   r"|uncharted|gran\s+turismo|red\s+dead|hogwarts|last\s+of\s+us|nba\s+2k\d*|ufc|fc\s?2\d)(?!\w)", re.I)
 # «PS5 + геймпад», «PS5 с 2 играми», «dwa pady»: вещь в придачу к приставке, а не вместо неё
 _WITH = re.compile(r"[+,&]|(?<!\w)(?:с|со|и|з|та|z|ze|i|with|and|su|ir|ar|un|mit|und|avec|et|con|y|e|och|ja|bilan|va"
                    r"|\d+|два|две|dwa|dwie|two|dvi|du|zwei|deux|dos|w(?=/)|sans|without|bez|без|ohne|sin|sem|senza|uden|uten|utan|no|com|cu|med|met|og|os|samt|plus|με|και|مع|و|комплект\w*|komplekt\w*|zestaw|bundle|подар\w*)(?!\w)", re.I)
@@ -96,6 +99,9 @@ def grade(title: str) -> str:
         joint = _WITH if name.start() < thing.start() else _PLUS  # «Ładowarka na 2 pady ps5» это зарядка
         extra = (joint.search(title[first[1]:second[0]]) or _WITH_LAST.search(title[:thing.start()])) and not _FOR.search(title[:name.start()])
         return DOUBT if extra else OTHER
+    lead = _LEAD.search(title[:name.start()])
+    if lead and not (body and body.start() < lead.start()) and not (_PLUS.search(title[lead.end():name.start()]) or "," in title[lead.end():name.start()]):
+        return OTHER
     if _FOR.search(title[:name.start()]) and not (body and body.start() < name.start()):
         return OTHER
     if body:

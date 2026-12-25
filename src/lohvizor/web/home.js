@@ -30,13 +30,13 @@ const src = (key) => state.sources.find((s) => s.key === key) || { title: key, c
 const place = (key) => countryName(src(key).country);
 const plain = (v, cur) => (Math.round(v).toLocaleString(LOCALE) + " " + (CUR_SIGN[cur] || cur)).replace(/ /g, "\u00a0");
 /* рубли из расчётов -> валюта пользователя, до трёх значащих цифр хвост не нужен */
-function cash(v) {
-  if (v == null) return "?";
+function roundSum(v) {
   const rate = home.rates[home.cur];
-  if (!rate) return plain(v, "RUB");
+  if (!rate) return Math.round(v);
   const x = v / rate, step = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.abs(x) || 1)) - 2));
-  return plain(Math.round(x / step) * step, home.cur);
+  return Math.round(x / step) * step;
 }
+const cash = (v) => (v == null ? "?" : plain(roundSum(v), shownCur()));
 const many = (n, one, few, lots) => { const a = n % 100, b = n % 10; return n + " " + (a > 10 && a < 20 ? lots : b === 1 ? one : b > 1 && b < 5 ? few : lots); };
 const button = (cls, text, fn) => { const b = el("button", cls, text); b.type = "button"; b.onclick = fn; return b; };
 const outLink = (cls, text, url) => { const a = el("a", cls, text); if (/^https?:/.test(url || "")) a.href = url; a.target = "_blank"; a.rel = "noopener"; return a; };
@@ -181,6 +181,7 @@ async function runSearch(order) {
   if (home.mode === "resell" && keys.length < 2) { note.textContent = $("#pair-buy").value && $("#pair-buy").value === $("#pair-sell").value ? "Одна и та же площадка: для этого есть «Перепродать у себя»." : "Для перепродажи отметь хотя бы две площадки"; return; }
   const minus = home.mode === "buy" ? null : ["#home-gain", "#home-margin", ...(home.mode === "flip" ? ["#home-budget"] : [])].find((s) => Number($(s).value) < 0);
   if (minus) { note.textContent = "Бюджет и прибыль не бывают меньше нуля."; $(minus).focus(); return; }
+  if ($("#home-city").dataset.auto) { $("#home-city").value = ""; delete $("#home-city").dataset.auto; } // его взяли из прошлого запроса, а не вписали
   home.run += 1; const run = home.run; // страну или режим сменят посреди поиска: старый ответ не показываем
   // условия запоминаем сейчас: пока идёт поиск, поля можно успеть поменять
   const terms = { mode: home.mode, keys, stop: $("#home-stop").value.trim(),
@@ -201,6 +202,7 @@ async function runSearch(order) {
     if (run !== home.run) return;
     note.textContent = "";
     if (curWas !== home.cur) ["budget", "gain"].forEach((f) => { if (terms[f]) terms[f] = Number((terms[f] * rateWas / (home.rates[home.cur] || 1)).toPrecision(4)); }); // валюту показа сменили
+    terms.stop = [terms.stop, ...(j.result.minus || [])].filter(Boolean).join(", ");
     home.last = { ...j.result, ...terms }; home.asked = q;
     renderHome(home.last);
     remember(q);
@@ -236,7 +238,7 @@ function remember(q) {
 function showRecent() {
   const box = $("#recent"), list = recent();
   box.hidden = !list.length;
-  box.replaceChildren(el("span", null, "Недавно:"), ...list.map((q) => button("", q, () => { $("#home-q").value = q; runSearch(); })),
+  box.replaceChildren(el("span", null, "Недавно:"), ...list.map((q) => button("", q, () => { $("#home-q").value = q; if (home.busy) dropSearch(""); runSearch(); })),
     button("clear", "очистить", () => { saved("recent", "[]"); showRecent(); }));
 }
 
@@ -367,6 +369,7 @@ function watchBox(d) {
   const budget = sum("hunt-max", "Бюджет до", f.max || "", "любой"), gain = sum("hunt-gain", "Прибыль от", d.gain || "", "");
   if (!shopsOnly) text.append(label, sums);
   let list = [];
+  const same = (a, b) => (a || "").trim().toLowerCase() === (b || "").trim().toLowerCase();
   const go = button("btn", "", async () => {
     const hunt = hunting.checked;
     if (hunt && !(Number(gain.value) > 0)) { note.textContent = "Напиши, какая прибыль тебя устроит."; gain.focus(); return; }
@@ -380,8 +383,8 @@ function watchBox(d) {
     } catch (e) { go.disabled = false; note.textContent = "Не получилось: " + e.message; }
   });
   const draw = () => { // за этим запросом уже следят: кнопка обновит условия, а не создаст второе слежение
-    const hunt = hunting.checked, old = list.find((w) => !w.swap && !!w.gain === hunt && w.query === d.query && w.sources.join(",") === d.keys.join(",")
-      && (w.city || "") === (d.city || "").trim() && (w.stop || "") === (d.stop || ""));
+    const hunt = hunting.checked, old = list.find((w) => !w.swap && !!w.gain === hunt && same(w.query, d.query) && w.sources.join(",") === d.keys.join(",")
+      && same(w.city, d.city) && same(w.stop, d.stop));
     sums.hidden = !hunt; go.disabled = false;
     go.textContent = old ? (hunt ? "Обновить условия охоты" : "Обновить условия слежения") : hunt ? "Охотиться за " + name : "Следить за " + name;
     note.textContent = old && !hunt ? "Уже слежу за этим запросом. Нажми, и цена, состояние и продавец возьмутся из фильтров выше." : hunt ? HUNT : PLAIN;
@@ -468,12 +471,17 @@ function net(d) { // пересчёт сделки по включённым р�
   out.clean = !(out.shipping_rub || out.duty_rub || out.fees_rub || out.reserve_rub);
   return out;
 }
-const leftText = (d) => (d.clean ? "Разница " : "Останется около ") + cash(d.profit_rub) + " (+" + pct(d.margin) + ")";
+/* остаток считаем из тех же округлённых сумм, что видит человек: иначе «продать» минус «купить» не сходится с «Разница» */
+function left(d) {
+  const sum = roundSum(d.sell_rub) - [d.buy_rub, d.shipping_rub, d.duty_rub, d.fees_rub, d.reserve_rub].reduce((n, v) => n + roundSum(v || 0), 0);
+  return sum > 0 === d.profit_rub > 0 ? plain(sum, shownCur()) : cash(d.profit_rub);
+}
+const leftText = (d) => (d.clean ? "Разница " : "Останется около ") + left(d) + " (+" + pct(d.margin) + ")";
 function calcList(d) {
   const dl = el("dl", "calc");
   [["Покупка", -d.buy_rub], ["Продажа", d.sell_rub], ["Доставка", -d.shipping_rub], ["Пошлина", -d.duty_rub], ["Размещение и реклама", -d.fees_rub],
     ["Запас на торг и брак", -d.reserve_rub], [d.clean ? "Разница" : "Останется", d.profit_rub]]
-    .filter(([, v]) => v).forEach(([k, v]) => dl.append(el("dt", null, k), el("dd", null, cash(v))));
+    .filter(([, v]) => v).forEach(([k, v]) => dl.append(el("dt", null, k), el("dd", null, v === d.profit_rub ? left(d) : cash(v))));
   return dl;
 }
 function costsPanel(names, redraw) {
@@ -504,6 +512,7 @@ function resellCard(x, first) {
   const size = (x.memory || "").replace("g", " ГБ").replace("t", " ТБ").replace("m", " МБ");
   if (size) c.append(el("p", "muted", "Сравнил одинаковые: " + size + "."));
   if (x.doubtful || d.margin >= 1) c.append(el("p", "tag warn", "Слишком выгодно. Открой объявления и проверь, что это один и тот же товар."));
+  if (home.last?.weight_guess && d.shipping_rub) c.append(el("p", "muted", "Вес посылки прикинул: " + String(home.last.weight_guess).replace(".", LANG === "ru" ? "," : ".") + " кг. Знаешь точнее, впиши в «Вес с упаковкой»."));
   if (d.route && d.shipping_rub) c.append(el("p", "muted", "Везёт: " + d.route + (d.days ? ", " + d.days + " дн." : "")));
   if (d.no_duty) c.append(el("p", "note", "Пошлину этой страны программа не знает. Впиши свой процент."));
   const more = el("details"); more.append(el("summary", null, "Как посчитано"), calcList(d)); c.append(more);
@@ -770,7 +779,7 @@ function renderHome(d) {
   const box = $("#home-result"); box.innerHTML = "";
   // рядом с оригиналом в выдаче попадаются копии: помечаем их, чтобы цена не читалась как оригинальная
   d.markets.forEach((m) => (m.items || []).forEach((i) => { i.copy = !!m.copy_rub && (i.price_rub || 0) <= m.copy_rub; }));
-  if (d.city && !$("#home-city").value.trim()) $("#home-city").value = d.city; // город взят из запроса
+  if (d.city && !$("#home-city").value.trim()) { $("#home-city").value = d.city; $("#home-city").dataset.auto = "1"; } // город взят из запроса: на следующий поиск не остаётся
   const found = d.markets.filter((m) => m.count), total = found.reduce((n, m) => n + m.count, 0), lost = missing(d);
   home.filter = startFilter(d); // от прошлого поиска ничего не остаётся
   if (!total) {
@@ -789,10 +798,11 @@ function renderHome(d) {
     if (lost) e.append(lost);
     if (d.city && d.cities.length) {
       const near = el("div", "examples"); near.append(el("span", null, "Есть в других местах:"));
-      d.cities.forEach((c) => near.append(button("", c, () => { $("#home-city").value = c; runSearch(); }))); e.append(near);
+      d.cities.forEach((c) => near.append(button("", c, () => { $("#home-city").value = c; delete $("#home-city").dataset.auto; runSearch(); }))); e.append(near);
     }
     box.append(e, watchBox(d)); return;
   }
+  if (d.price_unknown) box.append(el("p", "note", "Курса " + d.price_unknown + " нет, поэтому цена из запроса не учтена. Впиши её в фильтр ниже в рублях."));
   const typical = Object.fromEntries(found.map((m) => [m.source, m.median_rub]));
   if (d.mode === "resell") {
     live(box, ["shipping", "duty", "fees", "reserve"], () => {
@@ -1026,6 +1036,7 @@ $("#home-country").onchange = (e) => {
   home.picked = true; if (e.target.value !== home.country) forgetCountry(); setCountry(e.target.value); fillCatSources(); $("#cat-source").onchange(); if ($("#view-feed").classList.contains("active")) loadFeed();
   api("/api/settings", { method: "POST", body: JSON.stringify({ home: e.target.value }) }).catch((err) => { $("#home-status").textContent = "Страна не запомнилась: " + err.message; });
 };
+$("#home-city").addEventListener("input", (e) => { delete e.target.dataset.auto; });
 $("#home-city").onfocus = async () => {
   try { const names = await api("/api/cities?sources=" + chosen().join(",")); $("#city-list").replaceChildren(...names.map((n) => { const o = el("option"); o.value = n; return o; })); }
   catch (e) { console.warn(e); } // без подсказок город можно вписать руками

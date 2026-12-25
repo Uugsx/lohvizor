@@ -56,7 +56,7 @@ from .fx import Fx
 from .hidden import PAGE as FROM_PAGE
 from .hidden import seller_key
 from .http_client import Fetcher
-from .i18n import english_payload
+from .i18n import echo, english_payload
 from .models import Listing
 from .normalize import condition_kind, norm_text, published_slack, published_ts
 from .relay import Relay
@@ -265,7 +265,7 @@ def matches(sub: Any, item: Listing, fx: Fx) -> bool:
     if give and swap.anyone(sub["query"], give):
         if compare.stopped(item.title, split_words(sub["stop"])) or not compare.for_sale(item.title.lower()):
             return False
-    elif not compare.relevant(item.title, sub["query"], split_words(sub["stop"])):
+    elif not compare.relevant(item.title, sub["query"], split_words(sub["stop"]), year=compare.made(item)):
         return False
     if consoles.asked(sub["query"]) and (cost := fx.to_rub(item.price, item.currency)) \
             and not consoles.only([(item, cost)], sub["query"], compare.is_broken):
@@ -494,7 +494,7 @@ def _bare_price(text: str) -> re.Match[str] | None:
 def price_left(query: str) -> str:
     """Похожее на цену, которое разобрать не вышло: о нём говорим, а не отдаём пустую выдачу молча."""
     m = re.search(rf"(?<!\w)(?:до|от|не дороже|дешевле|under|below|up to)\s*[$€₽£]?\s*\d.*|\d[\d\s.,]*(?:{_M}|(?:{_CUR})(?!\w)).*", query, re.I)
-    return "" if not m or compare.split_year(query)[1] or re.fullmatch(r"\d{1,2}\s*[кk]", m[0].strip(), re.I) else m[0].strip()
+    return "" if not m or compare.split_years(query)[0] != query or re.fullmatch(r"\d{1,2}\s*[кk]", m[0].strip(), re.I) else m[0].strip()
 
 
 def split_price(text: str, default_cur: str = "RUB") -> tuple[str, tuple[float | None, float | None, str] | None]:
@@ -1251,7 +1251,7 @@ class Bot:
             try:
                 self.digest_tick()
             except Exception as exc:  # сводка не должна мешать слежению
-                print(f"сводка не собралась: {type(exc).__name__}: {exc}")
+                echo(f"сводка не собралась: {type(exc).__name__}: {exc}")
 
     def show_deals(self, chat: str) -> None:
         rows = [r for r in stock.rows(self.db, self.cfg.match.get("max_age_days")) if r["status"] != "dropped"]
@@ -1506,7 +1506,7 @@ class Bot:
             sent = self.tick(source)
             if sent:
                 self.hot.add(source)  # товар пошёл: дочитываем ленту, не ждём полный интервал
-                print(f"{time.strftime('%H:%M:%S')} {source}: отправлено {sent}")
+                echo(f"{time.strftime('%H:%M:%S')} {source}: отправлено {sent}")
             else:
                 self.hot.discard(source)
         except Exception as exc:  # обход не должен умирать молча
@@ -1536,7 +1536,7 @@ class Bot:
                 try:
                     self.reload_config()
                 except Exception as exc:
-                    print(f"настройки не перечитаны: {type(exc).__name__}: {exc}")
+                    echo(f"настройки не перечитаны: {type(exc).__name__}: {exc}")
                 now = time.monotonic()
                 wanted = self.wanted_sources()
                 for source in self.intervals:
@@ -1566,10 +1566,10 @@ class Bot:
                                               "allowed_updates": ["message", "callback_query"]}, timeout=35)
             if not res.get("ok"):
                 if res.get("error_code") in (401, 404):
-                    print("Telegram не принял токен: проверь TG_TOKEN")
+                    echo("Telegram не принял токен: проверь TG_TOKEN")
                     return 1
                 if res.get("error_code") == 409:
-                    print("getUpdates занят: запущен второй бот с этим токеном")
+                    echo("getUpdates занят: запущен второй бот с этим токеном")
                 time.sleep(5)
                 continue
             for upd in res["result"]:
@@ -1577,7 +1577,7 @@ class Bot:
                 try:
                     self.handle(upd)
                 except Exception as exc:
-                    print(f"команда не обработана: {type(exc).__name__}: {exc}")
+                    echo(f"команда не обработана: {type(exc).__name__}: {exc}")
 
 
 def announcer(cfg: Config) -> Callable[[str], None]:
@@ -1594,14 +1594,14 @@ def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
     tg_cfg = (cfg.notify or {}).get("telegram") or {}
     token = os.environ.get(tg_cfg.get("token_env") or "TG_TOKEN", "")
     if not token:
-        print("нет TG_TOKEN: настрой бота командой lohvizor setup")
+        echo("нет TG_TOKEN: настрой бота командой lohvizor setup")
         return 2
     chats = {str(c).strip() for c in cfg.bot.get("chat_ids") or []}
     chats |= set(split_words(os.environ.get(tg_cfg.get("chat_id_env") or "TG_CHAT", "")))
     tg = Telegram(token)
     bot = Bot(cfg, db, fetcher, fx, tg, chats)
     bot.show_commands()
-    print(f"бот запущен, чатов с доступом: {len(chats)}"
+    echo(f"бот запущен, чатов с доступом: {len(chats)}"
           + ("" if chats else ". Привязать чат: lohvizor setup"))
     stop = threading.Event()
     threading.Thread(target=bot.scan_loop, args=(stop,), daemon=True).start()
@@ -1611,7 +1611,7 @@ def run(cfg: Config, db: Db, fetcher: Fetcher, fx: Fx) -> int:
     try:
         return bot.poll_loop()
     except KeyboardInterrupt:
-        print("стоп")
+        echo("стоп")
         return 0
     finally:
         stop.set()

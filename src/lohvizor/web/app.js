@@ -52,7 +52,7 @@ async function api(path, opts = {}) {
 /* ---------- вкладки ---------- */
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
   const v = t.dataset.view; document.body.classList.toggle("pro", v === "market" || t.classList.contains("sub"));
-  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+  document.querySelectorAll(".tab").forEach((x) => { x.classList.toggle("active", x === t); if (x === t) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
   document.querySelectorAll(".view").forEach((s) => s.classList.toggle("active", s.id === "view-" + v));
   if (v === "feed") loadFeed();
   if (v === "market") loadCats();
@@ -339,6 +339,7 @@ async function openKnown() {
   home.redrawCat = null;
   const city = $("#cat-city").value.trim();
   catShown = { city, known: true };
+  catBusy(false);
   const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, "Из уже собранного: " + [srcTitle(catSource()), city].filter(Boolean).join(", "));
   box.replaceChildren(title, el("p", "muted", "считаю…"));
   try {
@@ -357,9 +358,12 @@ async function openKnown() {
 $("#cat-q").onkeydown = (e) => { if (e.key === "Enter") openCat(catSource()); };
 const catName = () => [catPick?.name, $("#cat-q").value.trim()].filter(Boolean).join(": ");
 function catReady(hint) { // раздел выбран, но сканируем только по кнопке: сперва дай вписать город
-  catRun++; home.redrawCat = catShown = null;
+  catBusy(false); catRun++; home.redrawCat = catShown = null;
   $("#cat-panel").replaceChildren(el("h2", null, catName()), el("p", "muted", hint));
 }
+let catJob = "";
+function catBusy(on) { if (catJob) haltJob(catJob); catJob = ""; $("#btn-cat").hidden = on; $("#btn-cat-halt").hidden = !on; } // прежний скан больше не нужен
+$("#btn-cat-halt").onclick = () => { catBusy(false); catReady("Остановил. Нажми «Сканировать», чтобы начать заново."); };
 async function openCat(key = catSource()) {
   home.redrawCat = catShown = null;
   const q = $("#cat-q").value.trim(), id = catPick?.id || null, name = catName();
@@ -367,14 +371,18 @@ async function openCat(key = catSource()) {
   const city = $("#cat-city").value.trim();
   catShown = { city };
   const box = $("#cat-panel"), run = ++catRun, title = el("h2", null, name + (city ? ", " + city : "")), line = el("p", "muted", "собираю объявления…");
+  catBusy(true);
   box.replaceChildren(title, line);
   let d;
   try {
     const jid = (await api("/api/section", { method: "POST", body: JSON.stringify({
       source: key, category_id: id, q, city, pages: Math.min(10, Math.max(1, Number($("#in-pages").value) || 5)) }) })).job;
+    if (run !== catRun) { haltJob(jid); return; } // остановили или открыли другое раньше, чем программа ответила
+    catJob = jid;
     d = (await watchJob(jid, (j) => { if (run === catRun && j.log.length) line.textContent = j.log.slice(-1)[0]; })).result;
-  } catch (e) { if (run === catRun) line.textContent = "Не получилось: " + e.message; return; }
+  } catch (e) { if (run === catRun) { catBusy(false); line.textContent = "Не получилось: " + e.message; } return; }
   if (run !== catRun) return; // уже открыли другой раздел
+  catBusy(false);
   if (!d.count) { line.textContent = "Объявлений нет. Попробуй другой город или раздел."; return; }
   saved("catGainRub", catLeast() || "");
   home.redrawCat = () => {
@@ -422,7 +430,7 @@ async function loadFeed() {
   if (state.category) p.set("category", state.category);
   const rows = await api("/api/listings?" + p);
   box.innerHTML = "";
-  if (!rows.length) { box.innerHTML = '<div class="empty">' + tr("С этих площадок ещё ничего не собрано.") + "</div>"; return; }
+  if (!rows.length) { box.innerHTML = '<div class="empty">' + tr(p.get("q") ? "Среди собранного такого нет. Напиши короче или найди это в «Поиске»." : "С этих площадок ещё ничего не собрано.") + "</div>"; return; }
   rows.forEach((r) => {
     const t = $("#tpl-card").content.firstElementChild.cloneNode(true);
     $(".dir-tag", t).textContent = srcTitle(r.source);
@@ -430,7 +438,7 @@ async function loadFeed() {
     const a = $(".title a", t); a.textContent = r.title; if (/^https?:/.test(r.url || "")) a.href = r.url; // не javascript:
     $(".meta", t).textContent = [r.city, { new: "новое", used: "б/у" }[r.cond], r.seller].filter(Boolean).join(" · ");
     const pin = el("div", "price in");
-    pin.innerHTML = rub(r.price_rub) + "<small>" + esc(uzs(r.price, r.currency)) + "</small>";
+    pin.innerHTML = (r.currency === shownCur() ? esc(plain(r.price, r.currency)) : rub(r.price_rub)) + (r.currency === shownCur() ? "" : "<small>" + esc(uzs(r.price, r.currency)) + "</small>");
     $(".prices", t).append(pin);
     const foot = $(".foot", t);
     const b = el("button", "mini ghost", "Открыть"); b.onclick = () => openOut(r.url);

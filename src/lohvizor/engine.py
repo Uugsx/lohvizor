@@ -5,7 +5,7 @@ import time
 from dataclasses import replace
 from typing import Any
 
-from . import flags, match, routes, sources
+from . import auto, flags, match, routes, sources
 from .compare import junk
 from .config import Config, Search
 from .db import Db, fresh_since
@@ -97,7 +97,7 @@ def best_deal(cfg: Config, db: Db, fx: Fx, title: str, price: float | None, curr
         if picked:
             sell = picked[0][0]
             deal = routes.best(price, currency, sell["price"], sell["currency"], source, target, fx,
-                               cfg.econ or {}, cfg.routes)
+                               cfg.econ or {}, cfg.routes, guess=auto.weigh(title))
             if deal:
                 found.append((deal, sell))
     return max(found, key=lambda x: x[0].profit_rub, default=None)
@@ -161,7 +161,8 @@ def pair_direction(cfg: Config, db: Db, fx: Fx, notifier: Notifier, search: Sear
         ]
         for cand, sc in match.pick(buy_row["title"], cands, min_score, max_pairs):
             deal = routes.best(buy_row["price"], buy_row["currency"], cand["price"],
-                               cand["currency"], buy_src, sell_src, fx, econ, cfg.routes)
+                               cand["currency"], buy_src, sell_src, fx, econ, cfg.routes,
+                               guess=auto.weigh(buy_row["title"] or ""))
             if not passes(deal, econ):
                 continue
             if gone and not db.has_pair(buy_row["uid"], cand["uid"]):
