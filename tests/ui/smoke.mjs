@@ -64,6 +64,10 @@ async function pet(w, d) {
   }
   w.pet.halt();
   check(!$("#mammoth .stuff, #mammoth .worn"), "предметы не убрались");
+  // живот набит, куч нет: в туалет один раз, дальше обычные дела, а не куча за кучей
+  Object.assign(w.pet.life, { belly: 60, piles: 0, food: 90, rest: 90, tipped: Date.now(), pooped: 0 });
+  const deeds = Array.from({ length: 40 }, () => w.pet.choose()); w.pet.life.tipped = 0;
+  check(deeds.filter((n) => n === "poop").length === 1 && new Set(deeds).size >= 10, "мамонт снова только какает: " + deeds.filter((n) => n === "poop").length + ", разных дел " + new Set(deeds).size);
   const before = w.pet.life.piles;
   w.pet.acts.poop.done();
   check(d.querySelectorAll(".pile").length === before + 1, "кучи нет");
@@ -590,6 +594,10 @@ async function night() {
   const sums = w.eval(`home.rates = { RUB: 1, UZS: 1 / 155 }; home.cur = "UZS"; [leftText({ clean: true, buy_rub: 29097, sell_rub: 37935, profit_rub: 8838, margin: .3 }), cash(29097), cash(37935)]`)
     .map((s) => Number(s.replace(/\(.*/, "").replace(/\D/g, "")));
   check(sums[0] === sums[2] - sums[1], "103: разница не сходится: " + sums);
+  // 190: «сегодня» и «вчера» по календарю
+  const at = (days, h) => { const x = new Date(); x.setDate(x.getDate() - days); x.setHours(h, 0, 0, 0); return x; }, pad = (n) => String(n).padStart(2, "0"), ymd = (x) => [x.getFullYear(), pad(x.getMonth() + 1), pad(x.getDate())].join("-");
+  const dated = [at(1, 23).toISOString(), at(0, 0).toISOString(), ymd(at(0, 12)), ymd(at(1, 12)), at(3, 23).toISOString()].map((v) => w.eval(`ago({ published_at: ${JSON.stringify(v)} })`));
+  check(dated.join() === "вчера,сегодня,сегодня,вчера,3 дня назад", "190: " + dated);
   // 73, 87: цену не поняли или нет курса
   const hint = w.eval(`renderHome({ ...home.last, markets: [], links: [], cities: [], price_left: "до 4,5" }); $("#home-result").textContent`);
   check(/Не понял цену «до 4,5»/.test(hint), "73: нет подсказки о цене");

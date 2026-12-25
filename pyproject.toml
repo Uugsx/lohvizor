@@ -24,7 +24,7 @@ dependencies = [
   "curl_cffi>=0.7",
   "fastapi>=0.110",
   "lxml>=5.0",
-  "Pillow>=10.1",
+  "Pillow>=10.1,<14",
   "pydantic>=2.6",
   "PyYAML>=6.0",
   "pywebview>=6.2; sys_platform == 'darwin' or sys_platform == 'win32'",

@@ -1,6 +1,6 @@
 /* Мамонт живёт сам: ест, спит, какает, танцует. Действие описано данными: что сказать, что нарисовать, чем двигать.
    by: предметы рядом (стоят на месте), worn: предметы на нём (двигаются вместе с ним), pose: замереть так, move: повторять. */
-const MAX_PILES = 4;
+const MAX_PILES = 2, FULL = 3, TOILET = 45 * 60e3; // живот не копит впрок, а в туалет не чаще раза в 45 минут: иначе других дел не видно
 const INK = "#15140c", FUR = "#6b3a1e", DARK = "#4a2612", RED = "#dd2c1a", WATER = "#2f7fd1", GRASS = "#3d8b37", COIN = "#f0a000", BONE = "#fff3d6";
 const dot = (x, y, r, fill, line = "") => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"${line && ` stroke="${line}" stroke-width="2"`}/>`;
 const shape = (d, fill) => `<path d="${d}" fill="${fill}"/>`;
@@ -121,12 +121,13 @@ const beast = $("#mammoth"), BODY = beast.querySelector("svg"), CALM = window.ma
 const PARTS = { me: [beast], body: [BODY], trunk: [...BODY.querySelectorAll(".trunk")], tail: [...BODY.querySelectorAll(".tail")], ear: [...BODY.querySelectorAll(".ear")],
   legs: [...BODY.querySelectorAll(".leg")], legsA: [...BODY.querySelectorAll(".leg.a")], legsB: [...BODY.querySelectorAll(".leg.b")],
   hind: [BODY.querySelectorAll(".leg.a")[1]], front: [BODY.querySelectorAll(".leg.b")[1]] };
-const life = { food: 70, rest: 80, joy: 70, belly: 0, piles: 0, cleaned: 0, born: Date.now(), at: Date.now(), tipped: 0 };
+const life = { food: 70, rest: 80, joy: 70, belly: 0, piles: 0, cleaned: 0, born: Date.now(), at: Date.now(), tipped: 0, pooped: Date.now() };
 try { Object.entries(JSON.parse(localStorage.getItem("mammoth")) || {}).forEach(([k, v]) => { if (k in life && Number.isFinite(v)) life[k] = v; }); } catch { /* запись испорчена: начинаем заново */ }
 const level = (v) => Math.max(0, Math.min(100, v));
 function age() { // пока программа закрыта, он тоже живёт: голодает и скучает, но отсыпается
   const hours = Math.max(0, Date.now() - life.at) / 36e5;
   life.food = level(life.food - hours * 7); life.joy = level(life.joy - hours * 5); life.rest = level(life.rest + (hours > 1 ? hours * 9 : -hours * 5));
+  life.belly = Math.min(FULL, life.belly);
   life.piles = Math.max(0, Math.min(MAX_PILES, Math.floor(life.piles))); life.at = Date.now();
 }
 function save() { try { localStorage.setItem("mammoth", JSON.stringify(life)); } catch { /* память закрыта: живёт до перезагрузки */ } }
@@ -157,14 +158,14 @@ function play(name, loud) {
   actTimer = setTimeout(() => finish(a), a.s * 1000);
 }
 function finish(a) {
-  for (const k in a.give) life[k] = k === "belly" ? Math.max(0, life.belly + a.give[k]) : level(life[k] + a.give[k]);
+  for (const k in a.give) life[k] = k === "belly" ? Math.max(0, Math.min(FULL, life.belly + a.give[k])) : level(life[k] + a.give[k]);
   halt(); const said = a.done?.(); if (!said) say("");
   save(); meters(); plan(said ? 7000 : 0);
 }
 function choose() { // сначала нужда, потом настроение: каждое дело из мешка по разу, чтобы не повторяться
   const kind = (k) => any(Object.keys(ACTS).filter((n) => ACTS[n].kind === k)), hour = new Date().getHours(), night = hour >= 23 || hour < 6;
   if (TIPS && ++sinceBeg >= BEG_EVERY && Date.now() - life.tipped > FED_FOR) { sinceBeg = 0; return kind("beg"); }
-  if (life.belly >= 2 && life.piles < MAX_PILES) return "poop";
+  if (life.belly >= 2 && life.piles < MAX_PILES && Date.now() - life.pooped > TOILET) { life.pooped = Date.now(); return "poop"; }
   if (life.food < 25 && Math.random() < .6) return kind("eat");
   if ((life.rest < 20 || night) && Math.random() < .5) return "sleep";
   if (!bag.length) bag = Object.keys(ACTS).filter((n) => n !== "poop" && ACTS[n].kind !== "beg").sort(() => Math.random() - .5);
@@ -270,7 +271,7 @@ new MutationObserver(() => {
 }).observe($("#home-status"), { attributes: true, attributeFilter: ["class"] });
 document.addEventListener("visibilitychange", () => { if (document.hidden) { if (act) { halt(); say(""); } save(); } else { age(); plan(); } });
 
-window.pet = { acts: ACTS, life, play, halt };
+window.pet = { acts: ACTS, life, play, halt, choose };
 age(); piles(); meters(); save(); plan(-2500);
 
 /* ---------- Новый год ---------- */

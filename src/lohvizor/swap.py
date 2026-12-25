@@ -21,7 +21,7 @@ from .db import Db, fresh_since
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
-from .normalize import norm_text, published_ts
+from .normalize import is_car, norm_text, published_ts
 from .relay import Relay
 
 LIMIT = 60        # объявлений на один запрос: их до восьми на площадку
@@ -95,6 +95,10 @@ def usual(items: flip.Items, title: str, loose: bool = True) -> dict[str, Any] |
         near = [p for p in items if goods.same(p[0].title, goods.squash(p[0].title), model)]
     if len(near) < MIN_PRICES and loose:
         near = [p for p in items if compare.relevant(p[0].title, title, [])]
+    if len(near) < MIN_PRICES and loose and is_car(title):  # год чаще в отдельном поле, соседний год почти в ту же цену
+        name, year = compare.exact_year(title)
+        near = [p for p in items if compare.relevant(p[0].title, name, []) and p[1] >= compare.CAR_FLOOR
+                and (not year or any(abs(y - year) <= 1 for y in compare.title_years(p[0].title) or [compare.made(p[0])]))]
     near = compare.drop_outliers(flip.sound(near))
     size, exact = flip.memory(title), False
     if size and len(same := [p for p in near if flip.memory(p[0].title) == size]) >= MIN_PRICES:

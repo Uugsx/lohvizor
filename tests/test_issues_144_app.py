@@ -163,3 +163,9 @@ def test_177_help_and_empty(bot):
     for text in ("/swap", "до 5 млн", "/swap 128"):
         bot.handle({"message": {"chat": {"id": test_bot.CHAT}, "text": text}})
     assert bot.db.conn.execute("SELECT COUNT(*) c FROM subs").fetchone()["c"] == before
+
+
+def test_151_car_is_priced_by_neighbour_years():
+    cars = [(lot(n, title, 800_000 + n, raw={"year": year}), 800_000.0 + n) for n, (title, year) in enumerate([("Cobalt 1 позиция", 2020), ("Кобальт 2021 автомат", 0), ("Cobalt sotiladi", 2019), ("Cobalt 2012", 0), ("Cobalt full", 2025)])]
+    cars += [(lot(90, "Cobalt 2020 колёса", 5_000), 5_000.0)]
+    assert swap.usual(cars, "Chevrolet Cobalt 2020")["count"] == 3 and swap.usual(cars[:2], "Chevrolet Cobalt 2020") is None

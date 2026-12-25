@@ -68,7 +68,7 @@ _LEAD = re.compile(r"^[\s,:–-]*(?:(?:ham|[хҳ]ам|bor|бор|бар|есть
 # «iPhone 15 ga», «kurtkaga», «noutbukka»: узбекское «на что»
 _DATIVE = re.compile(r"^(?P<to>[^.!\n]{1,70}?)\s*(?:lari|model\w*?)?(?:(?<!\byo)(?<!\bve)(?<!\bme)(?<!\bse)ga|га|(?<=k)ka|(?<=q)qa|(?<=к)ка|(?<=қ)қа)(?!\w)", re.I)
 _TAKE = re.compile(r"^\W*(?P<to>[^.!\n]{2,60}?)\s+(?:ham\s+|[хҳ]ам\s+)?(?:ol[ai]man|olamiz|ол[аи]ман|оламиз)(?!\w)", re.I)
-_GA = re.compile(r"(?:(?<=[\w+])\s+(?:ga|га|ka|ка|qa|қа)|(?<=[a-z\d]{3})(?<!\byo)(?<!\bve)(?<!\bme)(?<!\bse)ga)(?=\s*(?:$|[,/;]|yoki|ёки|ham|[хҳ]ам|va\s|ва\s|или))", re.I)
+_GA = re.compile(r"(?:\s+(?:lar?|лар?)(?:\s?(?:ga|га))?|(?<=[\w+])\s+(?:ga|га|ka|ка|qa|қа)|(?<=[a-z\d]{3})(?<!\byo)(?<!\bve)(?<!\bme)(?<!\bse)ga)(?=\s*(?:$|[,/;]|yoki|ёки|ham|[хҳ]ам|va\s|ва\s|или))", re.I)
 _UZ_ROOT = re.compile(r"obmen|almash|ayirb|айирб|алмаш|алиш|alish", re.I)
 _UZ_END = re.compile(r"[\s,]+(?:(?:ham|[хҳ]ам|bor|бор|bo.?lsa|б[уў]лса|kerak|керак|ol[ai]man|ол[аи]ман|almash\w*|алмаш\w*|obmen\w*|qilaman|[кқ]иламан|qiziq\w*|[кқ]изи[кқ]\w*)[\s,]*)+$", re.I)
 _NUM = r"[\d][\d\s.,]*(?:mln|млн|миллион\w*|ming|минг|тыс\w*|k(?!\w)|к(?!\w))?\s*(?:\$|so.?m|с[уў]м|usd|у\.?\s?е\.?)?"

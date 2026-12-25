@@ -275,3 +275,126 @@ def test_113_edges():
     assert flip.market_prices(goods_ + shop) == [100.0] * 5 and flip.market_prices(goods_[:4] + shop) == [100.0] * 4 + [900.0]
     for price, stub in ((649.0, False), (19.0, True), (21.0, False)):
         assert flip.stub(Listing("olx", "1", "x", "u", price), price, 1000.0, flip.STUB) == stub
+
+
+# 93: ветки, до которых тесты раньше не доходили
+def pages(source, per_page, make, monkeypatch=None):
+    """Площадка из двух страниц: (сколько страниц спросили, что отдала)."""
+    from types import SimpleNamespace
+    asked = []
+
+    def get(url, **kw):
+        asked.append(url)
+        start = (len(asked) - 1) * per_page
+        return SimpleNamespace(text=make(range(start, start + per_page)), json=lambda: None)
+    return asked, SimpleNamespace(get=get, get_json=lambda url, **kw: json.loads(get(url).text))
+
+
+def test_93_ebay_api(monkeypatch):
+    from lohvizor.sources import ebay, simple_search
+    monkeypatch.setenv(ebay.TOKEN_ENV, "test")
+
+    def make(numbers):
+        cards = [{"itemId": f"v1|{n}", "itemWebUrl": f"https://www.ebay.com/itm/{n}", "title": f"iPhone 13 {n}", "price": {"value": "300.5", "currency": "usd"}, "condition": "Used",
+                  "image": {"imageUrl": "https://x/1.jpg"}, "additionalImages": [{"imageUrl": "https://x/2.jpg"}, None], "seller": {"username": "bob", "sellerAccountType": "BUSINESS"},
+                  "itemLocation": {"country": "US"}} for n in numbers]
+        return json.dumps({"itemSummaries": ["мусор", {"title": "без ссылки"}, *cards]})
+    asked, fetcher = pages("ebay", 50, make)
+    found = list(ebay.fetch(fetcher, simple_search("ebay", "iphone 13", 70)))
+    first = found[0]
+    assert len(found) == 70 and len(asked) == 2 and "offset=50" in asked[1]
+    assert (first.price, first.currency, first.condition, first.seller, first.is_business, first.region, len(first.images)) == (300.5, "USD", "Used", "bob", True, "US", 2)
+    asked.clear()
+    seen = simple_search("ebay", "iphone 13", 200)
+    seen.known, seen.stop_after = lambda item: True, 5
+    assert len(list(ebay.fetch(fetcher, seen))) == 50 and len(asked) == 1  # всё знакомо: следующую страницу не берём
+    assert ebay._num({"value": "дорого"}) is None and ebay._num("5") is None
+
+
+@pytest.mark.parametrize("name", ["vinted", "mvideo"])
+def test_93_reader_sites_page_by_page(name, monkeypatch):
+    from types import SimpleNamespace
+
+    from lohvizor.sources import mvideo, simple_search, vinted
+    site = {"vinted": vinted, "mvideo": mvideo}[name]
+    asked = []
+
+    def page(*a, **k):
+        asked.append(1)
+        return SimpleNamespace(text="страница"), ""
+    monkeypatch.setattr(vinted.access, "ask", lambda *a, **k: ("страница", asked.append(1)))
+    fetcher = SimpleNamespace(get=lambda *a, **k: page()[0])
+    monkeypatch.setattr(site, "parse", lambda text, **k: [Listing(name, f"{len(asked)}-{n}", "iPhone 13", "u", 100.0) for n in range(24)])
+    search = simple_search(name, "iphone 13", 30)
+    assert len(list(site.fetch(fetcher, search))) == 30 and len(asked) == 2
+    asked.clear()
+    search.limit, search.known, search.stop_after = 90, lambda item: True, 3
+    assert len(list(site.fetch(fetcher, search))) == 24 and len(asked) == 1
+    monkeypatch.setattr(site, "parse", lambda text, **k: [])
+    assert list(site.fetch(fetcher, search)) == []
+
+    def fail(*a, **k):
+        raise RuntimeError("закрыто")
+    monkeypatch.setattr(vinted.access, "ask", fail)
+    fetcher.get = fail
+    with pytest.raises(RuntimeError, match=name):
+        list(site.fetch(fetcher, search))
+
+
+@pytest.mark.parametrize("system", ["linux", "win32", "darwin"])
+def test_93_update_is_prepared(system, tmp_path, monkeypatch):
+    import os
+
+    from lohvizor import upgrade
+    app, file, ran = tmp_path / "Lohvizor.AppImage", tmp_path / "new.bin", []
+    app.write_text("старая", encoding="utf-8")
+    monkeypatch.setattr(upgrade.sys, "platform", system)
+    monkeypatch.setattr(upgrade, "target", lambda: app)
+    monkeypatch.setattr(upgrade, "spawn", ran.append)
+    monkeypatch.setattr(upgrade, "unpack_mac", lambda *a: tmp_path / "new.app")
+    monkeypatch.setattr(upgrade, "download", lambda *a: file.write_text("новая", encoding="utf-8") and file)
+    for name in ("LV_EXE", "LV_SETUP", "LV_NOTE"):
+        monkeypatch.setenv(name, "")
+    (tmp_path / "update").mkdir()
+    (tmp_path / "update" / upgrade.STUCK).touch()
+    with pytest.raises(upgrade.UpgradeError):
+        upgrade.prepare("https://x/a", "", "9.9.9", tmp_path, lambda text: None)
+    install = upgrade.prepare("https://x/a", "0" * 64, "9.9.9", tmp_path, lambda text: None)
+    assert not ran and not upgrade.stuck(tmp_path)  # старая отметка снята, а запускается всё только последним шагом
+    install()
+    note = str(tmp_path / "update" / upgrade.STUCK)
+    assert note in ran[0] or os.environ["LV_NOTE"] == note
+    monkeypatch.undo()
+
+
+def test_93_what_to_replace(tmp_path, monkeypatch):
+    from lohvizor import upgrade
+    assert upgrade.target() is None  # из исходников обновляться нечему
+    app = tmp_path / "Lohvizor.AppImage"
+    app.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(upgrade.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(upgrade.sys, "platform", "linux")
+    monkeypatch.setenv("APPIMAGE", str(app))
+    assert upgrade.target() == app
+    monkeypatch.setenv("APPIMAGE", str(tmp_path / "нет"))
+    assert upgrade.target() is None
+    monkeypatch.setattr(upgrade.sys, "platform", "win32")
+    monkeypatch.setattr(upgrade.sys, "executable", str(app))
+    assert upgrade.target() is None
+    (tmp_path / "unins000.exe").touch()
+    assert upgrade.target() == app
+
+
+def test_163_docs_know_the_swap():
+    from pathlib import Path
+    docs = Path(__file__).parent.parent / "docs"
+    api, bot_doc = (docs / "API.md").read_text(encoding="utf-8"), (docs / "BOT.md").read_text(encoding="utf-8")
+    assert all(x in api for x in ("/api/swap`", "/api/swap/recount", "`swap` в `POST`")) and "/swap" in bot_doc
+
+
+def test_115_pillow_has_an_upper_bound():
+    import tomllib
+    from pathlib import Path
+    text = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8"))
+    need = [d for group in [text["project"]["dependencies"], *text["project"].get("optional-dependencies", {}).values()] for d in group if d.lower().startswith("pillow")]
+    assert need and all("<" in d for d in need)

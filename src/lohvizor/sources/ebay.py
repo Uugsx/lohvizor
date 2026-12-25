@@ -56,19 +56,20 @@ def _text(node: Any, *keys: str) -> str:
 def parse(data: dict[str, Any]) -> list[Listing]:
     out = []
     for item in data.get("itemSummaries") or []:
+        if not isinstance(item, dict):
+            continue
         url = str(item.get("itemWebUrl") or "")
         if not url:
             continue
         price = item.get("price") or {}
-        images = [str(i.get("imageUrl") or "") for i in (item.get("image") and [item["image"]] or [])]
-        images += [str(i.get("imageUrl") or "") for i in item.get("additionalImages") or []]
+        images = [str(i.get("imageUrl") or "") for i in [item.get("image"), *(item.get("additionalImages") or [])] if isinstance(i, dict)]
         listing = Listing(
             source=SOURCE, ext_id=str(item.get("itemId") or url.rsplit("/", 1)[-1]),
             title=str(item.get("title") or "").strip(), url=url, price=_num(price),
             currency=(_text(price, "currency") or CURRENCY).upper(),
             city=_text(item.get("itemLocation"), "city"),
             region=_text(item.get("itemLocation"), "country"),
-            condition=_text(item.get("condition"), "condition"),
+            condition=_text(item, "condition"),  # в API это строка: «Used»
             seller=_text(item.get("seller"), "username"),
             is_business=_text(item.get("seller"), "sellerAccountType") == "BUSINESS",
             images=[i for i in images if i], raw={"id": item.get("itemId")})

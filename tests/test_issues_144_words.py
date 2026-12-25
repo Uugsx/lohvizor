@@ -50,6 +50,7 @@ def test_146_for_money_is_not_a_swap(text):
     ("Obmen iPhone 15 ga ustiga beraman", "iPhone 15"), ("Obmenga xbox ham oliman", "xbox"), ("Обмен на ps5 + доплата", "ps5"), ("Обмен баш на баш", ""),
     ("Obmen ham bor, 14 pro ga", "14 pro"), ("Obmen qilaman pristavkaga", "pristavka"), ("Obmen bor ustiga 1.5 mln beraman iphone 15 ga", "iphone 15"),
     ("Обмен на айфон, сверху дам 300 тыс", "айфон"), ("Обмен на ps5 +500$", "ps5"),
+    ("Obmen bor Iphone va Samsung S laga", "Iphone va Samsung S"), ("obmen 14 pro / max larga", "14 pro / max"),
 ])
 def test_147_tails_are_not_wishes(text, wants):
     offer = read(text, "Диван угловой")
