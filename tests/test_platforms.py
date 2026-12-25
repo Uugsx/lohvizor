@@ -381,7 +381,7 @@ def test_world_urls_and_price_filter():
         search = sources.simple_search(key, "iphone 13 & co", 10, price_max=100)
         if site.rows is sources.world.schema:
             assert list(sources.world.fetch(Net(), search, site)) == []  # 2500 дороже предела
-        assert "{" not in site.url.format(q="", path="", under="")
+        assert "{" not in site.url.format(q="", path="", under="", more="")
     assert all(" " not in u and "& co" not in u for u in asked)
 
 
@@ -447,7 +447,7 @@ def test_compare_and_watch_by_city(web, monkeypatch):
     assert ("olx", compare.DEEP_LIMIT, 4) in asked
     assert [m["city"] for m in data["markets"]] == [False, False, True]
     data = compare.run(app.cfg, app.db, app.fx, None, None, "iphone 13", ["kleinanzeigen", "finn"], city="Berlin")
-    assert ("kleinanzeigen", compare.CITY_LIMIT, None) in asked
+    assert ("kleinanzeigen", compare.DEEP_LIMIT, None) in asked
     assert {x["city"] for x in data["markets"][0]["items"]} == {"Berlin"}
     assert [m["city"] for m in data["markets"]] == [True, False]
     assert set(data["cities"]) == {"Berlin", "Hamburg"}

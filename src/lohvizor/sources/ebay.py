@@ -18,6 +18,7 @@ from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
 from .bypass import get_text
+from .common import leaf
 
 SOURCE = "ebay"
 CURRENCY = "USD"
@@ -77,7 +78,8 @@ def parse(data: dict[str, Any]) -> list[Listing]:
     return out
 
 
-SEARCH = "https://www.ebay.com/sch/i.html?_nkw={q}&_sacat=0&_sop=10"
+SEARCH = "https://www.ebay.com/sch/i.html?_nkw={q}&_sacat=0&_sop={sort}"
+NEWEST, BEST = 10, 12  # порядок выдачи: новые и самые подходящие
 _SHOP = "Shop on eBay"  # заглушка вместо товара в рекламных карточках
 _ID = re.compile(r"/itm/(\d{6,})")
 _MONEY = re.compile(r"\d[\d\s.,]*")
@@ -145,6 +147,7 @@ def fetch(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
 
 
 def fetch_html(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
-    """Без ключа: открытая выдача через переводчик, одна страница."""
-    html = get_text(fetcher, SEARCH.format(q=quote(search.query)))
-    yield from parse_html(html)[:max(1, search.limit)]
+    """Без ключа: открытая выдача через переводчик, страница новых. Среди них много чехлов и чужих
+    моделей, поэтому, когда просят больше (search.pages), добавляем страницу самых подходящих."""
+    yield from leaf(lambda n: parse_html(get_text(fetcher, SEARCH.format(q=quote(search.query), sort=NEWEST if n == 1 else BEST))),
+                    search, last=2)

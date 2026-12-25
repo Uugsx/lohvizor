@@ -33,7 +33,7 @@ _BODY = re.compile(rf"\w*(?:{_CONSOLE})\w*|(?<!\w)(?:slim|слим|fat|фат|cf
 # игры и аксессуары на языках площадок; «игровая консоль» и «žaidimų konsolė» сюда не попадают
 _THING = re.compile(
     r"(?<!\w)(?:"
-    rf"(?:gr[ay]|gier|games?|игр[аыу]?|гра|ігр[аи]|žaidim\w*|zaidim\w*|spēl\w*|spel(?:en|let)?|spiele?|mäng\w*|peli\w*|jeux?"
+    rf"(?:gr[ay]|gier|games?|игр[аыу]?|гра|ігр[аи]|žaidim\w*|zaidim\w*|spēl\w*|spel(?:en|let)?|spiele?|mäng\w*|peli(?!konsol)\w*|jeux?"
     rf"|juegos?|giochi|gioco|jogos?|hra|hry|játék\w*|joc(?:uri)?|o['ʻ‘’]?yin\w*|ойын\w*)(?!\w)(?!\s+(?:{_CONSOLE}))"
     r"|controllers?|controll?er\w*|kontroll?er\w*|контроллер\w*|gamepad\w*|геймпад\w*|джой\w*|joy-?(?:stick|con)\w*|dżojstik\w*"
     r"|controls?|controles?|comandos?|ventila[dt]or\w*|вентилятор\w*|fridge|micro\s?sd|sandisk|memory\s+card|wheel|amiibo|arcade\s+stick|диски|disky|płyt[ay]|dual\s?(?:sense|shock)\w*|дуал\s?(?:сенс|шок)\w*|pad(?:y|a|ów|s)?|pultel\w*|pult\w*|пульт\w*|ohjai\w*|manette\w*|mando\w*|ovlada\w*"

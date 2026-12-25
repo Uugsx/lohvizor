@@ -39,6 +39,7 @@ LIMIT = 50
 CITY_LIMIT = 200   # город отбираем сами: берём больше, чтобы хоть что-то осталось
 AVITO_LIMIT = 300  # больше шести страниц Avito не листаем
 DEEP_LIMIT = 400   # OLX листаем дальше, пока подходящих мало: среди «iphone 16» почти все Pro
+PAGES = 4          # и остальные площадки: столько страниц, если подходящих мало
 DEEP_SECONDS = 40  # но не дольше этого: площадку ждут остальные. На медленной сети за 25 с успевали одну-две страницы из шести
 SHOW = 40          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
 SHOP_FRESH = 86400  # старее суток цены магазина не показываем
@@ -55,7 +56,7 @@ TOO_GOOD = 1.0     # маржа от 100% почти всегда значит, 
 ACCESSORIES = ("макет", "амбушюр", "чехол", "чехл", "стекло", "запчаст", "дисплей", "шлейф", "копия", "ремонт", "коробка от",
                "etui", "szkło", "hülle", "schutz", "case", "cover", "husa", "folie",
                "capa", "pelicula", "калъф", "протектор", "backcover", "defekt", "uszkodzon", "funda", "coque", "custodia", "hoesje", "skal", "deksel", "tok ", "maska", "obal", "baterija", "οθόνη",
-               "bontott", "ケース", "フィルム", "케이스", "كفر", "جراب", "ốp lưng", "for parts", "i buy", "we buy",
+               "bontott", "ケース", "フィルム", "케이스", "كفر", "جراب", "ốp lưng", "for parts", "disc drive only", "disk drive only", "i buy", "we buy",
                "cash for", "аккаунт", "подписк", "аренд", "прокат", "сдаю ", "сдам ", "сдает", "сдаёт", "сдаем", "сдаём",
                "аналог ", "совместим", "для кукол", "кукольн", "для куклы",
                "правый наушник", "левый наушник", "правый или левый", "дача", "dacha", "ijara", "посуточно",  # жильё, где приставка входит в удобства
@@ -146,11 +147,15 @@ def made_for(title: str, query: str) -> bool:
 
 # «iPhone 13 + чехол», «mit Hülle», «со стеклом и чехлом»: чехол в придачу к телефону;
 # «без ремонта», «не ремонтировался»: про сам телефон. Такие слова аксессуаром не считаем
-_BUNDLED = re.compile(r"(?:\+|&|(?<!\w)(?:и|с|со|без|не|mit|inkl|incl|with|and|und|ohne|kein\w*|no|plus|nicht|not|nie|pas|non|niet|в\s+комплекте))"
-                      r"[\s.,:]*$")
+_BUNDLED = re.compile(r"(?:(?:\+|&|(?<!\w)(?:и|с|со|без|не|mit|inkl|incl|with|and|und|ohne|kein\w*|no|plus|nicht|not|nie|pas|non|niet|в\s+комплекте))"
+                      r"[\s.,:]*"
+                      # «+ 2 Hüllen», «med MagSafe-deksel», «med blått skal»: между ними число или одно слово
+                      r"|(?:\+|&)\s*\d\s+|(?<!\w)(?:mit|med|with|avec|con|com|met)\s+(?:\d\s+)?(?:[^\W\d][\w]*[\s-]+)?)$")
+_LISTED = re.compile(r"\w*\s*[,/&+]\s*(?:[^\W\d]\w*\s+)?$")  # «+ Hülle, Folie»: перечисление после чехла в придачу
+_FIRST = re.compile(r"^\W*(?:original\w*\s+|oryginaln\w+\s+)?(?:display|wy[śs]wietlacz|ekran|ecran|écran|bildschirm|sk[äæj]rm|skjerm|näyttö|obrazovka|pantalla|schermo)(?!\w)")
 _AFTER = re.compile(r"^\w*[\s,]*(?:в\s+подарок|подарок|бесплатно|в\s+комплекте|цел|без\s+цара|не\s+бит|не\s+разбит"
                     r"|(?:\w+\s+)?(?:треснут|треснул|разбит|лопнут|поцарапа|бит(?:ое|ый|ая)(?!\w)|с\s+трещин|в\s+трещин)"
-                    r"|ok(?!\w)|intakt|gratis|free|inclusive|included|dazu)")
+                    r"|付|ok(?!\w)|intakt|gratis|free|inclusive|included|dazu)")
 
 
 @functools.lru_cache(maxsize=256)
@@ -196,12 +201,17 @@ def accessory(title: str, query: str) -> bool:
     """Чехол, стекло, запчасть к товару из запроса, если запрос не про них самих."""
     low = title.lower()
     rx = _accessory_rx(query.lower())
+    extra = -1  # где кончилось последнее слово «в придачу»
     for m in rx.finditer(low) if rx else ():
-        if _BUNDLED.search(low[max(0, m.start() - 16):m.start()]) or _AFTER.match(low[m.end():m.end() + 30]):
+        if (_BUNDLED.search(low[max(0, m.start() - 32):m.start()]) or _AFTER.match(low[m.end():m.end() + 30])
+                or (extra >= 0 and _LISTED.fullmatch(low[extra:m.start()]))):
+            extra = m.end()
             continue  # чехол в придачу или «без ремонта»: объявление про сам товар
-        if low[:m.start()].endswith(", ") and (low.count(",", 0, m.start()) > 2 or _DETAILS.search(low[:m.start()])):
+        if re.search(r", (?:защитн\w+ )?$", low[:m.start()]) and (low.count(",", 0, m.start()) > 2 or _DETAILS.search(low[:m.start()])):
             continue  # Lalafo: «iPhone 13, Б/у, 128 ГБ, Белый, Чехол»: комплект перечислен через запятую
         return True
+    if (screen := _FIRST.match(low)) and not _FIRST.match(query.lower()) and not re.match(r"\W*\d+\s*(?:%|hz|гц)", low[screen.end():]):
+        return True  # «Display iPhone 13», «Wyświetlacz LCD do iPhone 13»: экран на замену
     if (work := _SERVICE_LOT.match(low)) and not re.search(rf"(?<!\w){work[1][:5]}", query):
         return True  # «Замена стекла iPhone 13», «Шнурки Nike»
     if (kind := _FOR_BIKE.match(low)) and "велосипед" in query and "велосипед" not in low[kind.end():] and not re.search(rf"(?<!\w){kind[1][:4]}", query):
@@ -569,12 +579,13 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         city = town(key)
         native = cities.city_id(city, key)
         local = not native and cities.filters(city, key)
-        paged = key in OLX_SITES
+        paged = key in OLX_SITES or key in sources.LEAFED
         first = CITY_LIMIT if local or deep else LIMIT
         if key == "avito" and (local or deep):
             first = AVITO_LIMIT  # незнакомый город отбираем сами, а для перепродажи чем больше цен, тем точнее обычная
         search = sources.simple_search(key, query, DEEP_LIMIT if paged else first, city_id=native,
                                        city=cities.latin(city))
+        search.pages = PAGES
         channel = cfg.avito_channel
         if channel == "auto" and not cfg.proxies:
             channel = "relay"

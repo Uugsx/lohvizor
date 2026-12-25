@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
-from .common import HTML_HEADERS, central_europe, day_time, price_text
+from .common import HTML_HEADERS, central_europe, day_time, leaf, price_text
 
 SOURCE = "kleinanzeigen"
 CURRENCY = "EUR"
@@ -67,4 +67,10 @@ def fetch(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
                 item.region = search.city  # в карточке только район: «13585 Spandau»
                 yield item
             return
-    yield from parse(fetcher.get(url_for(search), headers=HTML_HEADERS).text)[:search.limit]
+    first = url_for(search)
+
+    def sheet(n: int) -> list[Listing]:
+        url = first if n == 1 else first.replace("/s-", f"/s-seite:{n}/", 1)
+        return parse(fetcher.get(url, headers=HTML_HEADERS).text)
+
+    yield from leaf(sheet, search)

@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
-from .common import HTML_HEADERS, day_time, price_text
+from .common import HTML_HEADERS, day_time, leaf, price_text
 
 SOURCE = "listam"
 CURRENCY = "AMD"
@@ -37,5 +37,8 @@ def parse(html: str) -> list[Listing]:
 
 
 def fetch(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
-    html = fetcher.get(f"{SITE}/ru/category", params={"q": search.query}, headers=HTML_HEADERS).text
-    yield from parse(html)[:search.limit]
+    def page(n: int) -> list[Listing]:
+        params = {"q": search.query, **({"pg": str(n)} if n > 1 else {})}
+        return parse(fetcher.get(f"{SITE}/ru/category", params=params, headers=HTML_HEADERS).text)
+
+    yield from leaf(page, search)

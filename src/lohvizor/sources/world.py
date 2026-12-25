@@ -18,7 +18,7 @@ from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
 from . import access
-from .common import HTML_HEADERS, price_text
+from .common import HTML_HEADERS, leaf, price_text
 
 Rows = Iterator[dict[str, Any]]
 _NEXT = re.compile(r'id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.S)
@@ -40,6 +40,8 @@ class Site:
     city_url: str = ""    # добавка к url: сайт сам ищет по городу {city}
     region: str = ""      # выдача уже ограничена этим местом
     reader: bool = False  # сайт закрыт для программ: берём через читалку markdown
+    more: str = ""        # добавка для следующих страниц: {n} номер, {skip} сколько пропустить; нет: сайт дальше не пускает
+    step: int = 0         # на сколько сдвигать {skip}
 
 
 # ---------- помощники ----------
@@ -318,38 +320,38 @@ SITES: dict[str, Site] = {s.key: s for s in (
            f"https://www.craigslist.org/search/area/{area}?cat=sss&query={{q}}&sort=date", craigslist, region=city)
       for area, city in CITIES.items()),
     Site("karrot_us", "Karrot", "US", "USD", "https://www.karrotmarket.com/us/buy-sell/?search={q}", schema, city=False),
-    Site("kijiji", "Kijiji", "CA", "CAD", "https://www.kijiji.ca/b-canada/{path}/k0l0?sort=dateDesc", kijiji),
-    Site("revolico", "Revolico", "CU", "USD", "https://www.revolico.com/search?q={q}", revolico, city=False),
+    Site("kijiji", "Kijiji", "CA", "CAD", "https://www.kijiji.ca/b-canada/{path}/{more}k0l0?sort=dateDesc", kijiji, more="page-{n}/"),
+    Site("revolico", "Revolico", "CU", "USD", "https://www.revolico.com/search?q={q}", revolico, city=False, more="&page={n}"),
     Site("leboncoin", "Leboncoin", "FR", "EUR", "https://www.leboncoin.fr/recherche?text={q}&sort=time", leboncoin,
          city_url="&locations={city}"),
-    Site("marktplaats", "Marktplaats", "NL", "EUR", "https://www.marktplaats.nl" + _LRP, adevinta_nl),
-    Site("tweedehands", "2dehands", "BE", "EUR", "https://www.2dehands.be" + _LRP, adevinta_nl),
+    Site("marktplaats", "Marktplaats", "NL", "EUR", "https://www.marktplaats.nl" + _LRP, adevinta_nl, more="&offset={skip}", step=60),
+    Site("tweedehands", "2dehands", "BE", "EUR", "https://www.2dehands.be" + _LRP, adevinta_nl, more="&offset={skip}", step=60),
     Site("willhaben", "willhaben", "AT", "EUR",
-         "https://www.willhaben.at/iad/kaufen-und-verkaufen/marktplatz?keyword={q}&sort=1", willhaben),
-    Site("blocket", "Blocket", "SE", "SEK", "https://www.blocket.se" + _NORDIC, schema, city=False),
-    Site("finn", "FINN", "NO", "NOK", "https://www.finn.no" + _NORDIC, schema, city=False),
-    Site("dba", "DBA", "DK", "DKK", "https://www.dba.dk" + _NORDIC, schema, city=False),
-    Site("tori", "Tori", "FI", "EUR", "https://www.tori.fi" + _NORDIC, schema, city=False),
-    Site("jofogas", "Jófogás", "HU", "HUF", "https://www.jofogas.hu/magyarorszag?q={q}", jofogas),
+         "https://www.willhaben.at/iad/kaufen-und-verkaufen/marktplatz?keyword={q}&sort=1", willhaben, more="&page={n}"),
+    Site("blocket", "Blocket", "SE", "SEK", "https://www.blocket.se" + _NORDIC, schema, city=False, more="&page={n}"),
+    Site("finn", "FINN", "NO", "NOK", "https://www.finn.no" + _NORDIC, schema, city=False, more="&page={n}"),
+    Site("dba", "DBA", "DK", "DKK", "https://www.dba.dk" + _NORDIC, schema, city=False, more="&page={n}"),
+    Site("tori", "Tori", "FI", "EUR", "https://www.tori.fi" + _NORDIC, schema, city=False, more="&page={n}"),
+    Site("jofogas", "Jófogás", "HU", "HUF", "https://www.jofogas.hu/magyarorszag?q={q}", jofogas, more="&o={n}"),
     Site("njuskalo", "Njuškalo", "HR", "EUR", "https://www.njuskalo.hr/?ctl=search_ads&keywords={q}&sort=new", styria_md,
          reader=True),
     Site("bolha", "Bolha", "SI", "EUR", "https://www.bolha.com/?ctl=search_ads&keywords={q}&sort=new", styria_md,
          reader=True),
-    Site("vendora", "Vendora", "GR", "EUR", "https://vendora.gr/items?q={q}", schema, city=False),
+    Site("vendora", "Vendora", "GR", "EUR", "https://vendora.gr/items?q={q}", schema, city=False, more="&page={n}"),
     *(Site(f"vinted_{key}", f"Vinted {key.upper()}", country, currency,
            f"https://www.vinted.{zone}/catalog?search_text={{q}}&order=newest_first", vinted_md(f"vinted_{key}"),
            city=False, reader=True)
       for key, (country, currency, zone) in VINTED.items()),
-    Site("avito_ma", "Avito.ma", "MA", "MAD", "https://www.avito.ma/fr/maroc/{under}--%C3%A0_vendre", avito_ma),
-    Site("tayara", "Tayara", "TN", "TND", "https://www.tayara.tn/ads/k/{q}/", tayara),
+    Site("avito_ma", "Avito.ma", "MA", "MAD", "https://www.avito.ma/fr/maroc/{under}--%C3%A0_vendre", avito_ma, more="?o={n}"),
+    Site("tayara", "Tayara", "TN", "TND", "https://www.tayara.tn/ads/k/{q}/", tayara, more="?page={n}"),
     Site("haraj", "Haraj", "SA", "SAR", "https://haraj.com.sa/search/{q}", schema),
-    Site("mymarket", "MyMarket", "GE", "GEL", "https://www.mymarket.ge/ka/search?Keyword={q}", mymarket, city=False),
+    Site("mymarket", "MyMarket", "GE", "GEL", "https://www.mymarket.ge/ka/search?Keyword={q}", mymarket, city=False, more="&Page={n}"),
     Site("chotot", "Chợ Tốt", "VN", "VND",
-         "https://gateway.chotot.com/v1/public/ad-listing?q={q}&limit=50&st=s,k", chotot),
-    Site("mudah", "Mudah", "MY", "MYR", "https://www.mudah.my/malaysia/all?q={q}", schema, city=False),
+         "https://gateway.chotot.com/v1/public/ad-listing?q={q}&limit=50&st=s,k", chotot, more="&o={skip}", step=50),
+    Site("mudah", "Mudah", "MY", "MYR", "https://www.mudah.my/malaysia/all?q={q}", schema, city=False, more="&o={n}"),
     Site("yahoo_fleamarket", "Yahoo! フリマ", "JP", "JPY", "https://paypayfleamarket.yahoo.co.jp/search/{q}",
-         yahoo_fleamarket, city=False),
-    Site("jmty", "ジモティー", "JP", "JPY", "https://jmty.jp/all/sale?keyword={q}", jmty),
+         yahoo_fleamarket, city=False, more="?page={n}"),
+    Site("jmty", "ジモティー", "JP", "JPY", "https://jmty.jp/all/sale?keyword={q}", jmty, more="&page={n}"),
 )}
 
 
@@ -393,14 +395,19 @@ def parse(text: str, site: Site) -> list[Listing]:
 
 def fetch(fetcher: Fetcher, search: Search, site: Site) -> Iterator[Listing]:
     words = " ".join(search.query.split())
-    url = site.url.format(q=quote(words, safe=""), path=quote(words.replace(" ", "-"), safe="-"),
-                          under=quote(words.replace(" ", "_"), safe="_"))
-    if search.city and site.city_url:
-        url += site.city_url.format(city=quote(search.city.title()))
     limits = search.sources.get(site.key)
     low, high = (limits.price_min, limits.price_max) if limits else (None, None)
-    # прямой запрос, а если площадка закрыта программам — сразу читалка (sources/access.py)
-    page, _ = access.ask(fetcher, url, HTML_HEADERS, first="reader" if site.reader else "direct")
-    found = [x for x in parse(page, site)
-             if (not low or (x.price or 0) >= low) and (not high or (x.price or high + 1) <= high)]
-    yield from found[:search.limit]
+
+    def page(n: int) -> list[Listing]:
+        more = site.more.format(n=n, skip=(n - 1) * site.step) if n > 1 else ""
+        url = site.url.format(q=quote(words, safe=""), path=quote(words.replace(" ", "-"), safe="-"),
+                              under=quote(words.replace(" ", "_"), safe="_"), more=more)
+        if search.city and site.city_url:
+            url += site.city_url.format(city=quote(search.city.title()))
+        if "{more}" not in site.url:
+            url += more
+        # прямой запрос, а если площадка закрыта программам — сразу читалка (sources/access.py)
+        return parse(access.ask(fetcher, url, HTML_HEADERS, first="reader" if site.reader else "direct")[0], site)
+
+    yield from leaf(page, search, last=0 if site.more else 1,
+                    keep=lambda x: (not low or (x.price or 0) >= low) and (not high or (x.price or high + 1) <= high))

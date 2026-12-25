@@ -63,6 +63,9 @@ REGISTRY: dict[str, Source] = {s.key: s for s in (
     Source("ebay", "eBay", "US", "USD", ebay.fetch, needs_key=ebay.TOKEN_ENV, key_optional=True, shop=True),
 )}
 
+# листаются дальше первой страницы: на ней свежие объявления, и подходящих бывает две штуки из пятидесяти
+LEAFED = frozenset(("kleinanzeigen", "listam", "lalafo", "somon", "ebay", *(k for k, s in world.SITES.items() if not s.reader)))
+
 
 def of_country(code: str) -> list[str]:
     return [s.key for s in REGISTRY.values() if s.country == code]

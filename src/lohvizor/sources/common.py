@@ -2,7 +2,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta, timezone
+
+from ..config import Search
+from ..models import Listing
 
 SIGNS = {"€": "EUR", "$": "USD", "₽": "RUB", "֏": "AMD", "c.": "TJS"}
 HTML_HEADERS = {"Accept": "text/html"}
@@ -52,3 +56,22 @@ def day_time(text: str, today: str, yesterday: str, offset: float,
     elif today not in text:
         return ""
     return (base + timedelta(hours=int(clock[1]), minutes=int(clock[2]))).isoformat()
+
+
+def leaf(page: Callable[[int], list[Listing]], search: Search, last: int = 0,
+         keep: Callable[[Listing], bool] = lambda item: True) -> Iterator[Listing]:
+    """Страницы выдачи одна за другой, пока их берут. Следующую открываем, только если дочитали эту."""
+    seen: set[str] = set()
+    sent = 0
+    for n in range(1, min(search.pages, last or search.pages) + 1):
+        items = [x for x in page(n) if x.ext_id not in seen]
+        if not items:  # дальше пусто или сайт отдал ту же страницу
+            return
+        seen.update(x.ext_id for x in items)
+        for item in filter(keep, items):
+            if sent >= search.limit:
+                return
+            yield item
+            sent += 1
+        if sent >= search.limit:
+            return

@@ -8,6 +8,7 @@ from typing import Any
 from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
+from .common import leaf
 
 SOURCE = "lalafo"
 CURRENCY = "KGS"
@@ -43,5 +44,5 @@ def fetch(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
         params["price[from]"] = int(sq.price_min)
     if sq.price_max:
         params["price[to]"] = int(sq.price_max)
-    yield from parse(fetcher.get_json(f"{SITE}/api/search/v3/feed/search", params=params,
-                                      headers=HEADERS))[:search.limit]
+    yield from leaf(lambda n: parse(fetcher.get_json(f"{SITE}/api/search/v3/feed/search", params={**params, "page": n},
+                                                     headers=HEADERS)), search)
