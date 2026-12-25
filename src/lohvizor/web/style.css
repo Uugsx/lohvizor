@@ -444,7 +444,7 @@ html { overflow-x: clip; }
 @media (min-width: 1500px) { :root { --wide: 1400px; } }
 @media (max-width: 1000px) { .hero-title { font-size: 46px; } }
 @media (max-width: 720px) {
-  :root { --edge: 16px; } .hero-title { font-size: 46px; } .hero-top { display: block; padding-right: 130px; min-height: 0; } #joke { font-size: 17px; padding: 6px 0 0; min-height: 48px; } .mammoth { height: 88px; width: 123px; right: 8px; } .hero-row .pile { right: calc(100px + var(--i) * 22px); width: 22px; height: 22px; min-height: 0; } @keyframes patrol { 0% { right: 0; transform: scaleX(-1); } 48% { right: calc(100% - 123px); transform: scaleX(-1); } 50% { right: calc(100% - 123px); transform: none; } 98% { right: 0; transform: none; } 100% { right: 0; transform: scaleX(-1); } } .answer strong { font-size: 42px; } .lots { grid-template-columns: repeat(auto-fill, minmax(100%, 1fr)); } .lot-pic { height: 200px; }
+  :root { --edge: 16px; } .hero-title { font-size: 46px; } .hero-top { display: block; padding-right: 130px; min-height: 0; } #joke { font-size: 17px; padding: 6px 0 0; min-height: 48px; } .mammoth { height: 88px; width: 123px; right: 8px; } .hero-row .pile { right: calc(118px + var(--i) * 22px); width: 22px; height: 22px; min-height: 0; } @keyframes patrol { 0% { right: 0; transform: scaleX(-1); } 48% { right: calc(100% - 123px); transform: scaleX(-1); } 50% { right: calc(100% - 123px); transform: none; } 98% { right: 0; transform: none; } 100% { right: 0; transform: scaleX(-1); } } .answer strong { font-size: 42px; } .lots { grid-template-columns: repeat(auto-fill, minmax(100%, 1fr)); } .lot-pic { height: 200px; }
   #markets .own-form { grid-template-columns: 1fr; } .hero-row { flex-wrap: wrap; } .hero-row button { min-height: 52px; flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .mammoth, .mammoth *, .herd { animation: none !important; } .herd { display: none; } }
@@ -522,4 +522,4 @@ html { overflow-x: clip; }
 .phone:has(#garland:not([hidden])) .view:not(#view-home) { padding-top: 36px; }
 .phone #demand-body :is(th, td) { padding-left: 4px; padding-right: 4px; white-space: normal; font-size: 13px; }
 .phone .answer strong { white-space: nowrap; } .phone .spread figcaption { flex-wrap: wrap; }
-@media (max-width: 359px) { .phone .mammoth { height: 64px; width: 90px; } }
+@media (max-width: 359px) { .phone .mammoth { height: 64px; width: 90px; } .phone .hero-row .pile { right: calc(86px + var(--i) * 22px); } }

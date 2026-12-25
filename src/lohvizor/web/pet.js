@@ -188,7 +188,8 @@ function piles() {
   const row = beast.parentNode; row.querySelectorAll(".pile").forEach((n) => n.remove());
   for (let i = 0; i < life.piles; i++) {
     const b = el("button", "pile"); b.type = "button"; b.style.setProperty("--i", i); b.setAttribute("aria-label", "Убрать кучу"); b.title = "Убрать кучу";
-    put(b, "svg", "", pile(16, 30)).setAttribute("viewBox", "0 0 32 32");
+    const pic = put(b, "svg", "", pile(16, 30)); pic.setAttribute("viewBox", "0 0 32 32");
+    pic.setAttribute("preserveAspectRatio", "xMidYMax meet"); // под палец кнопка выше рисунка: без этого куча висит в воздухе
     b.onclick = () => { life.piles--; life.cleaned++; life.joy = level(life.joy + 6); piles(); save(); meters(); if (!act) say(any(["Спасибо. Барыга бы и это продал", "Чисто. Теперь можно снова"]), true); };
     row.append(b);
   }
