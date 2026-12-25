@@ -16,7 +16,7 @@
 
 <p align="center"><img alt="Главный экран" src="docs/img/hero-ru.webp" width="840"></p>
 
-**52 площадки в 41 стране:** OLX, Avito, Kleinanzeigen, Craigslist, Kijiji, Leboncoin, Marktplaats,
+**55 площадок в 41 стране:** OLX, Avito, Kleinanzeigen, Craigslist, Kijiji, Leboncoin, Marktplaats,
 Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj и другие. Полный список:
 [docs/SOURCES.md](docs/SOURCES.md).
 

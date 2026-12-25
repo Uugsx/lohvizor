@@ -140,6 +140,19 @@ def kijiji(html: str) -> Rows:
                    "description": ad.get("description")}
 
 
+def preloved(html: str) -> Rows:
+    """Preloved: только «For Sale», «Wanted» и «Sold» пропускаем."""
+    for card in BeautifulSoup(html, "lxml").select("li.search-result[data-advert-id]"):
+        name = card.select_one("a.search-result__title")
+        kind = _text(card.select_one("[data-test-element=advert-type]"))
+        if not name or kind.lower() != "for sale" or re.match(r"\W*(?:sold|wanted)\b", _text(name), re.I):
+            continue
+        cost, image = card.select_one("[itemprop=price]"), card.select_one("img.media-item[src]")
+        yield {"id": card["data-advert-id"], "title": _text(name), "url": str(name["href"]).split("?")[0],
+               "price": price_text(_text(cost), "GBP")[0], "city": _text(card.select_one("[data-test-element=advert-location]")),
+               "images": image["src"] if image else None, "description": _text(card.select_one("[itemprop=description]"))}
+
+
 def leboncoin(html: str) -> Rows:
     for ad in _dig(_next(html), "props", "pageProps", "searchData", "ads") or []:
         yield {"id": ad.get("list_id"), "title": ad.get("subject"), "url": ad.get("url"),
@@ -321,6 +334,7 @@ SITES: dict[str, Site] = {s.key: s for s in (
       for area, city in CITIES.items()),
     Site("karrot_us", "Karrot", "US", "USD", "https://www.karrotmarket.com/us/buy-sell/?search={q}", schema, city=False),
     Site("kijiji", "Kijiji", "CA", "CAD", "https://www.kijiji.ca/b-canada/{path}/{more}k0l0?sort=dateDesc", kijiji, more="page-{n}/"),
+    Site("preloved", "Preloved", "GB", "GBP", "https://www.preloved.co.uk/classifieds/all/uk/{q}", preloved),
     Site("revolico", "Revolico", "CU", "USD", "https://www.revolico.com/search?q={q}", revolico, city=False, more="&page={n}"),
     Site("leboncoin", "Leboncoin", "FR", "EUR", "https://www.leboncoin.fr/recherche?text={q}&sort=time", leboncoin,
          city_url="&locations={city}"),

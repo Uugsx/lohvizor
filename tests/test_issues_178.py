@@ -334,6 +334,7 @@ def test_93_reader_sites_page_by_page(name, monkeypatch):
     search.limit, search.known, search.stop_after = 90, lambda item: True, 3
     assert len(list(site.fetch(fetcher, search))) == 24 and len(asked) == 1
     monkeypatch.setattr(site, "parse", lambda text, **k: [])
+    fetcher.get = lambda *a, **k: SimpleNamespace(text="Ничего не найдено")
     assert list(site.fetch(fetcher, search)) == []
 
     def fail(*a, **k):

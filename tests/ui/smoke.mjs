@@ -600,6 +600,8 @@ async function night() {
   const dated = [at(1, 23).toISOString(), at(0, 0).toISOString(), ymd(at(0, 12)), ymd(at(1, 12)), at(3, 23).toISOString()].map((v) => w.eval(`ago({ published_at: ${JSON.stringify(v)} })`));
   check(dated.join() === "вчера,сегодня,сегодня,вчера,3 дня назад", "190: " + dated);
   // 73, 87: цену не поняли или нет курса
+  const barred = w.eval(`renderHome({ ...home.last, markets: [{ source: "vinted_it", title: "Vinted IT", country: "IT", currency: "EUR", count: 0, error: "blocked 403", closed: true, items: [], flips: [], repairs: [], reasons: {} }], links: [], cities: [] }); $("#home-result").textContent`);
+  check(/Сюда программы не пускают/.test(barred) && !/через несколько минут/.test(barred), "закрытая площадка: советуем повторить, хотя это не поможет");
   const hint = w.eval(`renderHome({ ...home.last, markets: [], links: [], cities: [], price_left: "до 4,5" }); $("#home-result").textContent`);
   check(/Не понял цену «до 4,5»/.test(hint), "73: нет подсказки о цене");
   await search(page, "iphone 13 128");

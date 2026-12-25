@@ -119,3 +119,69 @@ def test_finnish_console_and_bare_drive():
     assert compare.relevant("PlayStation 5 -pelikonsoli levyasemallinen", "playstation 5", [])
     assert not compare.relevant("PlayStation 5 peli Dead Island", "playstation 5", [])
     assert not compare.relevant("Sony - Playstation 5 (PS5) - Disc Drive Only", "playstation 5", [])
+
+
+@pytest.mark.parametrize("shop", ["dns", "mvideo"])
+def test_shop_says_when_page_came_empty(shop):
+    from lohvizor.sources import dns, mvideo
+    site = {"dns": dns, "mvideo": mvideo}[shop]
+    link = {"dns": "https://www.dns-shop.ru/product/8e2d3c4b5a69/x/", "mvideo": "https://www.mvideo.ru/products/400"}[shop]
+
+    def ask(text):
+        web = type("W", (), {"get": lambda self, *a, **k: type("R", (), {"text": text})()})()
+        return list(site.fetch(web, Search("a", "iphone 13", limit=40)))
+    with pytest.raises(RuntimeError, match="без товаров"):
+        ask("[Каталог](https://example.com) Москва Войти")
+    assert ask("По запросу ничего не найдено") == []
+    assert ask(f"[iPhone 13]({link}) Нет в наличии") == []  # товар есть, но распродан
+    assert ask("Найдено 0 товаров") == []
+
+
+BAZOS = """<div class="inzeraty inzeratyflex"><div class="inzeratynadpis"><a href="/inzerat/198308859/x.php"><img class="obrazek" src="https://www.bazos.sk/img/1.jpg"/></a>
+<h2 class="nadpis"><a href="/inzerat/198308859/x.php">Iphone 13 256 GB</a></h2><span> - [25.12. 2026]</span><br/><div class="popis">Predám</div></div>
+<div class="inzeratycena"><b><span>   {} </span></b></div><div class="inzeratylok">Bratislava<br/>811 01</div></div>"""
+
+
+@pytest.mark.parametrize(("zone", "text", "price", "currency"), [("sk", "300 €", 300, "EUR"), ("cz", "7 500 Kč", 7500, "CZK"), ("cz", "Dohodou", None, "CZK")])
+def test_bazos_card(zone, text, price, currency):
+    from lohvizor.sources import bazos
+    lot, = bazos.parse(BAZOS.format(text), f"bazos_{zone}", f"https://mobil.bazos.{zone}")
+    assert (lot.price, lot.currency, lot.city, lot.published_at) == (price, currency, "Bratislava", "2026-12-25")
+    assert lot.url == f"https://mobil.bazos.{zone}/inzerat/198308859/x.php" and lot.ext_id == "198308859" and lot.images
+
+
+def bazos_urls(query, limit=50):
+    from lohvizor.sources import simple_search
+    urls = []
+
+    def get(self, url, **kw):
+        urls.append(url)
+        if "//elektro." in url:
+            raise RuntimeError(f"GET {url} failed: HTTP 404")
+        return type("R", (), {"text": BAZOS.format("300 €")})()
+    got = list(sources.fetch("bazos_sk", type("W", (), {"get": get})(), simple_search("bazos_sk", query, limit)))
+    return urls, got
+
+
+def test_bazos_opens_only_allowed_pages():
+    urls, got = bazos_urls("iPhone 13")
+    assert urls == ["https://mobil.bazos.sk/inzeraty/iphone-13/"] and len(got) == 1
+    assert bazos_urls("PlayStation 5")[0] == ["https://pc.bazos.sk/inzeraty/playstation-5/"]
+    urls, got = bazos_urls("detský kočík")
+    assert urls[1] == "https://dom.bazos.sk/inzeraty/detsky-kocik/" and len(got) == 1  # раздел без такого товара не ошибка
+    assert not any("hledat" in u for u in urls)
+    assert bazos_urls("айфон")[0] == []
+
+
+def test_preloved_rows():
+    card = """<li class="search-result" data-advert-id="{i}"><span data-test-element="advert-type">{kind}</span>
+    <h2><a class="search-result__title" href="/adverts/show/{i}/x?link=search">{title}</a></h2><span itemprop="price">£1,250</span>
+    <span data-test-element="advert-location">Newark</span></li>"""
+    html = card.format(i=1, kind="For Sale", title="iPhone 13") + card.format(i=2, kind="Wanted", title="iPhone") + card.format(i=3, kind="For Sale", title="SOLD iPhone")
+    lot, = world.parse(html, world.SITES["preloved"])
+    assert (lot.title, lot.price, lot.currency, lot.city, lot.url) == ("iPhone 13", 1250, "GBP", "Newark", "https://www.preloved.co.uk/adverts/show/1/x")
+
+
+def test_wheel_and_game_are_not_a_console():
+    for title in ("Thrustmaster T-GTII PS5, PS4 & PC with Next Level", "Assassin's Creed Shadows Playstation 5 PS5 Καινο"):
+        assert not compare.relevant(title, "playstation 5", [])

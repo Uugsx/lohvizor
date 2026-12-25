@@ -36,7 +36,7 @@ _THING = re.compile(
     rf"(?:gr[ay]|gier|games?|игр[аыу]?|гра|ігр[аи]|žaidim\w*|zaidim\w*|spēl\w*|spel(?:en|let)?|spiele?|mäng\w*|peli(?!konsol)\w*|jeux?"
     rf"|juegos?|giochi|gioco|jogos?|hra|hry|játék\w*|joc(?:uri)?|o['ʻ‘’]?yin\w*|ойын\w*)(?!\w)(?!\s+(?:{_CONSOLE}))"
     r"|controllers?|controll?er\w*|kontroll?er\w*|контроллер\w*|gamepad\w*|геймпад\w*|джой\w*|joy-?(?:stick|con)\w*|dżojstik\w*"
-    r"|controls?|controles?|comandos?|ventila[dt]or\w*|вентилятор\w*|fridge|micro\s?sd|sandisk|memory\s+card|wheel|amiibo|arcade\s+stick|диски|disky|płyt[ay]|dual\s?(?:sense|shock)\w*|дуал\s?(?:сенс|шок)\w*|pad(?:y|a|ów|s)?|pultel\w*|pult\w*|пульт\w*|ohjai\w*|manette\w*|mando\w*|ovlada\w*"
+    r"|controls?|controles?|comandos?|ventila[dt]or\w*|вентилятор\w*|fridge|micro\s?sd|sandisk|memory\s+card|wheel|amiibo|arcade\s+stick|thrustmaster|диски|disky|płyt[ay]|dual\s?(?:sense|shock)\w*|дуал\s?(?:сенс|шок)\w*|pad(?:y|a|ów|s)?|pultel\w*|pult\w*|пульт\w*|ohjai\w*|manette\w*|mando\w*|ovlada\w*"
     r"|stand|stovas|stoj\w*|подставк\w*|holder|laikikl\w*|uchwyt\w*|teline\w*|hållare|halter\w*|support[oi]?"
     r"|ładowar\w*|ladowar\w*|įkrovi\w*|ikrovi\w*|charg\w*|зарядн\w*|lade\w*|stacja|dock\w*"
     r"|headset\w*|headphones?|słuchaw\w*|sluchaw\w*|ausin\w*|наушник\w*|kuulok\w*|casque|cuffie|hörlurar|pulse"
@@ -47,7 +47,7 @@ _THING = re.compile(
     r"|العاب|ألعاب|لعبة|يد|سماعة|аккаунт\w*|account\w*|konto|подписк\w*|subscription|plus|ключ\w*|key|code|kod)(?!\w)|ソフト|スタンド|ケース|冷蔵庫|ストレージ|カバー|(?:コントローラー|リモコン)(?!等|なし|無し|欠品)", re.I)
 _PLUS = re.compile(r"[+&]")
 # впереди приставки: «Диск Spider-Man PS5», «FIFA 24 PS5», «Кнопки PS5». После неё это может быть и подарок, и версия с дисководом
-_LEAD = re.compile(r"(?<!\w)(?:диск[аи]?(?!\s+верс)|кнопк[аи]|fifa|фифа|spider\W?man|человек.паук|gta|god\s+of\s+war|call\s+of\s+duty|mortal\s+kombat|cyberpunk"
+_LEAD = re.compile(r"(?<!\w)(?:диск[аи]?(?!\s+верс)|кнопк[аи]|fifa|фифа|spider\W?man|человек.паук|gta|god\s+of\s+war|assassin\S*\s+creed|call\s+of\s+duty|mortal\s+kombat|cyberpunk"
                    r"|uncharted|gran\s+turismo|red\s+dead|hogwarts|last\s+of\s+us|nba\s+2k\d*|ufc|fc\s?2\d)(?!\w)", re.I)
 # «PS5 + геймпад», «PS5 с 2 играми», «dwa pady»: вещь в придачу к приставке, а не вместо неё
 _WITH = re.compile(r"[+,&]|(?<!\w)(?:с|со|и|з|та|z|ze|i|with|and|su|ir|ar|un|mit|und|avec|et|con|y|e|och|ja|bilan|va"

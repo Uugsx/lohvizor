@@ -19,3 +19,12 @@ def stock(text: str) -> bool | None:
 
 def mark(have: bool | None) -> str:
     return IN_STOCK if have else ""
+
+
+_NOTHING = re.compile(r"(?:ничего|товар\w*)\s+не\s+(?:наш|найден)|не\s+(?:нашли|нашлось|найдено)|(?<![\d\s])\s*0\s+(?:найдено|товаров)|найдено:?\s*0(?!\d)", re.I)
+
+
+def unfinished(text: str, product: re.Pattern[str]) -> bool:
+    """Страница пришла без единого товара и не говорит, что их нет: магазин не успел её дорисовать.
+    Молчать о таком нельзя: человек решит, что вещи нет в продаже."""
+    return not product.search(text) and not _NOTHING.search(text)

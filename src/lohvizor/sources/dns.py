@@ -14,7 +14,7 @@ from urllib.parse import quote
 from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
-from .avail import mark, stock
+from .avail import mark, stock, unfinished
 
 SOURCE = "dns"
 CURRENCY = "RUB"
@@ -92,6 +92,8 @@ def fetch(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
             raise RuntimeError(f"dns: {exc}") from exc
         items = parse(text)
         if not items:
+            if page == 1 and unfinished(text, PRODUCT):
+                raise RuntimeError("dns: страница пришла без товаров")
             return
         for item in items:
             yield item

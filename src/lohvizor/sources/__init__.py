@@ -11,6 +11,7 @@ from ..models import Listing
 from ..relay import Relay
 from . import (
     avito,
+    bazos,
     dns,
     ebay,
     kleinanzeigen,
@@ -54,6 +55,8 @@ REGISTRY: dict[str, Source] = {s.key: s for s in (
     Source("somon", "Somon.tj", "TJ", "TJS", somon.fetch),
     *(Source(key, site.title, site.country, site.currency, partial(world.fetch, site=site), city=site.city)
       for key, site in world.SITES.items()),
+    *(Source(f"bazos_{zone}", f"Bazoš.{zone}", zone.upper(), bazos.CURRENCY[zone], partial(bazos.fetch, key=f"bazos_{zone}"))
+      for zone in bazos.CURRENCY),
     # магазины: закрыты зарубежным IP, идут через переводчик (sources/bypass.py)
     Source("ozon", "Ozon", "RU", "RUB", ozon.fetch, city=False, shop=True, retail=True),
     Source("wildberries", "Wildberries", "RU", "RUB", wildberries.fetch, city=False, shop=True, retail=True),
@@ -64,7 +67,7 @@ REGISTRY: dict[str, Source] = {s.key: s for s in (
 )}
 
 # листаются дальше первой страницы: на ней свежие объявления, и подходящих бывает две штуки из пятидесяти
-LEAFED = frozenset(("kleinanzeigen", "listam", "lalafo", "somon", "ebay", *(k for k, s in world.SITES.items() if not s.reader)))
+LEAFED = frozenset(("kleinanzeigen", "listam", "lalafo", "somon", "ebay", "bazos_sk", "bazos_cz", *(k for k, s in world.SITES.items() if not s.reader)))
 
 
 def of_country(code: str) -> list[str]:

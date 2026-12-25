@@ -795,7 +795,9 @@ function renderHome(d) {
   if (!total) {
     const e = el("div", "nothing"), silent = d.markets.length && d.markets.every((m) => m.error || m.closed); // никто не ответил: запрос тут ни при чём
     const mute = d.markets.filter((m) => m.error && !m.closed && !m.old_at && !src(m.source).shop).map((m) => m.title); // промолчала доска объявлений, а не один из магазинов
-    if (silent) e.append(el("h2", null, "Площадки сейчас не отвечают"), el("p", null, "Повтори поиск через несколько минут или отметь другие площадки."));
+    if (silent && d.markets.every((m) => m.closed)) e.append(el("h2", null, "Сюда программы не пускают"), // повтор не поможет, и обещать его нельзя
+      el("p", null, d.markets.map((m) => m.title).join(", ") + ": смотреть можно только самому в браузере. Отметь соседнюю страну или другие площадки."));
+    else if (silent) e.append(el("h2", null, "Площадки сейчас не отвечают"), el("p", null, "Повтори поиск через несколько минут или отметь другие площадки."));
     else if (mute.length) e.append(el("h2", null, "Не ответили: " + mute.join(", ")), el("p", null, "Поэтому и пусто: на остальных площадках такого сейчас нет. Повтори поиск через минуту."),
       button("btn", "Повторить поиск", () => runSearch()));
     else if (d.markets.some((m) => m.others)) e.append(el("h2", null, "Самих приставок нет, только игры и аксессуары"),

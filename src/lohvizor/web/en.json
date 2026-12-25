@@ -1096,6 +1096,8 @@
 "процент не бывает больше 100": "a percentage cannot exceed 100",
 "в допуске цен первое число должно быть меньше второго": "in the price range the first number must be below the second",
 "прокси пиши по одному в строке, без пробелов": "write one proxy per line, without spaces",
+"Сюда программы не пускают": "Programs are not allowed here",
+"{}: смотреть можно только самому в браузере. Отметь соседнюю страну или другие площадки.": "{}: you can only browse it yourself. Tick a neighbouring country or other sites.",
 "Площадки сейчас не отвечают": "The sites are not responding right now",
 "Повтори поиск через несколько минут или отметь другие площадки.": "Try again in a few minutes or tick other sites.",
 "В этот бюджет ничего не укладывается.": "Nothing fits this budget.",

@@ -7,8 +7,9 @@
 | `avito` | Avito | RUB | JSON через relay | город: Москва и Петербург |
 | `kleinanzeigen` | Kleinanzeigen.de | EUR | HTML | свежие первыми |
 | `lalafo` | Lalafo.kg | KGS | JSON | тип продавца |
-| `listam` | List.am | AMD | HTML | первая страница |
+| `listam` | List.am | AMD | HTML | листается дальше первой страницы |
 | `somon` | Somon.tj | TJS | HTML | без даты публикации |
+| `bazos_sk` `bazos_cz` | Bazoš.sk, Bazoš.cz | EUR, CZK | HTML | поиск внутри раздела: общий закрыт в robots.txt |
 | `dns` | ДНС | RUB | markdown через `r.jina.ai` | магазин: карточки, цена строкой |
 | `mvideo` | М.Видео | RUB | markdown через `r.jina.ai` | магазин: цена только в окне карточки |
 
@@ -33,6 +34,7 @@
 
 | Ключ | Площадка | Страна | Валюта |
 | --- | --- | --- | --- |
+| `preloved` | Preloved | GB | GBP |
 | `craigslist_newyork` | Craigslist New York | US | USD |
 | `craigslist_losangeles` | Craigslist Los Angeles | US | USD |
 | `craigslist_chicago` | Craigslist Chicago | US | USD |

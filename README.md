@@ -16,7 +16,7 @@
 
 <p align="center"><img alt="Main screen" src="docs/img/hero-en.webp" width="840"></p>
 
-**52 sites in 41 countries:** OLX, Avito, Kleinanzeigen, Craigslist, Kijiji, Leboncoin, Marktplaats,
+**55 sites in 41 countries:** OLX, Avito, Kleinanzeigen, Craigslist, Kijiji, Leboncoin, Marktplaats,
 Blocket, FINN, Vinted, Yahoo! フリマ, Chợ Tốt, Mudah, Haraj and more. Full list:
 [docs/SOURCES.md](docs/SOURCES.md).
 
