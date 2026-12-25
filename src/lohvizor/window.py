@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from . import __version__
 from .i18n import echo
 
 TITLE = "Lot(h)vizor"
@@ -75,6 +76,11 @@ def raise_open() -> bool:
     return bool(user32.SetForegroundWindow(found))
 
 
+def fresh(url: str) -> str:
+    """Адрес с номером версии: по прежнему адресу окно после обновления открыло бы запомненную старую страницу."""
+    return f"{url}/?v={__version__}"
+
+
 def alive(url: str) -> bool:
     """Только отказ в соединении значит, что программы нет: занятая поиском отвечает не сразу."""
     at = urlsplit(url)
@@ -109,7 +115,7 @@ def show(url: str, data: Path, check: bool = False) -> bool:
         import webview
 
         webview.settings["ALLOW_DOWNLOADS"] = True  # «Скачать таблицей»
-        view = webview.create_window(TITLE, url, width=SIZE[0], height=SIZE[1], min_size=SMALLEST, text_select=True)
+        view = webview.create_window(TITLE, fresh(url), width=SIZE[0], height=SIZE[1], min_size=SMALLEST, text_select=True)
         closed = threading.Event()
         view.events.closed += closed.set
         view.events.loaded += shown.set
