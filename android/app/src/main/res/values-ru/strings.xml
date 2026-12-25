@@ -4,5 +4,6 @@
     <string name="failed">Программа не запустилась: %1$s</string>
     <string name="no_app">На телефоне нет приложения, которое это откроет</string>
     <string name="saved">Файл сохранён</string>
+    <string name="watch">Новые объявления и цены</string>
     <string name="not_saved">Файл сохранить не удалось</string>
 </resources>

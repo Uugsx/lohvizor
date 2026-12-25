@@ -4,5 +4,6 @@
     <string name="failed">The app could not start: %1$s</string>
     <string name="no_app">No app on this phone can open it</string>
     <string name="saved">File saved</string>
+    <string name="watch">New listings and prices</string>
     <string name="not_saved">The file could not be saved</string>
 </resources>

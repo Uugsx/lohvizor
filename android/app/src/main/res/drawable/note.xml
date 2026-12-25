@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Значок уведомления: тот же рисунок, что logo.xml, без полей -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="60" android:viewportHeight="60">
+    <group android:scaleX="0.2" android:scaleY="0.2" android:translateX="-96.74" android:translateY="-14.04">
+        <path android:fillColor="#0d0d0d" android:pathData="M517.3 113.8H550.7C531 147 520.8 183 520.8 220.2C520.8 257.5 531 293.5 550.7 326.7H517.3C497.5 293.5 487.3 257.5 487.3 220.2C487.3 183 497.5 147 517.3 113.8Z" />
+        <path android:fillColor="#0d0d0d" android:pathData="M750.1 113.8H716.7C736.4 147 746.6 183 746.6 220.2C746.6 257.5 736.4 293.5 716.7 326.7H750.1C769.9 293.5 780.1 257.5 780.1 220.2C780.1 183 769.9 147 750.1 113.8Z" />
+        <path android:fillColor="#0d0d0d" android:pathData="M543.5 191.8C541 212 553 231 575.8 233.5V211C561 213 550 205 543.5 191.8Z" />
+        <path android:fillColor="#0d0d0d" android:pathData="M575.8 139C575.8 126.5 582 120 594.5 120H608C620.5 120 626.4 126.5 626.4 139V186.9C636 178 649 173.1 664 173.1C694 173.1 710.6 193 710.6 226V315.4H661V236.6L655.7 250L649.6 232.6L644.2 247.5L638 232.4L632.3 247.3L626.4 235.5V315.4H575.8V297.1H588.3C591.8 297.1 591.8 291.8 588.3 291.8H575.8V281.1H591.7C595.4 281.1 595.4 275.6 591.7 275.6H575.8V265H595.3C599 265 599 259.5 595.3 259.5H575.8V233.5C597 235 611.5 221 611.7 198L594.2 192.9C594 202 588 208 575.8 210.8Z" />
+        <path android:fillColor="#0d0d0d" android:pathData="M590.2 158.2C590.2 152.3 595 147.5 601 147.5C607 147.5 611.9 152.3 611.9 158.2C611.9 161.9 606.1 161.9 606.1 158.2C606.1 155.3 603.9 153.1 601 153.1C598.2 153.1 596 155.3 596 158.2C596 161.9 590.2 161.9 590.2 158.2Z" />
+    </group>
+</vector>

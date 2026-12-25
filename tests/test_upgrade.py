@@ -26,6 +26,7 @@ DAY = 86400
 def serve(monkeypatch, body):
     class Reply:
         headers = {"Content-Length": str(len(body))}  # noqa: RUF012
+        status_code = 200
 
         def __enter__(self):
             return self
@@ -47,6 +48,51 @@ def test_download_checks_fingerprint(tmp_path, monkeypatch):
     with pytest.raises(upgrade.UpgradeError):
         upgrade.download("https://x/evil.bin", "0" * 64, tmp_path, said.append)
     assert [p.name for p in tmp_path.iterdir()] == ["app.bin"]
+
+
+def test_download_goes_on_after_a_break(tmp_path, monkeypatch):
+    body, asked = b"0123456789" * 3, []
+    monkeypatch.setattr(upgrade, "PAUSE", 0)
+
+    class Reply:
+        def __init__(self, start):
+            self.rest, self.status_code = body[start:], 206 if start else 200
+            self.headers = {"Content-Length": str(len(self.rest))}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a): ...
+
+        def raise_for_status(self): ...
+
+        def iter_content(self, n):
+            yield self.rest[:10]
+            if len(self.rest) > 10:
+                raise requests.ConnectionError
+
+    def get(url, headers, **kw):
+        asked.append(headers.get("Range"))
+        return Reply(int(asked[-1][6:-1]) if asked[-1] else 0)
+    monkeypatch.setattr(requests, "get", get)
+    (tmp_path / "app.bin.000000000000.part").write_bytes(b"old")  # кусок прошлой версии
+    path = upgrade.download("https://x/app.bin", hashlib.sha256(body).hexdigest(), tmp_path, print)
+    assert path.read_bytes() == body and asked == [None, "bytes=10-", "bytes=20-"]
+    assert [p.name for p in tmp_path.iterdir()] == ["app.bin"]
+
+
+def test_download_keeps_its_part_without_network(tmp_path, monkeypatch):
+    monkeypatch.setattr(upgrade, "PAUSE", 0)
+    sha = "a" * 64
+    part = tmp_path / f"app.bin.{sha[:12]}.part"
+    part.write_bytes(b"12345")
+
+    def down(*a, **k):
+        raise requests.ConnectionError
+    monkeypatch.setattr(requests, "get", down)
+    with pytest.raises(upgrade.UpgradeError):
+        upgrade.download("https://x/app.bin", sha, tmp_path, print)
+    assert part.read_bytes() == b"12345"
 
 
 def test_phone_only_downloads_and_keeps_running(web, monkeypatch, tmp_path):

@@ -511,7 +511,7 @@ html { overflow-x: clip; }
 /* приложение для телефона: класс ставит theme.js, на компьютере ничего не меняется */
 .only-phone, .phone .desk, .phone #btn-off, .phone #bot-badge { display: none; } .phone .only-phone { display: block; }
 .phone body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
-.phone .top, .phone body.pro .top { gap: 0 16px; padding-top: 8px; padding-bottom: 4px; position: static; } .phone .tabs:not(.subtabs) { top: 0; } .phone #home-status { scroll-margin-top: 60px; }
+.phone .top, .phone body.pro .top { gap: 0 16px; padding-top: 8px; padding-bottom: 4px; position: relative; z-index: 20; } .phone .tabs:not(.subtabs) { top: 0; } .phone #home-status { scroll-margin-top: 60px; }
 .phone .topActions { display: contents; } .phone .topActions > * { order: 4; } .phone .topActions > .where { order: 3; }
 .phone .brand { flex: 1 1 40%; } .phone .topActions > #lang { order: 1; } .phone .topActions > #more-menu { order: 2; }
 .phone .topActions > :is(select, .ghost), .phone .topActions > .where select, .phone .topActions > .rates > summary { height: 44px; min-height: 44px; line-height: 44px; }
@@ -528,13 +528,13 @@ html { overflow-x: clip; }
 .lots-view { padding: 2px; } .lots-view button { padding: 6px 12px; font-size: 14px; } .lots-view + .lots { margin-top: 12px; }
 @media (max-width: 720px) {
   .lots-view { flex: none; order: 3; } .lots-view button { flex: none; }
-  .lots.cards { grid-template-columns: 1fr 1fr; gap: 10px; } .lots.cards > .comp { grid-column: 1 / -1; }
-  .cards .lot { min-width: 0; } .cards .lot-pic { height: 140px; } .cards .lot-body { padding: 10px; }
-  .cards .lot-price { font-size: 17px; margin-top: -24px; padding: 2px 8px 2px 21px; white-space: nowrap; }
-  .cards .lot-title { font-size: 15px; line-height: 1.3; } .cards .lot-place, .cards .lot-own, .cards .lot-marks { font-size: 13px; }
-  .cards .lot-price + .tag.good { padding: 3px 7px; font-size: 12px; }
-  html:not(.as-list) .cards .lot-actions { justify-content: space-between; gap: 0; } html:not(.as-list) .cards .lot-actions .btn { flex: 1 0 100%; text-align: center; }
-  html:not(.as-list) .cards .lot-actions .quiet { font-size: 13px; padding: 8px 0; }
+  .lots.cards:not(.rich) { grid-template-columns: 1fr 1fr; gap: 10px; } .lots.cards > .comp { grid-column: 1 / -1; }
+  .cards:not(.rich) .lot { min-width: 0; } .cards:not(.rich) .lot-pic { height: 140px; } .cards:not(.rich) .lot-body { padding: 10px; }
+  .cards:not(.rich) .lot-price { font-size: 17px; margin-top: -24px; padding: 2px 8px 2px 21px; white-space: nowrap; }
+  .cards:not(.rich) .lot-title { font-size: 15px; line-height: 1.3; } .cards:not(.rich) .lot-place, .cards:not(.rich) .lot-own, .cards:not(.rich) .lot-marks { font-size: 13px; }
+  .cards:not(.rich) .lot-price + .tag.good { padding: 3px 7px; font-size: 12px; }
+  html:not(.as-list) .cards:not(.rich) .lot-actions { justify-content: space-between; gap: 0; } html:not(.as-list) .cards:not(.rich) .lot-actions .btn { flex: 1 0 100%; text-align: center; }
+  html:not(.as-list) .cards:not(.rich) .lot-actions .quiet { font-size: 13px; padding: 8px 0; }
 }
 .as-list .lots.cards { grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .as-list .cards .lot { flex-direction: row; } .as-list .cards .lot-pic { flex: none; width: 150px; height: auto; min-height: 130px; }
@@ -546,8 +546,8 @@ html { overflow-x: clip; }
   .as-list .cards .hide, .as-list .cards .hide:not([open]) summary { margin: 0; padding-top: 0; padding-bottom: 0; min-height: 32px; }
 }
 @media (min-width: 721px) { /* места по ширине много: кнопки справа, строка ниже */
-  .as-list .cards .lot-body { position: relative; padding-right: 330px; } .as-list .cards .hidden-lot .lot-body { padding-right: 14px; }
-  .as-list .cards .lot-actions { position: absolute; top: 10px; right: 14px; width: auto; padding: 0; } .as-list .cards .hide:not([open]) { position: absolute; bottom: 8px; right: 18px; }
+  .as-list .cards:not(.rich) .lot-body { position: relative; padding-right: 330px; } .as-list .cards .hidden-lot .lot-body { padding-right: 14px; }
+  .as-list .cards:not(.rich) .lot-actions { position: absolute; top: 10px; right: 14px; width: auto; padding: 0; } .as-list .cards:not(.rich) .hide:not([open]) { position: absolute; bottom: 8px; right: 18px; }
 }
 
 /* цены по площадкам на узком экране: название строкой выше, цены под ним, вбок листать не нужно */
@@ -557,3 +557,18 @@ html { overflow-x: clip; }
   .by-place th:first-child { display: none; } .by-place td:first-child { grid-column: 1 / -1; font-weight: 600; }
   .by-place .cell-act { justify-content: flex-start; gap: 0 8px; }
 }
+/* в списке у находок и обмена под расчётом много строк: фото не растягиваем на всю высоту */
+.as-list .cards.rich .lot-pic { align-self: flex-start; height: 150px; min-height: 0; margin: 10px 0 10px 10px; } .as-list .cards.rich { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
+@media (max-width: 720px) { .as-list .cards.rich .lot-pic { width: 84px; height: 84px; margin: 8px 0 0 8px; } .as-list .cards.rich .lot-actions { flex-wrap: wrap; } }
+
+/* спрос на узком экране: товар строкой выше, числа под ним */
+@media (max-width: 720px) {
+  .goods tr { display: grid; grid-template-columns: 1.1fr 1fr 1fr; align-items: start; gap: 0 10px; padding: 8px 0; border-bottom: 1px solid var(--line); } .goods tr:last-child { border-bottom: 0; }
+  #demand-body .goods :is(th, td) { padding: 2px 0; border: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; } .goods td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .goods :is(th:first-child, th:last-child, td:last-child) { display: none; }
+}
+
+/* шапка на телефоне: две строки вместо четырёх */
+.phone .hero-title { font-size: 34px; } .phone #joke { min-height: 42px; } .phone .topActions > #btn-settings { order: 1; } .phone .topActions > .where { flex: 1 1 150px; min-width: 0; } .phone .topActions > .where > span { flex: none; } .phone .topActions > .where select { min-width: 0; text-overflow: ellipsis; }
+.phone #more-menu .rates-box > * { height: auto; min-height: 44px; } .phone #more-menu .where { display: flex; align-items: center; margin: 0; } .phone #more-menu .where select { flex: 1; }
+.phone #more-menu #rates > summary { padding: 0; line-height: 44px; } .phone #more-menu #rates .rates-box { position: static; display: block; padding: 0 0 8px; border: 0; box-shadow: none; min-width: 0; } .phone #more-menu #rates .rates-box > * { min-height: 0; }

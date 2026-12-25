@@ -49,6 +49,7 @@ from . import (
     life,
     match,
     photos,
+    pocket,
     report,
     sections,
     shops,
@@ -744,8 +745,8 @@ def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
             "cur": app.cfg.cur,
             "lang": app.cfg.lang,
             "rub_per": {c: app.fx.to_rub(1, c) for c in sorted(CURRENCIES)},
-            "bot": {"ready": bool(app.cfg.tg()),
-                    "running": time.time() - float(meta.get("bot_alive") or 0) < 120},
+            "bot": {"ready": pocket.on() or bool(app.cfg.tg()),  # на телефоне вместо бота следит само приложение
+                    "running": pocket.on() or time.time() - float(meta.get("bot_alive") or 0) < 120},
             "db": str(app.cfg.db),
             "version": __version__,
             "fx": {"rub_uzs": rates["uzs_per_rub"], "usd_uzs": rates["uzs_per_usd"],
@@ -1208,6 +1209,8 @@ def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
 
     # ---------- слежение через бота ----------
     def bot_chat() -> str:
+        if pocket.on():
+            return pocket.CHAT
         tg = app.cfg.tg()
         if not tg:
             raise HTTPException(409, "Telegram-бот не подключён")
@@ -1215,7 +1218,7 @@ def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
 
     @api.get("/api/watch")
     def watches() -> list[dict[str, Any]]:
-        if not app.cfg.tg():
+        if not pocket.on() and not app.cfg.tg():
             return []
         rows = db().conn.execute("SELECT * FROM subs WHERE chat_id=? ORDER BY id DESC", (bot_chat(),))
         return [{"id": r["id"], "query": r["query"], "city": r["city"], "stop": r["stop"], "active": bool(r["active"]),
@@ -1575,7 +1578,8 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
     threading.Thread(target=life.watch, args=(api.lohvizor.db, api.lohvizor.fetcher, done), daemon=True).start()  # type: ignore[attr-defined]
     threading.Thread(target=photos.watch, args=(api.lohvizor.db, done), daemon=True).start()  # type: ignore[attr-defined]
     lot = api.lohvizor  # type: ignore[attr-defined]
-    threading.Thread(target=shops.watch, args=(lot.db, lot.fetcher, announcer(lot.cfg), done), daemon=True).start()
+    if not pocket.on():  # на телефоне цены смотрит фоновый обход, он же шлёт уведомления: иначе новое пропало бы молча
+        threading.Thread(target=shops.watch, args=(lot.db, lot.fetcher, announcer(lot.cfg), done), daemon=True).start()
     threading.Thread(target=demand.watch, args=(lot, done), daemon=True).start()
     server.run(sockets=[sock] if sock else None)
     done.set()

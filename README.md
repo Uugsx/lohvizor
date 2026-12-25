@@ -76,9 +76,12 @@ Download the file for your system from
 - Windows: `Lohvizor-Setup.exe`
 - macOS: `Lohvizor-Apple-Silicon.dmg` or `Lohvizor-Intel.dmg`, drag Lot(h)vizor to Applications
 - Linux: `Lohvizor-x86_64.AppImage`, run `chmod +x` on it first
+- Android 7 or newer, 64-bit ARM: `Lohvizor-Android.apk`, download it on the phone and open it
 
 The app is not signed, so the system warns on first start. Windows: More info → Run anyway.
 macOS: System Settings → Privacy & Security → Open Anyway.
+Android: allow installing from your browser or file manager. The app is not from Google Play, so Play Protect
+may offer to scan it: you can scan it or choose to install without scanning.
 
 From source: install Python 3.11 or newer, press **Code → Download ZIP**, unpack and run `start.bat`,
 `start.command` or `./start.sh`.
@@ -98,6 +101,9 @@ in @BotFather.
 
 To keep the bot running, tick “Start Lot(h)vizor with the computer” on the Saved tab. The bot is
 silent while the computer is off or asleep.
+
+On an Android phone no bot is needed: press “Watch” and allow notifications. The app checks about every
+15 minutes, even when it is closed. The phone may delay checks to save battery.
 
 ## Your own server
 

@@ -152,14 +152,14 @@ function swapTools(data, redraw) {
   return box;
 }
 function swapWatch(data) {
-  if (PHONE) return el("div"); // следит бот, а его в приложении нет
-  const box = el("div", "watch"), text = el("div", "watch-text"), note = el("p", null, "Бот напишет в Telegram, когда появится человек, которому нужна твоя вещь."); text.append(el("strong", null, "Поймать обмен первым"), note);
+  if (PHONE && !PHONE_LOOKS) return el("div");
+  const box = el("div", "watch"), text = el("div", "watch-text"), note = el("p", null, PHONE ? "Приложение пришлёт уведомление, когда появится человек, которому нужна твоя вещь." : "Бот напишет в Telegram, когда появится человек, которому нужна твоя вещь."); text.append(el("strong", null, "Поймать обмен первым"), note);
   if (!home.bot.ready) { box.append(text, connectBox()); return box; }
   const go = button("btn", "Следить за обменами", async () => {
     go.disabled = true;
     try {
       for (const query of data.want.length ? data.want : [data.word + " " + data.mine.title]) await api("/api/watch", { method: "POST", body: JSON.stringify({ query, sources: data.keys, city: data.city, swap: data.mine.title }) });
-      go.textContent = "Слежу"; if (!home.bot.running) note.textContent = "Сохранил, но бот сейчас не запущен. Перезапусти программу с ярлыка.";
+      go.textContent = "Слежу"; if (PHONE && !window.Phone.notes()) window.Phone.askNotes(); if (!home.bot.running) note.textContent = "Сохранил, но бот сейчас не запущен. Перезапусти программу с ярлыка.";
     } catch (e) { go.disabled = false; note.textContent = "Не получилось: " + e.message; }
   });
   box.append(text, go); return box;
@@ -184,12 +184,12 @@ function drawSwaps() {
   const draw = () => {
     list.innerHTML = "";
     const ready = swapPick(data.ready), quiet = swapPick(data.silent), shop = swapPick(data.shops), other = swapPick(data.other || []);
-    const head = el("h2", null, "Готовы меняться: " + ready.length); head.id = "swap-ready"; list.append(head);
-    if (ready.length) { const g = el("div", "lots"); g.append(...ready.map(swapCard)); list.append(g); }
+    const head = el("h2", null, "Готовы меняться: " + ready.length); head.id = "swap-ready"; list.append(head); if (ready.length + quiet.length + shop.length + other.length) list.append(viewSwitch());
+    if (ready.length) { const g = el("div", "lots cards rich"); g.append(...ready.map(swapCard)); list.append(g); }
     else list.append(el("p", null, !data.ready.length && data.want.length && !quiet.length ? "Ничего не нашлось. Попробуй другое название или больше площадок." : data.ready.length ? "По этим условиям никого. Ослабь фильтр." : data.want.length ? "Прямо про обмен никто не написал. Ниже те, кому можно предложить, или оставь «Что хочу» пустым." : "Пока никто не ищет такую вещь. Впиши, что хочешь взамен, или включи слежение."));
-    if (quiet.length) { const d = el("details", "repair"), g = el("div", "lots"); d.open = !ready.length; g.append(...quiet.map(swapCard)); d.append(el("summary", null, "Про обмен не пишут, но можно предложить: " + quiet.length), g); list.append(d); }
-    if (shop.length) { const d = el("details", "repair"), g = el("div", "lots"); g.append(...shop.map(swapCard)); d.append(el("summary", null, "Магазины, берут вещь в зачёт: " + shop.length), el("p", "muted", "Обычно оценивают дешевле рынка: узнай их цену до встречи."), g); list.append(d); }
-    if (other.length) { const d = el("details", "repair"), g = el("div", "lots"); g.append(...other.map(swapCard)); d.append(el("summary", null, "Меняются, но хотят другое: " + other.length), g); list.append(d); }
+    if (quiet.length) { const d = el("details", "repair"), g = el("div", "lots cards rich"); d.open = !ready.length; g.append(...quiet.map(swapCard)); d.append(el("summary", null, "Про обмен не пишут, но можно предложить: " + quiet.length), g); list.append(d); }
+    if (shop.length) { const d = el("details", "repair"), g = el("div", "lots cards rich"); g.append(...shop.map(swapCard)); d.append(el("summary", null, "Магазины, берут вещь в зачёт: " + shop.length), el("p", "muted", "Обычно оценивают дешевле рынка: узнай их цену до встречи."), g); list.append(d); }
+    if (other.length) { const d = el("details", "repair"), g = el("div", "lots cards rich"); g.append(...other.map(swapCard)); d.append(el("summary", null, "Меняются, но хотят другое: " + other.length), g); list.append(d); }
     const small = (data.crumbs || []).length;
     const skipped = [data.refused && "против обмена: " + data.refused, data.elsewhere && "хотят другое: " + data.elsewhere, data.stale && "висят дольше двух месяцев: " + data.stale, small && "намного дешевле твоей вещи: " + small].filter(Boolean);
     if (skipped.length) { const p = el("p", "muted swap-hidden"); p.append(el("span", null, "Не показал:"), ...skipped.flatMap((s) => [" ", el("span", null, s)])); list.append(p); }
