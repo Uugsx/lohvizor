@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 
-from . import goods, match
+from . import editions, goods, match
 from .normalize import norm_text, one_script
 
 YES, NO, SHOP, SILENT = "yes", "no", "shop", ""
@@ -230,7 +230,7 @@ def _piece(piece: str, mine: str, newer: bool) -> str:
         (family, want), (own, have) = _number(asked_gen), _number(mine_gen)
         if family != own:
             return OTHER
-        better = match.variant(piece) <= match.variant(mine)  # просят 13, а у меня 13 Pro: тем более
+        better = match.variant(piece) <= match.variant(mine) and editions.marks(piece) == editions.marks(mine)  # просят 13, а у меня 13 Pro: тем более
         if want == have:
             return EXACT if better else CLOSE
         return (FITS if have > want else OTHER) if newer else CLOSE  # «15 и новее», а у меня 13

@@ -194,7 +194,33 @@ def fresh_since(days: float | None) -> int:
 
 
 class _Conn(sqlite3.Connection):
-    """Наследник нужен ради weakref: базовый класс его не поддерживает."""
+    """Наследник нужен ради weakref: базовый класс его не поддерживает.
+
+    Ошибка посреди записи откатывает её сразу: поток живёт дальше, и незакрытая запись запирала бы базу остальным."""
+
+    def execute(self, sql: str, args: Any = ()) -> sqlite3.Cursor:
+        try:
+            return super().execute(sql, args)
+        except sqlite3.Error:
+            if self.in_transaction:
+                self.rollback()
+            raise
+
+    def executemany(self, sql: str, args: Any) -> sqlite3.Cursor:
+        try:
+            return super().executemany(sql, args)
+        except sqlite3.Error:
+            if self.in_transaction:
+                self.rollback()
+            raise
+
+    def commit(self) -> None:
+        try:
+            super().commit()
+        except sqlite3.Error:
+            if self.in_transaction:
+                self.rollback()
+            raise
 
 
 KEEP_DAYS = 180  # дней: объявления, которых столько не видели, удаляются при запуске
@@ -275,6 +301,16 @@ class Db:
                 conn.close()
 
     def upsert_listing(self, row: dict[str, Any], norm: str, price_rub: float | None) -> bool:
+        """True, если объявление новое. Проверка и запись под одним замком: второй поиск мог добавить его между ними."""
+        if not self.conn.in_transaction:
+            self.conn.execute("BEGIN IMMEDIATE")
+        try:
+            return self._upsert(row, norm, price_rub)
+        except BaseException:
+            self.conn.rollback()
+            raise
+
+    def _upsert(self, row: dict[str, Any], norm: str, price_rub: float | None) -> bool:
         now = int(time.time())
         photo = dup.key(row["title"], row["images"])  # по нему ловим перезалив с теми же снимками
         cur = self.conn.execute("SELECT price FROM listings WHERE uid=?", (row["uid"],))

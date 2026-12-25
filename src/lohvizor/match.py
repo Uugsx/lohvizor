@@ -5,6 +5,7 @@ import re
 from functools import lru_cache
 from typing import Any
 
+from . import editions
 from .normalize import norm_text, similarity, specs
 
 # поколение модели: iPhone 13 ≠ iPhone 17, Galaxy S21 ≠ S26
@@ -60,7 +61,7 @@ def variant(text: str) -> frozenset[str]:
         found.add("e")
     if "playstation" in norm:
         found.discard("plus")  # у приставок такой версии нет: «1tb+ GTA» и «Grade A Plus» не про модель
-    return frozenset(found)
+    return frozenset(found | editions.marks(text))
 
 
 def hard(clash: bool, a: frozenset[str], b: frozenset[str]) -> bool:
@@ -101,6 +102,8 @@ def pick(buy_title: str, candidates: list[dict], min_score: float,
     for c in candidates:
         gb = generation(c["title"])
         if ga and gb and ga != gb:      # iPhone 13 ≠ iPhone 17: другая цена рынка
+            continue
+        if editions.clash(buy_title, c["title"]):  # 128 и 256 ГБ, PS5 и PS5 Digital, Nexia 2015 и 2020
             continue
         s = score(buy_title, c["title"])
         vb = variant(c["title"])

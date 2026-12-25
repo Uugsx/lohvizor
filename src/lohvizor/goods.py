@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
-from . import match
+from . import editions, match
 from .normalize import one_script
 
 Key = tuple[str, ...]
@@ -53,7 +53,7 @@ def key(title: str) -> Key:
     if known and not _DISK.search(title):  # «SSD Samsung 990» это не Galaxy
         family, _, model = known.partition(":")
         aside = next((w for w in _ALONE.get(family, ()) if re.search(rf"\b{w}\b", low)), "")
-        return (f"{family}-{aside}:{model}" if aside else known, *sorted(match.variant(title)))
+        return (f"{family}-{aside}:{model}" if aside else known, *sorted(match.variant(title) | editions.tags(title)))
     parts = {" ".join([re.sub(r"\s+|^core", "", m[1]), *re.sub(r"(?<=\d)(ti|super|xtx|xt)$", r" \1", m[2]).split(), *(m[3] or "").split()])
              for m in _CHIP.finditer(low)}
     rest = _CHIP.sub(" ", low)
@@ -64,10 +64,13 @@ def key(title: str) -> Key:
     if not parts:
         words = [w for w in _WORD.findall(rest) if w not in _PLAIN and w not in _LINE]
         letters = [w for w in words if not w.isdigit()]
+        if letters[:1] == ["airpods"] and (kind := {"pro", "max"} & set(rest.split())):
+            return (f"airpods {min(kind)}",)  # поколение не назвали, но это не обычные AirPods
         if len(words) < 2 or not letters or len(letters[0]) < 3:
             return ()
         parts = {" ".join(words[:4])}
     parts |= _LINE & set(rest.split())  # MX Keys и MX Keys Mini стоят по-разному
+    parts |= editions.tags(title)
     if _STORAGE.search(low):
         parts |= {m[1] + {"гб": "gb", "тб": "tb"}.get(m[2], m[2]) for m in _SIZE.finditer(low)}
     if _WHOLE.search(low):
@@ -85,6 +88,8 @@ def same(title: str, flat: str, wanted: Key) -> bool:
     mine = key(title)
     if mine == wanted:
         return True
+    if editions.marks(title) != editions.NAMES & set(wanted) - (_LINE - editions.marks(title)):
+        return False  # Quest 3 и 3S, Xbox One S и X
     whole = _LINE | {"pc"}
     codes = [[p for p in k if " " not in p and p not in whole] for k in (mine, wanted)]
     if len(codes[0]) == len(codes[1]) == 1 and whole & set(wanted) == whole & set(mine):
@@ -96,7 +101,7 @@ def same(title: str, flat: str, wanted: Key) -> bool:
     # лишний артикул в названии это уже комплект или другой товар
     extra = [p for p in mine if p not in wanted and p not in whole and (" " not in p or _CHIP.fullmatch(p))
              and (_CHIP.fullmatch(p) or squash(p) not in squash(" ".join(wanted)))]
-    return not extra and all(squash(w) in flat for part in wanted if part != "pc" for w in part.split())
+    return not extra and all(squash(w) in flat for part in wanted if part != "pc" and part not in editions.NAMES for w in part.split())
 
 
 SHORT_CODE = 4
@@ -109,7 +114,8 @@ def words(title: str) -> str:
         return match.model_query(title) if found else ""
     if len(found) == 1 and re.search(r"\d", found[0]):
         return _as_written(title, found[0])
-    return " ".join(p for p in found if p != "pc")
+    tail = {"ones": "s", "onex": "x", "seriess": "s", "seriesx": "x"}  # «xbox one» + «ones»: ищем «xbox one s»
+    return " ".join(sorted((tail.get(p, p) for p in found if p != "pc"), key=lambda p: p in tail.values()))
 
 
 def _as_written(title: str, code: str) -> str:

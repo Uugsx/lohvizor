@@ -1,15 +1,15 @@
 """Перепродажа у себя: за сколько уйдёт объявление на той же площадке и что останется."""
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from typing import Any
 
-from . import auto, compare, flags, goods
+from . import auto, compare, editions, flags, goods
 from .analysis import median
 from .econ import counted, rates
+from .editions import memory as memory
 from .models import Listing
-from .normalize import condition_kind, norm_text, specs
+from .normalize import condition_kind, norm_text
 
 MIN_LIKE = 5      # меньше похожих: цену продажи не называем
 MIN_MARGIN = 0.05  # прибыль в пару процентов съест первый же торг
@@ -25,18 +25,6 @@ BAIT = 0.1       # дешевле 10% исправного: запчасть и�
 SHOW = 40        # с запасом: расходы страница вычитает сама и часть отсеет
 
 Items = list[tuple[Listing, float]]
-
-_MEMORY = re.compile(r"(?<![\d.])(64|128|256|512|1024)(?!\d)")
-
-
-def memory(title: str) -> str:
-    """Память из названия: «128GB», «128 гб» и просто «iPhone 13 128»."""
-    found = sorted(s[4:] for s in specs(title) if s.startswith("mem:"))
-    if found:
-        return found[0]
-    bare = _MEMORY.search(title)
-    return f"{bare[1]}g" if bare else ""
-
 
 def sound(items: Iterable[tuple[Listing, float]]) -> Items:
     """Без сломанных, заблокированных и копий: они и сами не находка, и рыночную цену занижают."""
@@ -103,7 +91,7 @@ def estimate(item: Listing, buy_rub: float, market: Items, econ: dict[str, Any],
     if not broken and any(f["level"] == "bad" for f in seen):
         return None
     like = [(x, rub) for x, rub in market
-            if x.uid != item.uid and not same_seller(item, x)]
+            if x.uid != item.uid and not same_seller(item, x) and editions.alike(x.title, item.title)]
     exact = False
     size = memory(item.title)
     if size:

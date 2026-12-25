@@ -10,7 +10,21 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, TimeoutError, as_completed
 from typing import Any
 
-from . import auto, cities, colors, consoles, dup, flags, flip, goods, match, routes, sites, sources
+from . import (
+    auto,
+    cities,
+    colors,
+    consoles,
+    dup,
+    editions,
+    flags,
+    flip,
+    goods,
+    match,
+    routes,
+    sites,
+    sources,
+)
 from .analysis import listing_dict, median
 from .config import Config
 from .db import Db, fresh_since
@@ -243,8 +257,10 @@ def same_model(title: str, query: str) -> bool:
         return False
     asked = match.generation(query)
     # «iphone 13» не должен мешаться с Pro Max: вариант в запросе требует точного равенства
-    if (asked or _BARE.match(norm_text(query))) and match.variant(title) != match.variant(query):
-        return False
+    if asked or _BARE.match(norm_text(query)):
+        extra = match.variant(title) ^ match.variant(query)
+        if extra - {"digital"} or (extra and editions.foreign(title, query)):  # Digital по запросу «ps5» показываем
+            return False
     return not asked or match.generation(title) in ("", asked)  # «iPhone 6 16gb» это не iPhone 16
 
 
@@ -254,6 +270,8 @@ _MARK = {"mk1", "mk2", "mk3", "mk4"}
 
 def _other_version(title: str, query: str) -> bool:
     """Соседняя версия: RTX 4070 Ti, ПК с такой картой, Switch Lite, Canon R6 Mark II."""
+    if editions.foreign(title, query):
+        return True
     if goods.chips(query):
         return goods.chips(title) != goods.chips(query) or (goods.whole(title) and not goods.whole(query))
     if "switch" in norm_text(query) and bool(_LITE.search(title)) != bool(_LITE.search(query)):
@@ -603,8 +621,9 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     copies = bool(goods.key(query)) and not car and not consoles.asked(query)
     for row in markets:
         clean = sorted(pools.get(row["source"], []), key=lambda x: x[1])
-        row.update(summary(clean, copies))
-        priced[row["source"]] = kinds(clean, car, copies)
+        usual = [p for p, ok in zip(clean, editions.priced([x.title for x, _ in clean], query), strict=True) if ok]
+        row.update({**summary(usual, copies), "count": len(clean)})
+        priced[row["source"]] = kinds(usual, car, copies)
         if car:
             years |= {y for x, _ in clean if (y := car_year(x.title))}
         found = raw.get(row["source"], [])

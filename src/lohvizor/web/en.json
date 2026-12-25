@@ -1312,6 +1312,9 @@
 "доплата с тебя": "you add cash",
 "🔁 обмен: отдаю {}": "🔁 swap: giving {}",
 "Все": "All",
+"Внимание: страница открыта для всех в этой сети, пароля нет. Соседи увидят поиск и склад. Настройки, копия данных и обновление доступны только с этого компьютера.": "Warning: the page is open to everyone on this network and has no password. Others can see your searches and stock. Settings, the data copy and updates work only on this computer.",
+"это можно только на компьютере, где запущена программа": "this works only on the computer that runs the program",
+"незнакомое имя сервера, открой страницу по адресу": "unknown server name, open the page by its address",
 "Как найти обмен": "How to find a swap",
 "Открой «Обмен», впиши, что отдаёшь и что хочешь. Программа найдёт тех, кто пишет про обмен, оценит обе вещи по обычной цене и скажет, кто кому доплачивает: ты, тебе или ключ в ключ. Тех, кто против обмена, не покажет.": "Open “Swap” and enter what you give and what you want. The app finds people who mention a swap, values both items at the usual price and tells who adds cash: you, them or nobody. Those against swaps are left out.",
 "Не знаешь, на что поменять? Оставь «Что хочу» пустым: увидишь всех, кому нужна твоя вещь. «Текст продавцу» скопирует готовое сообщение, а «Следить за обменами» пришлёт новые варианты в Telegram. Доплата это оценка по объявлениям, окончательно решаете вы вдвоём.": "Not sure what to swap for? Leave “What I want” empty and see everyone who needs your item. “Message to the seller” copies a ready text, and “Watch for swaps” sends new options to Telegram. The cash is an estimate based on listings; the two of you decide in the end."

@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import ipaddress
 import itertools
 import json
 import math
@@ -11,6 +12,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import sqlite3
 import threading
 import time
@@ -63,6 +65,7 @@ from .config import Config, Search, SourceQuery, load
 from .db import DEAL_STATUSES, Db
 from .fx import Fx
 from .http_client import Fetcher
+from .i18n import tr
 from .normalize import norm_text
 from .relay import Relay
 from .sources import REGISTRY, avito, of_country, olx, parse_direction, simple_search
@@ -676,7 +679,7 @@ def create_app(cfg_path: str) -> FastAPI:
 
     # ---------- состояние ----------
     @api.get("/api/state")
-    def state() -> dict[str, Any]:
+    def state(request: Request) -> dict[str, Any]:
         rates = app.fx.rates()
         heard = next(s for s in sites.state(db()) if s["source"] == "avito")["state"]  # итог последнего обращения, даже до перезапуска
         meta = {r["key"]: r["value"] for r in db().conn.execute("SELECT * FROM meta")}
@@ -697,7 +700,7 @@ def create_app(cfg_path: str) -> FastAPI:
                       "relay": {"enabled": app.relay.enabled,
                                 "available": app.relay.available(),
                                 **app.relay.stats}},
-            "proxies": app.cfg.proxies,
+            "proxies": [] if neighbour(request.client.host if request.client else "") else app.cfg.proxies,
             "econ": app.cfg.econ,
             "telegram": bool(app.cfg.tg()),
             "categories_ready": bool(meta.get("categories_at")),
@@ -1389,6 +1392,50 @@ def create_app(cfg_path: str) -> FastAPI:
     return api
 
 
+OPEN_WARNING = ("Внимание: страница открыта для всех в этой сети, пароля нет. Соседи увидят поиск и склад. "
+                "Настройки, копия данных и обновление доступны только с этого компьютера.")
+# то, что нельзя отдавать соседям по Wi-Fi: пароли прокси, вся база, подмена программы
+OWNER_ONLY = ("/api/settings", "/api/backup", "/api/restore", "/api/update/install", "/api/shutdown", "/api/autostart",
+              "/api/bot", "/api/report")
+
+
+def _address(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        found = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    return getattr(found, "ipv4_mapped", None) or found
+
+
+def neighbour(host: str) -> bool:
+    """Запрос пришёл с другого устройства, а не с этого компьютера."""
+    place = _address(host)
+    return bool(place) and not place.is_loopback
+
+
+class NetworkGuard:
+    """Страница открыта в сеть (`--host 0.0.0.0`): опасное разрешаем только с этого компьютера, чужие имена хоста не пускаем."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] == "http":
+            name = dict(scope["headers"]).get(b"host", b"").decode("latin-1")
+            name = name[1:].split("]")[0] if name.startswith("[") else name.rsplit(":", 1)[0]
+            own = {"localhost", socket.gethostname().lower(), socket.gethostname().lower().removesuffix(".local") + ".local"}
+            client = (scope.get("client") or ("",))[0]
+            why = ""
+            if not _address(name) and name.lower() not in own:
+                why = "незнакомое имя сервера, открой страницу по адресу"
+            elif scope["path"].startswith(OWNER_ONLY) and neighbour(client):
+                why = "это можно только на компьютере, где запущена программа"
+            if why:
+                await JSONResponse({"detail": why}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
           open_browser: bool = True) -> None:
     import uvicorn
@@ -1398,6 +1445,9 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
     api = create_app(cfg_path)
     if host in ("127.0.0.1", "localhost"):  # чужой домен, направленный на 127.0.0.1, не пройдёт
         api.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+    else:
+        api.add_middleware(NetworkGuard)
+        print(tr(OPEN_WARNING), flush=True)
     server = uvicorn.Server(uvicorn.Config(api, host=host, port=port, log_level="warning",
                                            timeout_graceful_shutdown=3))
 
