@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lohvizor"
-version = "1.7.1"
+version = "1.7.2"
 description = "Цены с 52 досок объявлений в 41 стране: сравнение, фильтры, слежение в Telegram и расчёт перепродажи"
 readme = "README.md"
 requires-python = ">=3.11"
