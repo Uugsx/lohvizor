@@ -236,6 +236,9 @@ def test_94_update_that_did_not_close(tmp_path):
         script = upgrade.LINUX.replace("120", "0")
         assert subprocess.run(["/bin/sh", "-c", script, "x", str(tmp_path / "app"), str(tmp_path / "new"), str(tmp_path / "old"), str(os.getpid()), str(note)], check=False).returncode == 1
         assert upgrade.stuck(tmp_path)
+        shell = "/bin/dash" if os.path.exists("/bin/dash") else "/bin/sh"  # на Ubuntu sh это dash: он строже
+        for nowhere in ("", str(tmp_path / "нет" / "x")):  # отметку некуда писать: сценарий всё равно доходит до конца
+            assert subprocess.run([shell, "-c", script, "x", str(tmp_path / "app"), str(tmp_path / "new"), str(tmp_path / "old"), str(os.getpid()), nowhere], check=False).returncode == 1
 
 
 def test_116_reading_works_in_a_closed_folder(tmp_path, monkeypatch):

@@ -26,7 +26,7 @@ ATTACH_TRIES, ATTACH_PAUSE = 3, 1.5
 MAC = """
 app=$1; new=$2; old=$3; note=$4; n=0
 while ps -axwwo command= | grep -F "$app/Contents/MacOS/" | grep -v grep >/dev/null; do
-  n=$((n+1)); [ $n -gt 120 ] && { rm -rf "$new"; : > "$note"; open "$app"; exit 1; }
+  n=$((n+1)); [ $n -gt 120 ] && { rm -rf "$new"; touch "$note" 2>/dev/null; open "$app"; exit 1; }
   sleep 1
 done
 rm -rf "$old"
@@ -36,7 +36,7 @@ open "$app"
 LINUX = """
 app=$1; new=$2; old=$3; pid=$4; note=$5; n=0
 while kill -0 "$pid" 2>/dev/null && [ $n -lt 120 ]; do n=$((n+1)); sleep 1; done
-if kill -0 "$pid" 2>/dev/null; then rm -f "$new"; : > "$note"; exit 1; fi
+if kill -0 "$pid" 2>/dev/null; then rm -f "$new"; touch "$note" 2>/dev/null; exit 1; fi
 cp -p "$app" "$old"; mv -f "$new" "$app"
 exec "$app"
 """
