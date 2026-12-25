@@ -67,7 +67,7 @@ async function loadShops() {
   const url = el("input"), target = el("input"), words = el("input"), max = el("input"), out = [];
   const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
   out.push(el("h2", null, "Цена товара по ссылке"),
-    el("p", null, "Вставь ссылку на товар в магазине. Проверяю цену каждые 6 часов, пока программа включена."),
+    el("p", null, PHONE_LOOKS ? "Вставь ссылку на товар в магазине. Проверяю цену каждые 6 часов и присылаю уведомление, даже если приложение закрыто." : "Вставь ссылку на товар в магазине. Проверяю цену каждые 6 часов, пока программа включена."),
     shopForm([{ title: "Ссылка на товар", input: url, type: "url", id: "shop-url", hint: "https://", need: true },
       { title: "Сообщить, когда станет не дороже", input: target, type: "number", id: "shop-target", hint: "любое снижение" }], "Следить",
     () => post("/api/shops", { url: url.value.trim(), target: Number(target.value) || null })));
@@ -87,6 +87,7 @@ async function loadShops() {
     () => post("/api/shops/words", { words: words.value.trim(), max_rub: Number(max.value) || null })));
   shopAt = d.deals_at;
   d.words.forEach((w) => out.push(wordBlock(w, d.deals)));
+  if (d.items.length || d.words.length) out.push(notesBox());
   if (!home.bot.ready && !PHONE) out.push(el("p", "note", "Бот не подключён, поэтому новое увидишь только здесь. Подключить его можно в «Сохранённом»."));
   box.replaceChildren(...out);
 }

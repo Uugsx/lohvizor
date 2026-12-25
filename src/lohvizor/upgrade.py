@@ -19,6 +19,7 @@ import requests
 
 MAX_BYTES = 600_000_000
 CHUNK = 1 << 18
+TRIES, PAUSE = 6, 3.0  # обрывов подряд и сколько секунд ждать, с каждым разом дольше
 ATTACH_TRIES, ATTACH_PAUSE = 3, 1.5
 
 # Программа держит свои файлы, поэтому подменяет её отдельный процесс, когда она закроется.
@@ -89,30 +90,58 @@ def download(url: str, sha: str, folder: Path, step: Callable[[str], None]) -> P
         with path.open("rb") as ready:
             if hashlib.file_digest(ready, "sha256").hexdigest() == sha.lower():
                 return path
-    part, digest, got, told = path.with_name(path.name + ".part"), hashlib.sha256(), 0, -1
+    part, told = path.with_name(f"{path.name}.{sha[:12].lower()}.part"), -1  # отпечаток в имени: кусок прошлой версии к новой не приклеится
+    for old in folder.glob(path.name + "*.part"):
+        if old != part:
+            old.unlink(missing_ok=True)
+    for turn in range(TRIES):
+        try:
+            told = _pull(url, part, step, told)
+            break
+        except requests.HTTPError:  # файла нет или не дают: повтор не поможет
+            raise UpgradeError("Файл обновления не скачался, попробуй позже") from None
+        except requests.RequestException:  # связь оборвалась: скачанное остаётся, продолжаем с того же места
+            if turn == TRIES - 1:
+                raise UpgradeError("Файл обновления не скачался, попробуй позже. Скачанное сохранится") from None
+            time.sleep(PAUSE * turn)
+    with part.open("rb") as ready:
+        same = hashlib.file_digest(ready, "sha256").hexdigest() == sha.lower()
+    if not same:
+        part.unlink(missing_ok=True)
+        raise UpgradeError("Файл обновления повреждён или подменён, ставить не буду")
+    part.replace(path)
+    return path
+
+
+def _pull(url: str, part: Path, step: Callable[[str], None], told: int) -> int:
+    """Докачать файл с того места, где остановились. Сервер так не умеет: качаем сначала."""
+    got = part.stat().st_size if part.exists() else 0
+    head = {"User-Agent": "Lohvizor", **({"Range": f"bytes={got}-"} if got else {})}
     try:
-        with requests.get(url, stream=True, timeout=30, headers={"User-Agent": "Lohvizor"}) as r:
+        with requests.get(url, stream=True, timeout=30, headers=head) as r:
+            if got and r.status_code == 416:  # уже всё, осталось сверить отпечаток
+                return told
             r.raise_for_status()
-            total = int(r.headers.get("Content-Length") or 0)
-            with part.open("wb") as f:
+            if r.status_code != 206:
+                got = 0
+            size = int(r.headers.get("Content-Length") or 0)
+            total = got + size if size else 0
+            with part.open("ab" if got else "wb") as f:
                 for piece in r.iter_content(CHUNK):
                     got += len(piece)
                     if got > MAX_BYTES:
                         raise UpgradeError("Файл обновления слишком большой")
-                    digest.update(piece)
                     f.write(piece)
                     share = got * 100 // total if total else got // 1_000_000  # размер не прислали: считаем мегабайты
                     if share > told:  # на медленной сети пять процентов идут полминуты, и кажется, что всё встало
                         told = share
                         step(f"Качаю: {share} %" if total else f"Качаю: {share} МБ")
-        if digest.hexdigest() != sha.lower():
-            raise UpgradeError("Файл обновления повреждён или подменён, ставить не буду")
-        part.replace(path)
-    except requests.RequestException:
-        raise UpgradeError("Файл обновления не скачался, попробуй позже") from None
-    finally:
+    except UpgradeError:
         part.unlink(missing_ok=True)
-    return path
+        raise
+    if total and got < total:
+        raise requests.ConnectionError("файл пришёл не целиком")
+    return told
 
 
 def spawn(command: list[str]) -> None:

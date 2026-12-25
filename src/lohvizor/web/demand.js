@@ -23,7 +23,8 @@ function demandTable() {
   const d = demand.data, gain = (r) => (r.best ? r.best.deal.profit_rub : 0);
   const rows = demand.sort === "gain" ? [...d.rows].sort((a, b) => gain(b) - gain(a)) : demand.sort === "count" ? [...d.rows].sort((a, b) => b.count - a.count) : d.rows;
   const open = (r) => { const b = button("cell-link saved-link", r.name, () => { document.querySelector('.tab[data-view="home"]').click(); setMode("flip"); $("#home-q").value = r.name; runSearch(); }); b.title = "Найти, что перепродать"; return { node: b }; };
-  return table(["Товар", "Уходит", "Обычная цена", "Заработок", "Объявлений"], rows.map((r) => [open(r), demandSpeed(r), cash(r.median_rub), demandGain(r), r.count]));
+  const t = table(["Товар", "Уходит", "Обычная цена", "Заработок", "Объявлений"], rows.map((r) => [open(r), demandSpeed(r), cash(r.median_rub), demandGain(r), r.count]));
+  t.classList.add("goods"); return t;
 }
 function demandNote(d) {
   if (!d.tracked) return "На этой площадке не видно, что объявление ушло. Показываю цены и на чём можно заработать, скорость узнать нельзя.";

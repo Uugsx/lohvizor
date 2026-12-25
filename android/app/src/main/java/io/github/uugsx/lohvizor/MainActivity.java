@@ -1,5 +1,6 @@
 package io.github.uugsx.lohvizor;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -12,6 +13,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
@@ -33,8 +35,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.chaquo.python.PyObject;
-import com.chaquo.python.Python;
-import com.chaquo.python.android.AndroidPlatform;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -51,6 +51,7 @@ public class MainActivity extends Activity {
     private static final String TAG = "lohvizor";
     private static final int PICK_FILE = 1;
     private static final int SAVE_FILE = 2;
+    private static final int NOTES = 3;
     /** Скачивание таблицы: WebView сам blob не сохраняет, отдаём содержимое приложению. */
     private static final String DOWNLOADS = "if (!window.__save) { window.__save = async (url, name) => {"
             + " const r = new FileReader(); r.onload = () => Phone.save(name, r.result.split(',')[1] || '');"
@@ -123,10 +124,7 @@ public class MainActivity extends Activity {
 
     private void launch(Bundle state) {
         try {
-            synchronized (MainActivity.class) {
-                if (!Python.isStarted()) Python.start(new AndroidPlatform(getApplicationContext()));
-            }
-            List<PyObject> made = Python.getInstance().getModule("phone")
+            List<PyObject> made = Watch.program(this)
                     .callAttr("start", getFilesDir().getAbsolutePath(), Locale.getDefault().toString(), TimeZone.getDefault().getID())
                     .asList();
             String address = made.get(0).toString();
@@ -208,6 +206,13 @@ public class MainActivity extends Activity {
             if (web.canGoBack()) web.goBack();
             else moveTaskToBack(true);
         });
+    }
+
+    /** Человек уходит из программы: дальше за выбранным следит фоновый обход. */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (web != null) new Thread(() -> Watch.plan(getApplicationContext()), "lohvizor-plan").start();
     }
 
     @Override
@@ -296,7 +301,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Всё, что странице доступно от телефона: предложить сохранить файл и поставить обновление. */
+    /** Всё, что странице доступно от телефона: сохранить файл, поставить обновление, спросить про уведомления. */
     private final class Phone {
         @JavascriptInterface
         public void save(String name, String content) {
@@ -334,6 +339,29 @@ public class MainActivity extends Activity {
                 } catch (ActivityNotFoundException error) {
                     Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
                 }
+            });
+        }
+
+        @JavascriptInterface
+        public boolean notes() {
+            return Watch.allowed(MainActivity.this);
+        }
+
+        /** Разрешить уведомления: сначала вопрос системы, а если она его больше не задаёт, её настройки. */
+        @JavascriptInterface
+        public void askNotes() {
+            runOnUiThread(() -> {
+                SharedPreferences saved = getPreferences(MODE_PRIVATE);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        && (!saved.getBoolean("asked", false) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+                    saved.edit().putBoolean("asked", true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTES);
+                    return;
+                }
+                Intent settings = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        ? new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())
+                        : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null));
+                startActivity(settings);
             });
         }
 

@@ -368,6 +368,7 @@ def test_upgrade_leaves_a_running_program_alone(tmp_path):
 
 def test_upgrade_without_size_counts_megabytes(tmp_path, monkeypatch):
     class Reply:
+        status_code = 200
         headers: dict[str, str] = {}
         __enter__, __exit__ = (lambda self: self), (lambda self, *a: None)
         raise_for_status = lambda self: None  # noqa: E731

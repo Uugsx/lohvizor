@@ -307,6 +307,8 @@ function viewSwitch() {
   return box;
 }
 setView(saved("view"));
+/* на телефоне шапка занимала полэкрана: редкое убрано в «Ещё», поиск сразу под рукой */
+if (PHONE) $("#more-menu .rates-box").prepend($("#home-cur").parentElement, $("#lang"), $("#rates"));
 function lotCard(lot, typical) {
   const c = el("article", "lot"); c.lot = lot; askLooks(c);
   const pic = outLink("lot-pic", "", lot.url); pic.tabIndex = -1; pic.setAttribute("aria-hidden", "true");
@@ -319,7 +321,7 @@ function lotCard(lot, typical) {
   else if (typical) {
     const less = 1 - lot.price_rub / typical;
     if (less > 0.4) b.append(el("span", "tag warn", "пахнет разводом: слишком дёшево, проверь"));
-    else if (less >= 0.05) b.append(el("span", "tag good", "дешевле обычного на " + pct(less)));
+    else if (less >= 0.05) b.append(el("span", "tag good", innerWidth < 600 ? "на " + pct(less) + " дешевле" : "дешевле обычного на " + pct(less)));
     else if (less <= -0.25) b.append(el("span", "tag steep", "цена для мамонта: дороже обычного на " + pct(-less)));
   }
   b.append(el("p", "lot-title", lot.title), el("p", "lot-place", [src(lot.source).title, lot.city].filter(Boolean).join(", ")));
@@ -342,7 +344,6 @@ function lotCard(lot, typical) {
 
 /* подключение бота без терминала */
 function connectBox() {
-  if (PHONE) return el("p", "muted", "В пробной версии для телефона бота нет. Он работает в программе на компьютере.");
   const box = el("div", "connect"), go = button("btn", "Подключить Telegram", () => {
     const steps = el("ol"), f = el("form", "saved-act"), i = el("input"), ok = el("button", "btn", "Подключить"), msg = el("p", "note");
     msg.setAttribute("role", "status");
@@ -371,10 +372,22 @@ function connectBox() {
   return box;
 }
 
+/* на телефоне вместо бота следит само приложение и присылает уведомления. Старая сборка без них: слежения нет */
+const PHONE_LOOKS = PHONE && !!window.Phone?.notes;
+function notesBox() { // уведомления выключены: иначе человек ждал бы их зря
+  const box = el("div"); if (!PHONE_LOOKS || window.Phone.notes()) return box;
+  box.append(el("p", "note", "Уведомления выключены, поэтому о новом не узнаешь."), button("btn", "Разрешить уведомления", () => window.Phone.askNotes()));
+  const again = () => { // вернулись из запроса или настроек телефона
+    if (box.isConnected && !window.Phone.notes()) return;
+    box.innerHTML = ""; removeEventListener("focus", again);
+  };
+  addEventListener("focus", again);
+  return box;
+}
 function watchBox(d) {
-  if (PHONE) return el("div"); // следит бот, а его в приложении нет
-  const PLAIN = "Бот напишет в Telegram, когда появится новое объявление или снизится цена." + (d.markets.some((m) => m.count) ? " Цена, состояние и продавец берутся из фильтров выше." : ""); // без находок и фильтров на странице нет
-  const HUNT = "Бот сам посчитает, за сколько это уйдёт на той же площадке, и пришлёт только то, что приносит нужную прибыль. Сломанное и заблокированное пропустит.";
+  if (PHONE && !PHONE_LOOKS) return el("div");
+  const PLAIN = PHONE ? "Приложение пришлёт уведомление, когда появится новое объявление или снизится цена. Проверяет примерно раз в 15 минут, даже если закрыто." : "Бот напишет в Telegram, когда появится новое объявление или снизится цена." + (d.markets.some((m) => m.count) ? " Цена, состояние и продавец берутся из фильтров выше." : ""); // без находок и фильтров на странице нет
+  const HUNT = PHONE ? "Приложение само посчитает, за сколько это уйдёт на той же площадке, и пришлёт только то, что приносит нужную прибыль. Сломанное и заблокированное пропустит." : "Бот сам посчитает, за сколько это уйдёт на той же площадке, и пришлёт только то, что приносит нужную прибыль. Сломанное и заблокированное пропустит.";
   const box = el("div", "watch"), text = el("div", "watch-text"), note = el("p", null, PLAIN), f = home.filter || {};
   const cur = home.rates[home.cur] ? home.cur : "RUB", name = "«" + d.query + (d.city ? ", " + d.city : "") + "»";
   text.append(el("strong", null, "Не нашёл подходящее?"), note);
@@ -399,6 +412,7 @@ function watchBox(d) {
         price_min: Number(f.min) || null, price_max: Number(hunt ? budget.value : f.max) || null, price_cur: cur, condition: f.cond || "", private_only: f.seller === "private",
         gain: hunt ? Number(gain.value) : null }) });
       go.textContent = r.existed ? "Условия обновлены" : hunt ? "Охочусь" : "Слежу";
+      if (PHONE && !window.Phone.notes()) window.Phone.askNotes();
       if (!home.bot.running) note.textContent = "Сохранил, но бот сейчас не запущен. Перезапусти программу с ярлыка.";
     } catch (e) { go.disabled = false; note.textContent = "Не получилось: " + e.message; }
   });
@@ -433,7 +447,7 @@ function priceTable(d) {
     cell.append(el("span", null, cash(lot.price_rub)), open); return { node: cell };
   };
   const all = (m) => d.mode === "resell" ? m.count : { node: button("cell-link", "показать " + m.count, () => home.only?.(m.source)) }; // там список только одной страны
-  const box = el("div");
+  const box = el("div", "by-place");
   box.append(table(["Где", "Обычная цена", "Дешевле всего", "Объявлений"], rows.map((m, i) =>
     [name(m), { text: cash(m.median_rub), cls: i ? "" : "best" }, low(m), all(m)])));
   return box;
@@ -582,7 +596,7 @@ function offerLine(lot, d) {
 }
 /* сломанное: сколько остаётся после ремонта, цену ремонта пишет пользователь */
 function repairBlock(found) {
-  const list = found.flatMap((m) => m.repairs || []), box = el("details", "repair"), cost = el("input"), grid = el("div", "lots"), l = el("label", "fld");
+  const list = found.flatMap((m) => m.repairs || []), box = el("details", "repair"), cost = el("input"), grid = el("div", "lots cards rich"), l = el("label", "fld");
   cost.type = "number"; cost.min = 0; cost.step = "any"; cost.placeholder = "0"; cost.id = "repair-cost"; cost.value = saved("repair");
   l.append(el("span", null, "Цена ремонта, " + curSign()), cost);
   const draw = () => {
@@ -654,7 +668,7 @@ function flipBlock(found, terms = {}) {
     return box;
   }
   box.append(selectBox("Порядок", FLIP_SORTS, home.sort, (v) => { home.sort = v; writeHash(); box.replaceWith(flipBlock(found, terms)); }));
-  const grid = el("div", "lots");
+  const grid = el("div", "lots cards rich"); box.append(viewSwitch());
   list.slice(0, BEST).forEach((x) => {
     const card = lotCard(x.lot);
     if (x.deal.doubtful) $(".lot-price", card).after(el("span", "tag warn", x.deal.odd ? "очень дёшево, проверь перед покупкой" : "подозрительно дёшево, проверь"));
@@ -960,9 +974,10 @@ async function loadSaved() {
   let watches, deals, off;
   try { [watches, deals, off] = await Promise.all([api("/api/watch"), api("/api/deals"), api("/api/hidden")]); }
   catch (e) { box.append(el("p", null, "Не загрузилось: " + e.message)); return; }
-  if (!PHONE || watches.length) box.append(el("h2", null, "Бот следит"));
-  if (!watches.length && !PHONE) box.append(el("p", "muted", home.bot.ready ? "Пока ни за чем. Найди товар и нажми «Следить» под результатами." : "Подключи бота, и он будет писать о новых объявлениях."));
-  if (!home.bot.ready && (!PHONE || watches.length)) box.append(connectBox());
+  if (!PHONE || PHONE_LOOKS) box.append(el("h2", null, PHONE ? "Слежу" : "Бот следит"));
+  if (watches.length) box.append(notesBox());
+  if (!watches.length && (!PHONE || PHONE_LOOKS)) box.append(el("p", "muted", home.bot.ready ? "Пока ни за чем. Найди товар и нажми «Следить» под результатами." : "Подключи бота, и он будет писать о новых объявлениях."));
+  if (!home.bot.ready && !PHONE) box.append(connectBox());
   watches.forEach((w) => {
     const r = el("div", "saved-row"), t = el("div");
     const terms = [w.sources.map(srcTitle).join(", ")];
