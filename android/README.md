@@ -17,12 +17,28 @@
 ```bash
 cd android
 export ANDROID_HOME=~/Library/Android/sdk
-./wheels/build.sh        # один раз: cffi, pydantic-core и rapidfuzz под Android
+./wheels/build.sh        # один раз: cffi, lxml, pydantic-core и rapidfuzz под Android
 ./gradlew assembleDebug  # app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Если `python3.13` не в `PATH`, путь к нему задаёт переменная `BUILD_PYTHON`.
 
+## Сборка для раздачи
+
+```bash
+./gradlew assembleRelease                   # app/build/outputs/apk/release/app-release.apk
+./gradlew assembleRelease -PandroidBuild=1  # правка только для телефона при той же версии программы
+```
+
+- Подпись берётся из `~/Lohvizor-signing/` (другую папку задаёт `LOHVIZOR_SIGNING`): `signing.properties` с полями `storeFile`, `keyAlias`, `password` и сам ключ. В репозиторий их не кладём.
+- Ключ менять нельзя: телефон примет обновление, только если оно подписано тем же ключом. Нужна резервная копия всей папки.
+- Каждая следующая раздача должна иметь больший `versionCode`: он растёт с версией программы, а при той же версии с `androidBuild` (от 0 до 9).
+- Отладочная сборка подписана другим ключом, выпускная поверх неё не встанет.
+
+## Телефоны с 16-КБ страницами памяти
+
+Все библиотеки, которые программа загружает, рассчитаны на них. Исключение `libfreetype` из набора Pillow: она нужна только для рисования текста, программа её не трогает.
+
 ## Чего пока нет
 
-Поиска в фоне, бота и уведомлений, обновления из приложения, подписанной сборки для публикации.
+Поиска в фоне, бота и уведомлений, обновления из самого приложения.

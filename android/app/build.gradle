@@ -16,6 +16,15 @@ def copyProgram = tasks.register("copyProgram", Sync) {
     into shared
 }
 
+// Правка только для телефона при той же версии программы: ./gradlew assembleRelease -PandroidBuild=1
+def androidBuild = (findProperty("androidBuild") ?: "0").toString().toInteger()
+if (androidBuild > 9) throw new GradleException("androidBuild: от 0 до 9")
+
+// Ключ подписи лежит вне репозитория. Нет его: отладочная сборка работает, а выпускная выходит без подписи
+def signingFile = new File(System.getenv("LOHVIZOR_SIGNING") ?: "${System.getProperty('user.home')}/Lohvizor-signing", "signing.properties")
+def signing = new Properties()
+if (signingFile.file) signingFile.withInputStream { signing.load(it) }
+
 android {
     namespace = "io.github.uugsx.lohvizor"
     compileSdk = 36
@@ -24,9 +33,20 @@ android {
         applicationId = "io.github.uugsx.lohvizor"
         minSdk = 24
         targetSdk = 35
-        versionCode = major * 10000 + minor * 100 + patch
-        versionName = programVersion
+        versionCode = (major * 10000 + minor * 100 + patch) * 10 + androidBuild
+        versionName = androidBuild ? "$programVersion.$androidBuild" : programVersion
         ndk { abiFilters "arm64-v8a" }
+    }
+    if (signing) {
+        signingConfigs {
+            release {
+                storeFile = new File(signingFile.parentFile, signing.storeFile)
+                storePassword = signing.password
+                keyAlias = signing.keyAlias
+                keyPassword = signing.password
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

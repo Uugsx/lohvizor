@@ -1,10 +1,10 @@
 # Библиотеки программы для Android (arm64, Python 3.13).
-# cffi, pydantic-core и rapidfuzz собирает wheels/build.sh, lxml, Pillow и PyYAML лежат в хранилище Chaquopy.
+# cffi, lxml, pydantic-core и rapidfuzz собирает wheels/build.sh, Pillow и PyYAML лежат в хранилище Chaquopy.
 beautifulsoup4==4.*
 cffi==2.1.1
 curl_cffi==0.17.1
 fastapi==0.168.4
-lxml==5.3.0
+lxml==6.2.1
 Pillow==11.0.0
 pydantic==2.14.4
 pydantic-core==2.50.5

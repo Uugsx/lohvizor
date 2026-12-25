@@ -50,6 +50,29 @@ echo "== cffi"
 sdist cffi==2.1.1 "$work/cffi-2.1.1"
 ANDROID_HOME=$work/sdk CIBW_ENVIRONMENT="PKG_CONFIG_PATH=$work/libffi/lib/pkgconfig" wheel "$work/cffi-2.1.1"
 
+echo "== lxml"
+# готовая lxml у Chaquopy тянет libxml2, которая не запускается на телефонах с 16-КБ страницами памяти
+fetch https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.18.tar.gz 3b08f5f4f9b4eb82f151a7040bfd6fe6c6fb922efe4b1659c66ea933276965e8 "$work/libiconv.tar.gz"  # windows-1251 и другие старые кодировки
+fetch https://download.gnome.org/sources/libxml2/2.14/libxml2-2.14.6.tar.xz 7ce458a0affeb83f0b55f1f4f9e0e55735dbfc1a9de124ee86fb4a66b597203a "$work/libxml2.tar.xz"
+fetch https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.43.tar.xz 5a3d6b383ca5afc235b171118e90f5ff6aa27e9fea3303065231a6d403f0183a "$work/libxslt.tar.xz"
+if [ ! -f "$work/xml/lib/libexslt.a" ]; then
+    tar xf "$work/libiconv.tar.gz" -C "$work" && tar xf "$work/libxml2.tar.xz" -C "$work" && tar xf "$work/libxslt.tar.xz" -C "$work"
+    export CC=$clang AR=$tools/llvm-ar RANLIB=$tools/llvm-ranlib STRIP=$tools/llvm-strip CFLAGS="-O2 -fPIC"
+    (cd "$work/libiconv-1.18" && ./configure --host=aarch64-linux-android --prefix="$work/xml" --disable-shared --enable-static --with-pic --disable-nls \
+        >/dev/null && make -j4 install >/dev/null)
+    (cd "$work/libxml2-2.14.6" && ./configure --host=aarch64-linux-android --prefix="$work/xml" --disable-shared --with-pic \
+        --without-python --without-lzma --with-iconv="$work/xml" --with-zlib --without-readline >/dev/null && make -j4 install >/dev/null)
+    (cd "$work/libxslt-1.1.43" && ./configure --host=aarch64-linux-android --prefix="$work/xml" --disable-shared --with-pic \
+        --without-python --without-crypto --without-plugins --with-libxml-prefix="$work/xml" >/dev/null && make -j4 install >/dev/null)
+    # lxml ставит -liconv раньше -lxml2, и компоновщик её не находит: кладём таблицы внутрь libxml2
+    (cd "$work/xml/lib" && printf 'create all.a\naddlib libxml2.a\naddlib libiconv.a\nsave\nend\n' | "$tools/llvm-ar" -M && mv all.a libxml2.a)
+    unset CC AR RANLIB STRIP CFLAGS
+fi
+sdist lxml==6.2.1 "$work/lxml-6.2.1"
+# сборщик притворяется Android, и оболочку иначе ищут в /system/bin/sh
+grep -q 'executable="/bin/sh"' "$work/lxml-6.2.1/setupinfo.py" || sed -i.bak 's/shell=True/shell=True, executable="\/bin\/sh"/' "$work/lxml-6.2.1/setupinfo.py"
+ANDROID_HOME=$work/sdk CIBW_ENVIRONMENT="XML2_CONFIG=$work/xml/bin/xml2-config XSLT_CONFIG=$work/xml/bin/xslt-config" wheel "$work/lxml-6.2.1"
+
 echo "== rapidfuzz"
 sdist rapidfuzz==4.0.1 "$work/rapidfuzz-4.0.1"
 # с этой оптимизацией CMake зовёт компоновщик gold, которого в NDK больше нет
