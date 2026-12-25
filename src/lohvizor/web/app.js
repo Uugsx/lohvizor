@@ -398,8 +398,8 @@ async function openCat(key = catSource()) {
     else if (!d.flips.length) box.append(el("p", null, d.models > 5 ? "Дешевле рынка сейчас ничего нет. Возьми больше страниц или повтори позже: собранные цены запоминаются, и каждый скан точнее прошлого."
       : "Прибыль здесь не посчитать: в названиях почти нет моделей. Уточни, что искать, например «клавиатура»."));
     if ((d.repairs || []).length) box.append(repairBlock([d]));
-    const grid = el("div", "lots"); d.items.forEach((x) => grid.append(lotCard(x)));
-    box.append(el("h2", null, d.fresh === false ? "Самые новые из найденных" : "Свежие объявления"), grid);
+    const grid = el("div", "lots cards"); d.items.forEach((x) => grid.append(lotCard(x)));
+    box.append(el("h2", null, d.fresh === false ? "Самые новые из найденных" : "Свежие объявления"), viewSwitch(), grid);
   };
   home.redrawCat();
 }

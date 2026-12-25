@@ -292,6 +292,21 @@ async function showLooks() {
     $(".lot-title", c).after(row);
   });
 }
+/* вид объявлений: плиткой или списком. Выбор один на все вкладки и запоминается */
+function setView(key) {
+  document.documentElement.classList.toggle("as-list", key === "list");
+  document.querySelectorAll(".lots-view button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.kind === (key === "list" ? "list" : "grid")));
+}
+function viewSwitch() {
+  const box = el("div", "modes lots-view"), list = document.documentElement.classList.contains("as-list");
+  box.setAttribute("role", "group"); box.setAttribute("aria-label", "Вид объявлений");
+  [["grid", "Плитка"], ["list", "Список"]].forEach(([key, name]) => {
+    const b = button("", name, () => { saved("view", key); setView(key); });
+    b.dataset.kind = key; b.setAttribute("aria-pressed", (key === "list") === list); box.append(b);
+  });
+  return box;
+}
+setView(saved("view"));
 function lotCard(lot, typical) {
   const c = el("article", "lot"); c.lot = lot; askLooks(c);
   const pic = outLink("lot-pic", "", lot.url); pic.tabIndex = -1; pic.setAttribute("aria-hidden", "true");
@@ -711,7 +726,7 @@ function startFilter(d) {
 function lotsBlock(d, pool, typical, markets) {
   home.only = null;
   const f = home.filter = startFilter(d);
-  const box = el("div", "lotsbox"), bar = el("div", "filters"), info = el("p", "muted filters-info"), grid = el("div", "lots"), more = el("div", "more-row");
+  const box = el("div", "lotsbox"), bar = el("div", "filters"), info = el("p", "muted filters-info"), grid = el("div", "lots cards"), more = el("div", "more-row");
   const sign = curSign();
   const num = (label, key) => {
     const w = el("label", "fld"), i = el("input"); i.type = "number"; i.min = 0; i.step = "any"; i.placeholder = sign; i.inputMode = "decimal";
@@ -760,7 +775,7 @@ function lotsBlock(d, pool, typical, markets) {
       : list.length ? "Подходит " + list.length + " из " + all + ", показано " + show.length : "Под эти условия ничего не подходит. Ослабь фильтр.";
     more.replaceChildren(...(list.length > f.shown ? [button("btn", "Показать ещё", () => { f.shown += PAGE; draw(); })] : []));
   }
-  const head = el("div", "filters-head"); head.append(info, csv);
+  const head = el("div", "filters-head"); head.append(info, viewSwitch(), csv);
   box.append(bar, head, grid, more); draw(); home.relist = draw;
   return box;
 }

@@ -110,6 +110,11 @@ async function russian() {
   await search(page, "iphone 13 128");
   check(!$("#home-status").textContent.includes("Не получилось"), "поиск закончился ошибкой: " + $("#home-status").textContent);
   check(all("#home-result .lot").length === 12, "после поиска не 12 карточек: " + all("#home-result .lot").length);
+  const kinds = all("#home-result .lots-view button"), asList = () => d.documentElement.classList.contains("as-list");
+  kinds[1].click();
+  check(asList() && w.localStorage.getItem("view") === "list" && kinds[1].getAttribute("aria-pressed") === "true", "вид «Список» не включился или не запомнился");
+  kinds[0].click();
+  check(!asList() && kinds[0].getAttribute("aria-pressed") === "true", "«Плитка» не вернулась");
   check(all(".spread rect").length > 0, "нет столбиков разброса цен");
   // таблица цен: площадка фильтрует список, самая низкая цена ведёт на то самое объявление
   const cells = all("#home-result .tablewrap tr").slice(1).map((r) => ({ name: r.cells[0], show: r.querySelector("button"), low: r.querySelector("a") }));
