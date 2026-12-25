@@ -125,7 +125,7 @@ def test_launch_starts_background_once(tmp_path, monkeypatch):
         assert cli.main([str(tmp_path / "config.yaml"), "launch", "--port", "9"]) == 0
     assert len(spawned) == 1
     assert spawned[0][-2:] == ["--port", "9"]
-    assert opened == ["http://127.0.0.1:9"] * 2
+    assert opened == [f"http://127.0.0.1:9/?v={cli.__version__}"] * 2
 
 
 def test_second_start_only_opens_browser(tmp_path, monkeypatch):

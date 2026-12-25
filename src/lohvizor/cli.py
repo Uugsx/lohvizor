@@ -359,7 +359,7 @@ def cmd_launch(args) -> int:
     if args.check_window:
         return 0 if window.show(url, data, check=True) else 1
     if not window.show(url, data):
-        webbrowser.open(url)
+        webbrowser.open(window.fresh(url))
     return 0
 
 
