@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starting">Запускаю…</string>
+    <string name="failed">Программа не запустилась: %1$s</string>
+    <string name="no_app">На телефоне нет приложения, которое это откроет</string>
+    <string name="saved">Файл сохранён</string>
+    <string name="not_saved">Файл сохранить не удалось</string>
+</resources>

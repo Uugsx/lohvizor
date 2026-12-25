@@ -1,0 +1,54 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+def repo = rootDir.parentFile
+def program = new File(repo, "src/lohvizor/__init__.py").getText("UTF-8")
+def programVersion = (program =~ /__version__ = "([^"]+)"/)[0][1]
+def (major, minor, patch) = programVersion.tokenize(".")*.toInteger()
+
+// Код берём из src/ как есть; пример настроек кладём рядом с ним, как это делает сборка колеса
+def shared = layout.buildDirectory.dir("shared-python")
+def copyProgram = tasks.register("copyProgram", Sync) {
+    from(new File(repo, "src")) { exclude "**/__pycache__/**" }
+    from(new File(repo, "config.example.yaml")) { into "lohvizor" }
+    into shared
+}
+
+android {
+    namespace = "io.github.uugsx.lohvizor"
+    compileSdk = 36
+    ndkVersion = "27.1.12297006"
+    defaultConfig {
+        applicationId = "io.github.uugsx.lohvizor"
+        minSdk = 24
+        targetSdk = 35
+        versionCode = major * 10000 + minor * 100 + patch
+        versionName = programVersion
+        ndk { abiFilters "arm64-v8a" }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version = "3.13"
+        buildPython(providers.environmentVariable("BUILD_PYTHON").getOrElse("python3.13"))
+        extractPackages("lohvizor")
+        pip {
+            options "--find-links", new File(rootDir, "wheels/ready").absolutePath
+            install "-r", new File(rootDir, "requirements.txt").absolutePath
+        }
+    }
+    sourceSets {
+        main { srcDir shared }
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("PythonSources")) dependsOn copyProgram
+}
