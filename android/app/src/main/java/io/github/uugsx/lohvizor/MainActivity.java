@@ -4,7 +4,9 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -116,6 +118,7 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setUserAgentString(settings.getUserAgentString() + " LohvizorPhone");
+        forgetOldPages();
         web.addJavascriptInterface(new Phone(), "Phone");
         web.setWebViewClient(new Pages());
         web.setWebChromeClient(new Files());
@@ -127,6 +130,19 @@ public class MainActivity extends Activity {
         CookieManager.getInstance().setCookie(home, "lohvizor-key=" + key + "; Path=/; HttpOnly; SameSite=Strict", ok -> {
             if (state == null || web.restoreState(state) == null) web.loadUrl(home);
         });
+    }
+
+    /** После обновления приложения WebView показывал бы прежние скрипты и стили из своего кэша. */
+    private void forgetOldPages() {
+        try {
+            long updated = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
+            SharedPreferences saved = getPreferences(MODE_PRIVATE);
+            if (saved.getLong("pages", 0) == updated) return;
+            web.clearCache(true);
+            saved.edit().putLong("pages", updated).apply();
+        } catch (PackageManager.NameNotFoundException error) {
+            Log.w(TAG, "version", error);
+        }
     }
 
     private static String quoted(String text) {

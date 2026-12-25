@@ -87,7 +87,7 @@ async function loadShops() {
     () => post("/api/shops/words", { words: words.value.trim(), max_rub: Number(max.value) || null })));
   shopAt = d.deals_at;
   d.words.forEach((w) => out.push(wordBlock(w, d.deals)));
-  if (!home.bot.ready) out.push(el("p", "note", "Бот не подключён, поэтому новое увидишь только здесь. Подключить его можно в «Сохранённом»."));
+  if (!home.bot.ready && !PHONE) out.push(el("p", "note", "Бот не подключён, поэтому новое увидишь только здесь. Подключить его можно в «Сохранённом»."));
   box.replaceChildren(...out);
 }
 

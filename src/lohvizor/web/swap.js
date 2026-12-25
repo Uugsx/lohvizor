@@ -152,6 +152,7 @@ function swapTools(data, redraw) {
   return box;
 }
 function swapWatch(data) {
+  if (PHONE) return el("div"); // следит бот, а его в приложении нет
   const box = el("div", "watch"), text = el("div", "watch-text"), note = el("p", null, "Бот напишет в Telegram, когда появится человек, которому нужна твоя вещь."); text.append(el("strong", null, "Поймать обмен первым"), note);
   if (!home.bot.ready) { box.append(text, connectBox()); return box; }
   const go = button("btn", "Следить за обменами", async () => {

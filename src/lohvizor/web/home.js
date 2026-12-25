@@ -326,6 +326,7 @@ function lotCard(lot, typical) {
 
 /* подключение бота без терминала */
 function connectBox() {
+  if (PHONE) return el("p", "muted", "В пробной версии для телефона бота нет. Он работает в программе на компьютере.");
   const box = el("div", "connect"), go = button("btn", "Подключить Telegram", () => {
     const steps = el("ol"), f = el("form", "saved-act"), i = el("input"), ok = el("button", "btn", "Подключить"), msg = el("p", "note");
     msg.setAttribute("role", "status");
@@ -355,6 +356,7 @@ function connectBox() {
 }
 
 function watchBox(d) {
+  if (PHONE) return el("div"); // следит бот, а его в приложении нет
   const PLAIN = "Бот напишет в Telegram, когда появится новое объявление или снизится цена." + (d.markets.some((m) => m.count) ? " Цена, состояние и продавец берутся из фильтров выше." : ""); // без находок и фильтров на странице нет
   const HUNT = "Бот сам посчитает, за сколько это уйдёт на той же площадке, и пришлёт только то, что приносит нужную прибыль. Сломанное и заблокированное пропустит.";
   const box = el("div", "watch"), text = el("div", "watch-text"), note = el("p", null, PLAIN), f = home.filter || {};
@@ -895,7 +897,7 @@ function newsBox() {
 /* новая версия: ставится только по кнопке, а где не выйдет, остаётся ссылка на файл */
 const NEWS_AGAIN = 6 * 3600 * 1000;
 function drawUpdate(u) {
-  const box = $("#update"); box.hidden = !u.version || u.hidden;
+  const box = $("#update"); box.hidden = PHONE || !u.version || u.hidden;
   if (box.hidden) return;
   const text = el("div"); text.append(el("strong", null, "Вышла версия " + u.version), ...(u.stuck ? [el("p", "note", "Прошлый раз обновление не встало: программа не закрылась за две минуты. Закрой её совсем и попробуй ещё раз.")] : []), el("p", "muted", "У тебя " + u.current + (u.can ? ". Настройки и база сохранятся." : ". Поставь новую поверх, настройки и база сохранятся.")));
   const install = button("btn", "Обновить", async () => {
@@ -930,7 +932,7 @@ async function loadSaved() {
   try { [watches, deals, off] = await Promise.all([api("/api/watch"), api("/api/deals"), api("/api/hidden")]); }
   catch (e) { box.append(el("p", null, "Не загрузилось: " + e.message)); return; }
   box.append(el("h2", null, "Бот следит"));
-  if (!watches.length) box.append(el("p", "muted", home.bot.ready ? "Пока ни за чем. Найди товар и нажми «Следить» под результатами." : "Подключи бота, и он будет писать о новых объявлениях."));
+  if (!watches.length && !PHONE) box.append(el("p", "muted", home.bot.ready ? "Пока ни за чем. Найди товар и нажми «Следить» под результатами." : "Подключи бота, и он будет писать о новых объявлениях."));
   if (!home.bot.ready) box.append(connectBox());
   watches.forEach((w) => {
     const r = el("div", "saved-row"), t = el("div");
@@ -947,7 +949,7 @@ async function loadSaved() {
     r.append(t, button("quiet", "Не следить", async (ev) => { ev.target.disabled = true; try { await api("/api/watch/" + w.id, { method: "DELETE" }); } catch (e) { console.warn(e); } loadSaved(); }));
     box.append(r);
   });
-  box.append(autoBox());
+  if (!PHONE) box.append(autoBox());
   box.append(el("h2", null, "Сохранённые объявления"));
   const mine = deals.filter((d) => d.status === "work");
   if (!mine.length) box.append(el("p", "muted", "Здесь появятся объявления, которые ты сохранишь."));
@@ -1044,13 +1046,18 @@ $("#home-city").onfocus = async () => {
   catch (e) { console.warn(e); } // без подсказок город можно вписать руками
 };
 $("#modes").onclick = (e) => { const b = e.target.closest("button"); if (b && !(home.busy && b.dataset.mode === home.mode)) setMode(b.dataset.mode); };
-$("#home-form").onsubmit = (e) => { e.preventDefault(); runSearch(); };
+async function go() { // на телефоне ответ ниже экрана, а клавиатура его закрывала
+  if (PHONE) document.activeElement?.blur();
+  await runSearch();
+  if (PHONE && home.last && $("#view-home").classList.contains("active") && $("#home-result").childElementCount) $("#home-result").scrollIntoView();
+}
+$("#home-form").onsubmit = (e) => { e.preventDefault(); go(); };
 document.addEventListener("keydown", (e) => { // «/» ставит курсор в поиск, как на больших сайтах
   if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) return;
   const q = $("#home-q"); if (!q.offsetParent) return;
   e.preventDefault(); q.focus(); q.select();
 });
-$("#examples").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("#home-q").value = b.textContent; runSearch(); } };
+$("#examples").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("#home-q").value = b.textContent; go(); } };
 $("#btn-off").onclick = async () => {
   if (!confirm(tr("Выключить Lot(h)vizor? Бот тоже перестанет следить за объявлениями."))) return;
   try {
@@ -1081,7 +1088,7 @@ function tabHash(view) {
   if (!quiet && location.hash !== hash) history.pushState(null, "", hash || location.pathname + location.search);
 }
 function openTab(view) { quiet = true; try { document.querySelector('.tab[data-view="' + view + '"]').click(); } finally { quiet = false; } }
-document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => tabHash(t.dataset.view)));
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { tabHash(t.dataset.view); if (PHONE) t.scrollIntoView({ inline: "center", block: "nearest" }); }));
 function applyHash() {
   const link = new URLSearchParams(location.hash.slice(1)), mode = link.get("mode"), sort = link.get("sort");
   if (home.last && location.hash === home.link) { openTab("home"); return; } // «Назад» к уже найденному: второй раз не ищем
@@ -1126,7 +1133,7 @@ window.addEventListener("hashchange", applyHash);
     showRecent();
     applyHash();
     checkUpdate(); setInterval(checkUpdate, NEWS_AGAIN);
-  } catch (e) { $("#home-status").textContent = "Программа не отвечает: " + e.message + ". Запусти её с ярлыка и обнови страницу."; }
+  } catch (e) { $("#home-status").textContent = "Программа не отвечает: " + e.message + (PHONE ? ". Закрой приложение и открой снова." : ". Запусти её с ярлыка и обнови страницу."); }
 })();
 
 /* ---------- склад ---------- */

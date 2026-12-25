@@ -507,3 +507,17 @@ html { overflow-x: clip; }
 
 /* «Не показал: …»: причины через промежуток */
 .swap-hidden span + span { margin-left: 8px; }
+
+/* приложение для телефона: класс ставит theme.js, на компьютере ничего не меняется */
+.only-phone, .phone .desk, .phone #btn-off, .phone #bot-badge { display: none; } .phone .only-phone { display: block; }
+.phone body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
+.phone .top, .phone body.pro .top { gap: 0 16px; padding-top: 8px; padding-bottom: 4px; position: static; } .phone .tabs:not(.subtabs) { top: 0; } .phone #home-result { scroll-margin-top: 64px; }
+.phone .topActions { display: contents; } .phone .topActions > * { order: 4; } .phone .topActions > .where { order: 3; }
+.phone .brand { flex: 1 1 40%; } .phone .topActions > #lang { order: 1; } .phone .topActions > #more-menu { order: 2; }
+.phone .topActions > :is(select, .ghost), .phone .topActions > .where select, .phone .topActions > .rates > summary { height: 44px; min-height: 44px; line-height: 44px; }
+.phone .tab { min-height: 48px; } .phone .cats { max-height: none; }
+.phone :is(button, select, summary, input:not([type="checkbox"], [type="radio"])) { min-height: 44px; }
+.phone :is(input[type="checkbox"], input[type="radio"]) { width: 22px; height: 22px; }
+.phone input, .phone select, .phone textarea { font-size: 16px; }
+.phone:has(#garland:not([hidden])) .view:not(#view-home) { padding-top: 36px; }
+.phone #demand-body :is(th, td) { padding-left: 4px; padding-right: 4px; white-space: normal; font-size: 13px; }

@@ -1420,5 +1420,9 @@
 "висят дольше двух месяцев: {}": "listed for over two months: {}",
 "намного дешевле твоей вещи: {}": "far cheaper than your item: {}",
 "крашеная": "repainted",
-"Прошлый раз обновление не встало: программа не закрылась за две минуты. Закрой её совсем и попробуй ещё раз.": "Last time the update did not install: the program did not close within two minutes. Quit it completely and try again."
+"Прошлый раз обновление не встало: программа не закрылась за две минуты. Закрой её совсем и попробуй ещё раз.": "Last time the update did not install: the program did not close within two minutes. Quit it completely and try again.",
+"Lot(h)vizor не отвечает. Закрой приложение и открой снова": "Lot(h)vizor is not responding. Close the app and open it again",
+"В пробной версии для телефона бота нет. Он работает в программе на компьютере.": "The phone trial has no bot. It works in the computer version.",
+"Программа не отвечает: {}. Закрой приложение и открой снова.": "The program is not responding: {}. Close the app and open it again.",
+"Программа и все данные находятся только на твоём телефоне, автор их не видит. Ему уходит только то, что ты отправишь кнопкой «Сообщить о проблеме».": "The app and all its data stay on your phone, the author cannot see them. Only what you send with “Report a problem” reaches them."
 }

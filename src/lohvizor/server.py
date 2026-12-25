@@ -673,13 +673,19 @@ class App:
         return jid
 
 
-def create_app(cfg_path: str) -> FastAPI:
+def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
+    """wait_rates=False: страница открывается сразу, курсы догрузятся сами."""
     app = App(cfg_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        with contextlib.suppress(Exception):
-            app.fx.rates()
+        def rates() -> None:
+            with contextlib.suppress(Exception):
+                app.fx.rates()
+        if wait_rates:
+            rates()
+        else:
+            threading.Thread(target=rates, daemon=True).start()
         yield
         app.db.close()
 
@@ -1544,7 +1550,7 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
 
     if open_browser:
         threading.Timer(1.2, lambda: webbrowser.open(f"http://{host}:{port}/")).start()
-    api = create_app(cfg_path)
+    api = create_app(cfg_path, wait_rates=False) if key else create_app(cfg_path)  # мобильная сеть бывает медленной
     if host in ("127.0.0.1", "localhost"):  # чужой домен, направленный на 127.0.0.1, не пройдёт
         api.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     else:
