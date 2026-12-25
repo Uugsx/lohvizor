@@ -79,7 +79,7 @@ def test_mac_swap(tmp_path):
     def app(where, version):
         exe = where / "Contents/MacOS/Lohvizor"
         exe.parent.mkdir(parents=True)
-        exe.write_text("#!/bin/sh\n")
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
         exe.chmod(0o755)
         (where / "Contents/Info.plist").write_bytes(plistlib.dumps(
             {"CFBundleShortVersionString": version, "CFBundleExecutable": "Lohvizor", "CFBundleIdentifier": "t.t"}))
@@ -103,15 +103,15 @@ def test_mac_swap(tmp_path):
 @pytest.mark.skipif(sys.platform == "win32", reason="сценарий для sh")
 def test_linux_swap(tmp_path):
     old, new = tmp_path / "Lot(h) vizor.AppImage", tmp_path / ".new"
-    old.write_text("#!/bin/sh\necho old\n")
-    new.write_text("#!/bin/sh\necho new\n")
+    old.write_text("#!/bin/sh\necho old\n", encoding="utf-8")
+    new.write_text("#!/bin/sh\necho new\n", encoding="utf-8")
     for p in (old, new):
         p.chmod(0o755)
     gone = subprocess.Popen(["true"])
     gone.wait()
     r = subprocess.run(["/bin/sh", "-c", upgrade.LINUX, "x", str(old), str(new), str(tmp_path / "prev"), str(gone.pid)],
-                       check=True, timeout=20, capture_output=True, text=True)
-    assert r.stdout == "new\n" and "old" in (tmp_path / "prev").read_text()
+                       check=True, timeout=20, capture_output=True, text=True, encoding="utf-8")
+    assert r.stdout == "new\n" and "old" in (tmp_path / "prev").read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="сценарий для PowerShell")
@@ -119,7 +119,7 @@ def test_windows_script_parses():
     check = "$e=$null; [void][ScriptBlock]::Create($env:LV_SCRIPT); 'ok'"
     import os
     r = subprocess.run(["powershell", "-NoProfile", "-Command", check], env={**os.environ, "LV_SCRIPT": upgrade.WINDOWS},
-                       capture_output=True, text=True, check=False)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     assert "ok" in r.stdout, r.stderr
 
 

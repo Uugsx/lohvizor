@@ -47,7 +47,8 @@ jobs:
           cache: pip
       - run: pip install -e ".[dev]"
       - name: тесты
-        run: pytest -n auto
+        run: pytest -n auto --durations 12
+        env: {PYTHONWARNDEFAULTENCODING: "1"}
       - name: установщик и запуск
         run: |
           python install.py --no-setup

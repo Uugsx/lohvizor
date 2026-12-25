@@ -355,14 +355,14 @@ def test_demand_is_busy_only_for_the_same_site(tmp_path, monkeypatch):
 # 94
 def test_upgrade_leaves_a_running_program_alone(tmp_path):
     app, new = tmp_path / "app", tmp_path / "new"
-    app.write_text("старая")
-    new.write_text("новая")
+    app.write_text("старая", encoding="utf-8")
+    new.write_text("новая", encoding="utf-8")
     if sys.platform != "win32":
         script = upgrade.LINUX.replace("-lt 120", "-lt 0")  # две минуты в тесте не ждём
         with subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"]) as busy:
             code = subprocess.run(["/bin/sh", "-c", script, "x", str(app), str(new), str(tmp_path / "old"), str(busy.pid)], timeout=20).returncode
             busy.kill()
-        assert code == 1 and app.read_text() == "старая" and not new.exists()
+        assert code == 1 and app.read_text(encoding="utf-8") == "старая" and not new.exists()
     assert "exit 1" in upgrade.WINDOWS
 
 

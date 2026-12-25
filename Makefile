@@ -29,7 +29,7 @@ fmt: dev  ## форматирование и автофиксы
 	$(BIN)/ruff check --fix .
 
 test: dev  ## юнит-тесты
-	$(BIN)/pytest -n auto
+	PYTHONWARNDEFAULTENCODING=1 $(BIN)/pytest -n auto
 
 cov: dev  ## тесты с покрытием
 	$(BIN)/pytest --cov --cov-report=term-missing

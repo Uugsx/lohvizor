@@ -69,6 +69,8 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 addopts = "-q --strict-markers"
 markers = ["live: тесты, которым нужен интернет"]
+# файл без encoding="utf-8" на Windows читается в кодировке системы и ломает русский текст. Видно с PYTHONWARNDEFAULTENCODING=1
+filterwarnings = ["error::EncodingWarning:(tests|lohvizor|feedback_server)"]
 
 [tool.coverage.run]
 source = ["lohvizor"]
