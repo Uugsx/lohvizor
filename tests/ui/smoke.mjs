@@ -21,7 +21,7 @@ async function open(lang) {
       w.fetch = (u, o) => fetch(new URL(u, base), o);
       w.localStorage.setItem("lang", lang);
       w.matchMedia = (q) => ({ matches: q.includes("light"), addEventListener() {} });  // система со светлой темой
-      w.HTMLElement.prototype.scrollIntoView = () => {};
+      w.scrolled = []; w.HTMLElement.prototype.scrollIntoView = function () { w.scrolled.push(this.id); };
       w.scrollTo = () => {};
       w.URL.createObjectURL = () => "blob:x";
       w.URL.revokeObjectURL = () => {};
@@ -412,6 +412,7 @@ async function issues() {
   let halted = 0; w.fetch = (u, o) => { if (/\/stop$/.test(String(u))) halted += 1; return real(u, o); };
   fire($("#home-form"), "submit"); await sleep(400);
   check(!$("#home-halt").hidden && $("#home-go").hidden, "нет кнопки «Остановить» во время поиска");
+  check(w.scrolled.at(-1) === "home-status" && [...$("#home-result").querySelectorAll("button")].some((b) => b.textContent === "Остановить"), "поиск начался, а страница осталась на поле ввода");
   $("#home-halt").click();
   check($("#home-halt").hidden && !$("#home-go").hidden && !$("#home-go").disabled && /остановлен/.test($("#home-status").textContent), "поиск не остановился");
   await sleep(2000); w.fetch = real;

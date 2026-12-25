@@ -198,7 +198,7 @@ button:disabled { opacity: .55; cursor: default; }
 .chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .more summary, .deal summary { cursor: pointer; color: var(--soft); padding: 6px 0; font-size: 15px; }
 .more .grid2 { padding: 8px 0; } #view-home .fld span, #view-routes .fld span { font-size: 13px; color: var(--soft); }
-.status { min-height: 26px; margin: 8px 0; } .status.busy::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 10px;
+.status { min-height: 26px; margin: 8px 0; } #home-status { scroll-margin-top: calc(var(--tabs, 108px) + 8px); } .status.busy::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 10px;
   vertical-align: -2px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .status.busy::before { animation-duration: 4s; } }
@@ -511,7 +511,7 @@ html { overflow-x: clip; }
 /* приложение для телефона: класс ставит theme.js, на компьютере ничего не меняется */
 .only-phone, .phone .desk, .phone #btn-off, .phone #bot-badge { display: none; } .phone .only-phone { display: block; }
 .phone body { -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
-.phone .top, .phone body.pro .top { gap: 0 16px; padding-top: 8px; padding-bottom: 4px; position: static; } .phone .tabs:not(.subtabs) { top: 0; } .phone #home-result { scroll-margin-top: 64px; }
+.phone .top, .phone body.pro .top { gap: 0 16px; padding-top: 8px; padding-bottom: 4px; position: static; } .phone .tabs:not(.subtabs) { top: 0; } .phone #home-status { scroll-margin-top: 60px; }
 .phone .topActions { display: contents; } .phone .topActions > * { order: 4; } .phone .topActions > .where { order: 3; }
 .phone .brand { flex: 1 1 40%; } .phone .topActions > #lang { order: 1; } .phone .topActions > #more-menu { order: 2; }
 .phone .topActions > :is(select, .ghost), .phone .topActions > .where select, .phone .topActions > .rates > summary { height: 44px; min-height: 44px; line-height: 44px; }

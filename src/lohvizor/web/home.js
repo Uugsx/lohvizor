@@ -191,7 +191,8 @@ async function runSearch(order) {
   home.order = SORTS[order] ? order : "cheap";
   showBusy(true); $("#howto").hidden = true;
   if (home.mode !== "flip") home.sort = "profit";
-  $("#home-result").replaceChildren(skeleton()); note.textContent = home.mode === "flip" ? "Ищу и сравниваю цены, это займёт до минуты…" : "Ищу, это займёт 5–20 секунд…";
+  $("#home-result").replaceChildren(button("quiet", "Остановить", () => $("#home-halt").click()), skeleton()); note.textContent = home.mode === "flip" ? "Ищу и сравниваю цены, это займёт до минуты…" : "Ищу, это займёт 5–20 секунд…";
+  note.scrollIntoView({ behavior: PHONE || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); // иначе не видно, что поиск пошёл
   try {
     const jid = (await api("/api/compare", { method: "POST", body: JSON.stringify({ query: q, sources: keys, deep: home.mode === "flip", budget_rub: home.mode === "flip" && Number($("#home-budget").value) > 0 ? inRub($("#home-budget").value) : null,
       stop: $("#home-stop").value.split(",").map((x) => x.trim()).filter(Boolean),
@@ -1046,10 +1047,9 @@ $("#home-city").onfocus = async () => {
   catch (e) { console.warn(e); } // без подсказок город можно вписать руками
 };
 $("#modes").onclick = (e) => { const b = e.target.closest("button"); if (b && !(home.busy && b.dataset.mode === home.mode)) setMode(b.dataset.mode); };
-async function go() { // на телефоне ответ ниже экрана, а клавиатура его закрывала
-  if (PHONE) document.activeElement?.blur();
-  await runSearch();
-  if (PHONE && home.last && $("#view-home").classList.contains("active") && $("#home-result").childElementCount) $("#home-result").scrollIntoView();
+function go() {
+  if (PHONE) document.activeElement?.blur(); // клавиатура закрывала ответ
+  return runSearch();
 }
 $("#home-form").onsubmit = (e) => { e.preventDefault(); go(); };
 document.addEventListener("keydown", (e) => { // «/» ставит курсор в поиск, как на больших сайтах
