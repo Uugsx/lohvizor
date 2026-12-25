@@ -906,16 +906,19 @@ function newsBox() {
 /* новая версия: ставится только по кнопке, а где не выйдет, остаётся ссылка на файл */
 const NEWS_AGAIN = 6 * 3600 * 1000;
 function drawUpdate(u) {
-  const box = $("#update"); box.hidden = PHONE || !u.version || u.hidden;
+  const box = $("#update"); box.hidden = !u.version || u.hidden;
   if (box.hidden) return;
   const text = el("div"); text.append(el("strong", null, "Вышла версия " + u.version), ...(u.stuck ? [el("p", "note", "Прошлый раз обновление не встало: программа не закрылась за две минуты. Закрой её совсем и попробуй ещё раз.")] : []), el("p", "muted", "У тебя " + u.current + (u.can ? ". Настройки и база сохранятся." : ". Поставь новую поверх, настройки и база сохранятся.")));
   const install = button("btn", "Обновить", async () => {
     const say = (t) => { $("p.muted", text).textContent = t; };
-    box.querySelectorAll("button, a").forEach((b) => { b.hidden = true; });
+    const links = (hide) => box.querySelectorAll("button, a").forEach((b) => { b.hidden = hide; });
+    links(true); say("Качаю…"); if (PHONE) window.Phone.awake(true); // погасший экран оборвал бы скачивание
     try {
       await watchJob((await api("/api/update/install", { method: "POST" })).job, (j) => { if (j.log.length) say(j.log.slice(-1)[0]); });
-      say("Ставлю. Окно закроется и откроется само, это займёт до двух минут.");
-    } catch (e) { box.querySelectorAll("button, a").forEach((b) => { b.hidden = false; }); install.replaceWith(outLink("btn", "Скачать", u.file)); say("Не обновилось: " + e.message); }
+      if (PHONE) { window.Phone.install(); links(false); say("Телефон спросит, обновить ли приложение. Настройки и база сохранятся."); }
+      else say("Ставлю. Окно закроется и откроется само, это займёт до двух минут.");
+    } catch (e) { links(false); install.replaceWith(outLink("btn", "Скачать", u.file)); say("Не обновилось: " + e.message); }
+    if (PHONE) window.Phone.awake(false);
   });
   box.replaceChildren(text, u.can ? install : outLink("btn", "Скачать", u.file), outLink("quiet", "Что нового", u.page), button("quiet", "Пропустить", async () => {
     box.hidden = true;

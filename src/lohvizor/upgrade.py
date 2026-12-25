@@ -65,6 +65,8 @@ class UpgradeError(RuntimeError):
 
 def target() -> Path | None:
     """Что подменять. None: программу запустили из исходников, с образа диска или нет прав на папку."""
+    if sys.platform == "android":
+        return Path("Lohvizor")  # подменяет сама система, папка не нужна
     if not getattr(sys, "frozen", False):
         return None
     if sys.platform == "darwin":
@@ -83,6 +85,10 @@ def download(url: str, sha: str, folder: Path, step: Callable[[str], None]) -> P
     """Файл выпуска. Отпечаток обязан совпасть с тем, что назвал GitHub."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / url.rsplit("/", 1)[-1]
+    if path.is_file():  # уже скачан, но в прошлый раз человек передумал ставить
+        with path.open("rb") as ready:
+            if hashlib.file_digest(ready, "sha256").hexdigest() == sha.lower():
+                return path
     part, digest, got, told = path.with_name(path.name + ".part"), hashlib.sha256(), 0, -1
     try:
         with requests.get(url, stream=True, timeout=30, headers={"User-Agent": "Lohvizor"}) as r:
@@ -96,7 +102,7 @@ def download(url: str, sha: str, folder: Path, step: Callable[[str], None]) -> P
                     digest.update(piece)
                     f.write(piece)
                     share = got * 100 // total if total else got // 1_000_000  # размер не прислали: считаем мегабайты
-                    if share >= told + 5:
+                    if share > told:  # на медленной сети пять процентов идут полминуты, и кажется, что всё встало
                         told = share
                         step(f"Качаю: {share} %" if total else f"Качаю: {share} МБ")
         if digest.hexdigest() != sha.lower():
@@ -163,6 +169,8 @@ def prepare(url: str, sha: str, version: str, data: Path, step: Callable[[str], 
     folder, note = data / "update", data / "update" / STUCK
     note.unlink(missing_ok=True)
     file = download(url, sha, folder, step)
+    if sys.platform == "android":
+        return lambda: None  # дальше страница зовёт системную установку: Phone.install в MainActivity
     step("Проверяю и ставлю")
     if sys.platform == "darwin":
         new = unpack_mac(file, app, version)

@@ -29,6 +29,7 @@ def test_file_for_each_system():
     assert updates.file_name("darwin", "arm64") == "Lohvizor-Apple-Silicon.dmg"
     assert updates.file_name("darwin", "x86_64") == "Lohvizor-Intel.dmg"
     assert updates.file_name("linux") == "Lohvizor-x86_64.AppImage"
+    assert updates.file_name("android") == "Lohvizor-Android.apk"
 
 
 def answer(monkeypatch, link):
@@ -112,3 +113,17 @@ def test_check_by_hand(tmp_path, monkeypatch):
     monkeypatch.setattr(updates, "latest", lambda: NEW)
     assert not client.post("/api/update", json={"check": True}).json()["failed"]  # после отказа можно сразу
     api.lohvizor.db.close()
+
+
+def test_phone_waits_for_its_file(db, monkeypatch):
+    monkeypatch.setattr(updates, "file_name", lambda: "Lohvizor-Android.apk")
+
+    class Reply:
+        def raise_for_status(self): ...
+
+        def json(self):
+            return {"tag_name": "v99.0.1", "assets": [{"name": "Lohvizor-Setup.exe", "browser_download_url": NEW["file"]}]}
+    monkeypatch.setattr(requests, "get", lambda *a, **k: Reply())
+    monkeypatch.setattr(updates, "latest", REAL)
+    now = updates.state(db, by_hand=True)
+    assert now["version"] == "" and not now["failed"] and not now["can"]

@@ -34,6 +34,8 @@
 "Мамонт работает за траву. Помогла программа? Угости его.": "The mammoth works for grass. If the app helped, treat him.",
 "У тебя {}. Настройки и база сохранятся.": "You have {}. Settings and data stay.",
 "Обновить": "Update",
+"Качаю…": "Downloading…",
+"Телефон спросит, обновить ли приложение. Настройки и база сохранятся.": "The phone will ask whether to update the app. Settings and data stay.",
 "Качаю: {} %": "Downloading: {}%",
 "Проверяю и ставлю": "Checking and installing",
 "Ставлю. Окно закроется и откроется само, это займёт до двух минут.": "Installing. The window will close and reopen by itself, up to two minutes.",
