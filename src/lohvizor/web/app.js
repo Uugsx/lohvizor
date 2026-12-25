@@ -296,12 +296,13 @@ async function loadCats() {
   $("#btn-refresh-cats").hidden = !hasCats(key);
   if (!hasCats(key)) { catNote(0); box.replaceChildren(el("p", "muted cats-wait", "Списка разделов у этой площадки нет. Напиши, что искать, и нажми «Сканировать».")); return; }
   let d = await api("/api/sections?source=" + key).catch(() => ({ at: 0, tree: [] }));
+  if (key !== catSource()) return; // пока грузилось, выбрали другую площадку: её список не затираем
   if (!d.tree.length) { // первый раз список берётся сам: это один запрос
     box.innerHTML = '<p class="muted cats-wait">загружаю разделы…</p>';
     if (!await refreshCats(key)) return;
     d = await api("/api/sections?source=" + key);
   }
-  if (key !== catSource()) return; // пока грузилось, выбрали другую площадку
+  if (key !== catSource()) return;
   catNote(d.at);
   box.innerHTML = "";
   d.tree.forEach((c) => {
@@ -323,6 +324,7 @@ async function refreshCats(key) {
   const note = $("#cats-note"); note.textContent = "загружаю разделы…";
   try { await watchJob((await api("/api/sections/refresh?source=" + key, { method: "POST" })).job, () => {}); return true; }
   catch (e) {
+    if (key !== catSource()) return false;
     note.textContent = "Не получилось: " + e.message;
     if (!$("#cats .cat")) $("#cats").innerHTML = '<p class="muted cats-wait">Разделы не загрузились. Нажми «Обновить разделы».</p>';
     return false;

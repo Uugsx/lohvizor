@@ -593,6 +593,11 @@ async function night() {
   $("#btn-cat-halt").click(); await sleep(200);
   check(jobs.section === "stopped" && !$("#btn-cat").hidden && /Остановил/.test($("#cat-panel").textContent), "143: скан не остановился");
   w.fetch = real;
+  // опоздавший ответ прежней площадки не затирает разделы выбранной
+  tab("market"); let late; w.fetch = async (u, o) => { if (String(u).includes("sections?source=olx_kz")) await new Promise((r) => { late = r; }); return real(u, o); };
+  const site = (v) => { if (![...$("#cat-source").options].some((o) => o.value === v)) { const o = d.createElement("option"); o.value = v; $("#cat-source").append(o); } $("#cat-source").value = v; fire($("#cat-source"), "change"); };
+  site("olx_kz"); await till(() => late); site("olx"); await till(() => $("#cats .cat.sub")); late(); await sleep(400);
+  check($("#cats .cat.sub"), "разделы пропали: ответ прежней площадки стёр список"); w.fetch = real;
   // 88, 89: пустой поиск по собранному и одна цена вместо двух
   tab("feed"); $("#in-feed-q").value = "такого товара нет"; $("#btn-feed").click();
   check(await till(() => /Среди собранного такого нет/.test($("#feed").textContent)), "88: сказано, что ничего не собрано");

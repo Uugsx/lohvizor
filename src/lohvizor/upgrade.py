@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -18,6 +19,7 @@ import requests
 
 MAX_BYTES = 600_000_000
 CHUNK = 1 << 18
+ATTACH_TRIES, ATTACH_PAUSE = 3, 1.5
 
 # Программа держит свои файлы, поэтому подменяет её отдельный процесс, когда она закроется.
 # Не закрылась за две минуты: ничего не трогаем, остаётся прежняя.
@@ -112,12 +114,22 @@ def _ok(*command: str) -> bool:
     return subprocess.run(command, capture_output=True, check=False).returncode == 0
 
 
+def _attach(dmg: Path, folder: str) -> bool:
+    """Система иногда отвечает «ресурс занят» на исправный образ: пробуем ещё."""
+    for turn in range(ATTACH_TRIES):
+        if turn:
+            time.sleep(ATTACH_PAUSE)
+        if _ok("hdiutil", "attach", str(dmg), "-nobrowse", "-readonly", "-mountpoint", folder):
+            return True
+    return False
+
+
 def unpack_mac(dmg: Path, app: Path, version: str) -> Path:
     """Достать программу из образа и проверить подпись и номер версии."""
     new = app.with_name(".Lohvizor-new.app")
     shutil.rmtree(new, ignore_errors=True)
     with tempfile.TemporaryDirectory() as tmp:
-        if not _ok("hdiutil", "attach", str(dmg), "-nobrowse", "-readonly", "-mountpoint", tmp):
+        if not _attach(dmg, tmp):
             raise UpgradeError("Образ с обновлением не открылся")
         try:
             inside = next((p for p in Path(tmp).glob("*.app") if not p.is_symlink()), None)

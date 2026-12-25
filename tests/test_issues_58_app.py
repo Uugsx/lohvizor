@@ -498,3 +498,10 @@ def test_edges_are_pinned(bot):
     assert [len(p) <= 4096 for p in bot_mod.split_text("строка\n" * 2000)] == [True] * len(bot_mod.split_text("строка\n" * 2000))
     gone = [{"born": 0, "entry": 0, "gone": (n + 1) * life.DAY, "checked": 0} for n in range(12)]
     assert life.MIN_RISK == 3 and life.pace(gone)["days"] == 6
+
+
+def test_busy_image_is_tried_again(tmp_path, monkeypatch):
+    answers = iter([False, True])
+    monkeypatch.setattr(upgrade, "ATTACH_PAUSE", 0)
+    monkeypatch.setattr(upgrade, "_ok", lambda *a: next(answers, False))
+    assert upgrade._attach(tmp_path / "a.dmg", str(tmp_path)) and not upgrade._attach(tmp_path / "a.dmg", str(tmp_path))
