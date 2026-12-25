@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -45,8 +46,9 @@ CITIES = {"ташкент": 4, "андижан": 94, "бухара": 104, "дж�
 
 
 def _param(offer: dict, key: str) -> dict | None:
-    for p in offer.get("params") or []:
-        if p.get("key") == key:
+    rows = offer.get("params")
+    for p in rows if isinstance(rows, list) else []:
+        if isinstance(p, dict) and p.get("key") == key:
             return p
     return None
 
@@ -55,8 +57,8 @@ def price_of(offer: dict) -> tuple[float | None, str]:
     p = _param(offer, "price")
     if not p:
         return None, ""
-    val = p.get("value") or {}
-    cur = (val.get("currency") or "").upper()
+    val = p["value"] if isinstance(p.get("value"), dict) else {}
+    cur = str(val.get("currency") or "").upper()
     raw = val.get("value")
     conv = val.get("converted_value")
     # цена уже в сумах — берём как есть
@@ -64,7 +66,7 @@ def price_of(offer: dict) -> tuple[float | None, str]:
         return float(raw), "UZS"
     # иначе площадка отдаёт пересчёт в UZS
     if isinstance(conv, (int, float)) and conv:
-        return float(conv), (val.get("converted_currency") or "UZS").upper()
+        return float(conv), str(val.get("converted_currency") or "UZS").upper()
     # UYE — условная единица, привязана к USD (1:1)
     if cur == "UYE" and isinstance(raw, (int, float)) and raw:
         return float(raw), "UYE"
@@ -74,35 +76,46 @@ def price_of(offer: dict) -> tuple[float | None, str]:
 
 
 def condition_of(offer: dict) -> str:
-    p = _param(offer, "state")
-    return ((p or {}).get("value") or {}).get("key") or ""
+    return str(_dict((_param(offer, "state") or {}).get("value")).get("key") or "")
 
 
-def photo_url(photo: dict) -> str:
+def _dict(value: Any) -> dict[str, Any]:
+    """Битое поле одного объявления не должно ронять всю страницу выдачи."""
+    return value if isinstance(value, dict) else {}
+
+
+def year_of(offer: dict) -> str:
+    """Год выпуска машины: у OLX он отдельным полем, в названии его часто нет."""
+    rows = offer.get("params")
+    for p in rows if isinstance(rows, list) else []:
+        if isinstance(p, dict) and "year" in str(p.get("key") or ""):
+            found = re.search(r"(?<!\d)(?:19[5-9]\d|20[0-4]\d)(?!\d)", str(_dict(p.get("value")).get("key") or _dict(p.get("value")).get("label") or ""))
+            if found:
+                return found[0]
+    return ""
+
+
+def photo_url(photo: Any) -> str:
     """API отдаёт `link` с шаблоном размера `{width}x{height}`."""
-    link = photo.get("link") or photo.get("url") or ""
+    link = str(_dict(photo).get("link") or _dict(photo).get("url") or "")
     return link.replace("{width}", "800").replace("{height}", "800")
 
 
 def swap_only(offer: dict) -> bool:
     """Вместо цены продавец выбрал «Обмен»."""
-    return ((_param(offer, "price") or {}).get("value") or {}).get("type") == "exchange"
+    return _dict((_param(offer, "price") or {}).get("value")).get("type") == "exchange"
 
 
 def parse_offer(offer: dict[str, Any], source: str = "olx", swap: bool = False) -> Listing | None:
     """swap: ищут обмен, тогда объявление без цены тоже нужно."""
-    try:
-        oid = str(offer["id"])
-        url = offer.get("url") or ""
-        title = (offer.get("title") or "").strip()
-    except KeyError:
+    if not isinstance(offer, dict) or not offer.get("id"):
         return None
+    oid, url, title = str(offer["id"]), str(offer.get("url") or ""), str(offer.get("title") or "").strip()
     price, cur = price_of(offer)
     if not title or not url or (price is None and not (swap and swap_only(offer))):  # без цены арбитраж не считается
         return None
-    loc = offer.get("location") or {}
-    cat = offer.get("category") or {}
-    user = offer.get("user") or {}
+    loc, cat, user = (_dict(offer.get(k)) for k in ("location", "category", "user"))
+    photos = offer.get("photos")
     return Listing(
         source=source,
         ext_id=oid,
@@ -110,16 +123,16 @@ def parse_offer(offer: dict[str, Any], source: str = "olx", swap: bool = False) 
         url=url,
         price=price,
         currency=cur,
-        city=(loc.get("city") or {}).get("name") or "",
-        region=(loc.get("region") or {}).get("name") or "",
+        city=str(_dict(loc.get("city")).get("name") or ""),
+        region=str(_dict(loc.get("region")).get("name") or ""),
         category=str(cat.get("id") or ""),
         condition=condition_of(offer),
         seller=str(user.get("name") or user.get("id") or ""),
         is_business=bool(offer.get("business")),
-        description=(offer.get("description") or "")[:2000],
-        images=[u for u in map(photo_url, offer.get("photos") or []) if u][:5],
-        published_at=offer.get("created_time") or "",
-        raw={"user_id": user.get("id"), "params": offer.get("params"), "promotion": offer.get("promotion"), **({"swap": True} if swap_only(offer) else {})},
+        description=str(offer.get("description") or "")[:2000],
+        images=[u for u in map(photo_url, photos if isinstance(photos, list) else []) if u][:5],
+        published_at=str(offer.get("created_time") or ""),
+        raw={"user_id": user.get("id"), "params": offer.get("params"), "promotion": offer.get("promotion"), **({"swap": True} if swap_only(offer) else {}), **({"year": year} if (year := year_of(offer)) else {})},
     )
 
 

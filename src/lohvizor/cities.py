@@ -17,6 +17,8 @@ ENGLISH = {
     "toshkent": "ташкент", "samarqand": "самарканд", "buxoro": "бухара", "andijon": "андижан",
     "farg'ona": "фергана", "farg‘ona": "фергана", "fargona": "фергана", "qo'qon": "коканд", "qo‘qon": "коканд",
     "qoqon": "коканд", "jizzax": "джизак", "navoiy": "навои", "termiz": "термез", "urganch": "ургенч",
+    "тошкент": "ташкент", "самарқанд": "самарканд", "бухоро": "бухара", "андижон": "андижан", "фарғона": "фергана", "қўқон": "коканд",
+    "жиззах": "джизак", "навоий": "навои", "урганч": "ургенч", "қарши": "карши", "термиз": "термез",
     "питер": "санкт-петербург", "спб": "санкт-петербург", "мск": "москва", "петербург": "санкт-петербург", "ростов": "ростов-на-дону", "нижний": "нижний новгород",
     "алма-ата": "алматы", "нур-султан": "астана",
     # районы Ташкента: площадка знает только город целиком
@@ -92,6 +94,10 @@ def _known() -> dict[str, str]:
     for name, real in ENGLISH.items():
         for form in _forms(_flat(name)):
             out[form] = real
+        if real in CITIES["olx"]:  # «toshkentda», «Тошкентдан»: в городе и из города
+            for end in ("da", "dan", "ga", "да", "дан", "га"):
+                if end.isascii() == name.isascii():
+                    out[_flat(name) + end] = real
     return out | _CASES
 
 
@@ -117,15 +123,38 @@ def known(name: str) -> bool:
     return _flat(place) in _KNOWN or _flat(place) in _AVITO or place in _SAME
 
 
+_LEAD = r"[\s,]+(?:в|во|по|из|г\.?|g\.|гор\.?|город\w*|in|from)$"
+_LADA = re.compile(r"(?:^|\s)(?:лада|лады|ладу|ваз)$", re.I)
+
+
+def inner_city(text: str) -> tuple[str, str]:
+    """Город в начале или в середине: «ташкент iphone 13», «iphone 13 ташкент 128». Без номера модели и предлога
+    это может быть и название («часы Москва ссср»), тогда не трогаем."""
+    words = text.split()
+    for size in (3, 2, 1):
+        for at in range(len(words) - size):
+            name = _flat(" ".join(words[at:at + size]))
+            if name not in _KNOWN or name in _SKIP or (name == "самара" and _LADA.search(" ".join(words[:at]))):
+                continue
+            before = " ".join(words[:at])
+            head = re.sub(_LEAD, "", " " + before, flags=re.I).strip()
+            rest = f"{head} {' '.join(words[at + size:])}".strip(" ,")
+            if re.search(r"\d", rest) or head != before.strip():
+                return rest, _KNOWN[name]
+    return text, ""
+
+
 def tail_city(text: str) -> tuple[str, str]:
     """Город в конце запроса: «iphone 13 в нижнем новгороде» -> («iphone 13», «нижний новгород»). Нет: пусто."""
     words = text.split()
     for size in (3, 2, 1):
         name = _flat(" ".join(words[-size:]))
         if len(words) > size and name in _KNOWN and name not in _SKIP:
-            rest = re.sub(r"[\s,]+(?:в|во|по|из|г\.?|гор\.?|город\w*|in|from)$", "", " ".join(words[:-size]), flags=re.I)
+            if name == "самара" and _LADA.search(" ".join(words[:-size])):
+                continue  # это машина, а не город
+            rest = re.sub(_LEAD, "", " ".join(words[:-size]), flags=re.I)
             typed = words[-1].strip(",.")  # «Tashkent» показываем так, как написали
-            return rest.rstrip(" ,"), typed if size == 1 and typed.isascii() else _KNOWN[name]
+            return rest.rstrip(" ,"), typed if size == 1 and typed.lower() in ENGLISH and typed.isascii() else _KNOWN[name]
     return text, ""
 
 

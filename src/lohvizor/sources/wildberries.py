@@ -52,7 +52,10 @@ def photo(item: dict[str, Any]) -> str:
 
 def parse(data: dict[str, Any]) -> list[Listing]:
     out = []
-    for item in data.get("products") or []:
+    rows = data.get("products") if isinstance(data, dict) else None
+    for item in rows if isinstance(rows, list) else []:
+        if not isinstance(item, dict):
+            continue
         ident = str(item.get("id") or "")
         name = str(item.get("name") or "").strip()
         if not ident or not name:
@@ -61,9 +64,9 @@ def parse(data: dict[str, Any]) -> list[Listing]:
         if left == 0:
             continue  # распродан: страница есть, купить нельзя
         brand = str(item.get("brand") or "").strip()
-        sizes = item.get("sizes") or [{}]
+        sizes = item["sizes"] if isinstance(item.get("sizes"), list) and item["sizes"] and isinstance(item["sizes"][0], dict) else [{}]
         price = None
-        for price_node in ((sizes[0].get("price") or {}),):
+        for price_node in (sizes[0].get("price") if isinstance(sizes[0].get("price"), dict) else {},):
             price = _kopeck(price_node.get("product")) or _kopeck(price_node.get("basic"))
         price = price or _kopeck(item.get("salePriceU")) or _kopeck(item.get("priceU"))
         listing = Listing(

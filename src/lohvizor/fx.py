@@ -18,6 +18,8 @@ class Fx:
         self._fetcher = fetcher
         self._ttl = int(cfg.get("cache_ttl", 21600))
         self._fallback = float(cfg.get("fallback_rub_uzs", 155.0))
+        self._fallback_usd = float(cfg.get("fallback_usd_uzs") or 12000.0)
+        self._fallback_eur = float(cfg.get("fallback_eur_uzs") or self._fallback_usd * 1.05)
         self._retry_at = 0.0
         self._unknown: set[str] = set()
         self.origin = ""  # откуда последние курсы: live, cache, stale (старый кэш после сбоя) или fallback
@@ -66,8 +68,8 @@ class Fx:
                         "uzs_per_rub": (self._db.get_fx("uzs_per_rub") or (self._fallback, 0))[0],
                         "uzs_per_eur": (self._db.get_fx("uzs_per_eur") or (cached[0] * 1.05, 0))[0]}
             self.origin = "fallback"
-            return {"uzs_per_usd": 12000.0, "uzs_per_rub": self._fallback,
-                    "uzs_per_eur": 12600.0}
+            return {"uzs_per_usd": self._fallback_usd, "uzs_per_rub": self._fallback,
+                    "uzs_per_eur": self._fallback_eur}
 
     def _other(self, cur: str) -> float | None:
         """Курс валюты вне основной тройки. Нет в кэше: один раз перечитываем CBU."""

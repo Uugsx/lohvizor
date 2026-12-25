@@ -11,7 +11,7 @@ from bs4 import BeautifulSoup
 from ..config import Search
 from ..http_client import Fetcher
 from ..models import Listing
-from .common import HTML_HEADERS, day_time, price_text
+from .common import HTML_HEADERS, central_europe, day_time, price_text
 
 SOURCE = "kleinanzeigen"
 CURRENCY = "EUR"
@@ -45,7 +45,7 @@ def parse(html: str) -> list[Listing]:
             city=next((t for t in texts if _PLACE.match(t)), ""),
             description=str(meta.get("description") or "")[:2000],
             images=[meta["contentUrl"]] if meta.get("contentUrl") else [],
-            published_at=day_time(when, "Heute", "Gestern", 1), raw={}))
+            published_at=day_time(when, "Heute", "Gestern", central_europe()), raw={}))
     return out
 
 

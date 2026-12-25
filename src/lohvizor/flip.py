@@ -169,10 +169,16 @@ def verdict(item: Listing, rub: float, pool: Items, near: Items | None = None) -
     deal = estimate(item, rub, pool, {}, sell=sell_map([(item, rub)], pool).get(item_key(item)))  # та же цена, что и в find
     if not deal:
         return {"why": "few", "prices": sorted(round(p) for x, p in (pool if near is None else near) if x.uid != item.uid)[:5]}
-    if rub < deal["sell_rub"] * STUB:
+    if stub(item, rub, deal["sell_rub"], STUB):
         return {"why": "stub"}
     good = deal["profit_rub"] > 0 and deal["margin"] >= MIN_MARGIN
     return {"why": "ok" if good else "dear", "sell_rub": deal["sell_rub"]}
+
+
+def stub(item: Listing, rub: float, sell: float, floor: float = BAIT) -> bool:
+    """Цена-заглушка вместо «договорная»: 1, 100, 111 111, 123 456 или вдесятеро дешевле обычного."""
+    digits = str(int(item.price or 0))
+    return rub < sell * floor or (rub < sell * DOUBT and len(digits) > 3 and (len(set(digits)) == 1 or digits in "123456789" or digits == "1000000"))
 
 
 def find(items: Items, econ: dict[str, Any], market: Iterable[tuple[Listing, float]] | None = None) -> list[tuple[Listing, dict[str, Any]]]:
@@ -182,7 +188,7 @@ def find(items: Items, econ: dict[str, Any], market: Iterable[tuple[Listing, flo
     out = []
     for item, rub in items:
         deal = estimate(item, rub, pool, econ, sell=sells.get(item_key(item)))
-        if deal and deal["profit_rub"] > 0 and deal["margin"] >= MIN_MARGIN:
+        if deal and deal["profit_rub"] > 0 and deal["margin"] >= MIN_MARGIN and not stub(item, rub, deal["sell_rub"], STUB):
             out.append((item, deal))
     out.sort(key=lambda x: (x[1]["trust"] == "low", -x[1]["profit_rub"]))
     return out[:SHOW]

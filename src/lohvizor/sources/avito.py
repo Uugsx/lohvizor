@@ -196,7 +196,10 @@ def parse_api(payload: dict[str, Any]) -> list[Listing]:
         value = it.get("value") if isinstance(it, dict) and "value" in it else it
         if not isinstance(value, dict):
             continue
-        lst = _item_from_api(value)
+        try:
+            lst = _item_from_api(value)
+        except (AttributeError, TypeError, ValueError, KeyError):  # одно битое объявление не роняет всю страницу
+            continue
         if lst:
             out.append(lst)
     return out
@@ -291,6 +294,18 @@ def fetch_relay(relay: Relay, search: Search) -> list[Listing]:
     return items[:search.limit]
 
 
+def _asked(item: Listing, sq: dict[str, Any]) -> bool:
+    """Объявление из общей выдачи подходит под город и цену запроса."""
+    low, high, place = sq.get("price_min"), sq.get("price_max"), sq.get("location_id")
+    if item.price is not None and ((low and item.price < low) or (high and item.price > high)):
+        return False
+    if place in (None, RUSSIA_ID):
+        return True
+    names = [name for name, number in CITIES.items() if number == place]
+    where = item.city.lower().replace("ё", "е")
+    return any(name.replace("ё", "е") in where for name in names)
+
+
 def fetch_direct(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
     """Прямой канал: mobile API → веб-JSON → HTML. Нужен российский IP/прокси."""
     sq = search.avito.as_params()
@@ -305,7 +320,8 @@ def fetch_direct(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
         pass
     try:
         params = {"query": query, "limit": max(1, min(search.limit, 50)), "page": 1}
-        for src, dst in (("sort", "s"), ("location_id", "locationId"), ("category_id", "categoryId")):
+        for src, dst in (("sort", "s"), ("location_id", "locationId"), ("category_id", "categoryId"),
+                         ("price_min", "priceMin"), ("price_max", "priceMax")):
             if sq.get(src) is not None:
                 params[dst] = sq[src]
         payload = fetcher.get_json(WEB_JSON, params=params, headers=HEADERS)
@@ -315,9 +331,12 @@ def fetch_direct(fetcher: Fetcher, search: Search) -> Iterator[Listing]:
             return
     except Exception:
         pass
+    # страница выдачи не умеет ни раздел, ни город по номеру: с разделом сюда не идём, а город и цену проверяем сами
+    if sq.get("category_id") is not None:
+        raise RuntimeError("Avito не ответил с этим разделом")
     html = fetcher.get(WEB_SEARCH.format(slug="rossiya"),
                        params={"q": query, **({"s": sq["sort"]} if sq.get("sort") else {})}, headers=HEADERS).text
-    yield from parse_html(html)
+    yield from (x for x in parse_html(html) if _asked(x, sq))
 
 
 def fetch(fetcher: Fetcher, search: Search, relay: Relay | None = None,

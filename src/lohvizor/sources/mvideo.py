@@ -29,6 +29,7 @@ CARD_GAP_URL = 900  # символов от подписи до ссылки н�
 # цена: сумма с разбивкой по три цифры перед знаком рубля. Перед ней стоят бонусы, около 5% от цены:
 # «22 100 441 990 ₽» это 22 100 бонусов и 441 990 ₽, а не двадцать два миллиарда
 PRICE = re.compile(r"(?P<price>\d{1,3}(?:[\s\u00a0]\d{3})+|\d{3,7})\s*₽")
+BONUS = 0.15  # бонусов бывает около 5% от цены, с запасом 15%
 MANY = 10_000_000  # дороже в М.Видео ничего нет: значит, спереди приклеились бонусы
 JUNK = re.compile(r"^(в корзину|сравнить|купить)$|бонусов?$")
 
@@ -41,6 +42,8 @@ def _price(text: str) -> float | None:
     bonus = text[:m.start()].rstrip().endswith("+")
     if value >= MANY or (bonus and value >= 1_000_000):
         value %= 1_000_000
+    elif bonus and (parts := re.findall(r"\d+", m.group("price"))) and len(parts) == 2 and int(parts[0]) < int(parts[1]) * BONUS:
+        value = int(parts[1])  # «+40 799 ₽»: 40 бонусов и товар за 799 ₽
     return float(value) or None
 
 

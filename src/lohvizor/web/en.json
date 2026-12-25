@@ -847,7 +847,7 @@
 "Владельцу: запусти lohvizor setup или добавь его в bot.chat_ids.": "Owner: run lohvizor setup or add it to bot.chat_ids.",
 "Подписок нет. Создай: /new iphone 13 128": "No watches yet. Create one: /new iphone 13 128",
 "Сейчас: {}": "Now: {}",
-"Пришли новый текст, до 180 знаков. {title} заменится названием.": "Send the new text, up to 180 characters. {title} is replaced with the item name.",
+"Пришли новый текст, до 180 знаков. {title} заменится названием, {price} ценой, {city} городом.": "Send the new text, up to 180 characters. {title} is replaced with the item name, {price} with the price, {city} with the city.",
 "{}: ответила {} с назад, обход раз в {} с": "{}: answered {} s ago, checked every {} s",
 "{}: ответила {} мин назад, обход раз в {} с": "{}: answered {} min ago, checked every {} s",
 "{}: ответила {} ч назад, обход раз в {} с": "{}: answered {} h ago, checked every {} s",

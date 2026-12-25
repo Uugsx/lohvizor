@@ -20,6 +20,7 @@ from typing import Any
 HOME = Path("/etc/lohvizor-feedback")
 GROUP = "lohvizor-feedback"
 WAIT = 300
+PAUSE = 3
 
 
 def ask(token: str, method: str, **body: Any) -> Any:
@@ -35,7 +36,14 @@ def find_chat(token: str) -> dict[str, Any] | None:
     print(f"\nТеперь напиши боту в Telegram, лично или в закрытой группе с ним, вот это:\n\n    /start {word}\n\nЖду до пяти минут…", flush=True)
     offset, until = 0, time.monotonic() + WAIT
     while time.monotonic() < until:
-        for up in ask(token, "getUpdates", offset=offset, timeout=25, allowed_updates=["message"]):
+        try:
+            news = ask(token, "getUpdates", offset=offset, timeout=25, allowed_updates=["message"])
+        except urllib.error.HTTPError:
+            raise  # ключ не подошёл или бот занят: ждать нечего
+        except (OSError, ValueError):
+            time.sleep(PAUSE)  # связь моргнула: ждём дальше, а не начинаем сначала
+            continue
+        for up in news:
             offset = up["update_id"] + 1
             msg = up.get("message") or {}
             if word in str(msg.get("text", "")):

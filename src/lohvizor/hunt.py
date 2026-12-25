@@ -63,6 +63,6 @@ def fitting(cfg: Config, db: Db, fx: Fx, source: str, items: list[Listing], quer
         deal = flip.estimate(item, pool[item.uid][1], near, cfg.econ or {}, sell=sells.get(flip.item_key(item)))
         deal = deal and life.honest(deal, speed.of(item.title), bias)
         # слабую оценку шлём, только если товар подозрительно дёшев: такое проверяют глазами
-        if deal and deal["profit_rub"] >= gain_rub and (deal["trust"] != "low" or deal["doubtful"]):
+        if deal and not flip.stub(item, pool[item.uid][1], deal["sell_rub"]) and deal["profit_rub"] >= gain_rub and (deal["trust"] != "low" or deal["doubtful"]):
             out[item.uid] = {**deal, **flip.offer(deal["buy_rub"], deal["sell_rub"], deal["fees_rub"] + deal["reserve_rub"] + deal["shipping_rub"])}
     return dict(sorted(out.items(), key=lambda x: (x[1]["doubtful"], -x[1]["profit_rub"])))

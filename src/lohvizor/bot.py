@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import html
+import math
 import os
 import re
 import sqlite3
@@ -19,6 +20,7 @@ from typing import Any
 import requests
 
 from . import (
+    asking,
     compare,
     consoles,
     digest,
@@ -35,7 +37,18 @@ from . import (
     updates,
     zone,
 )
-from .cities import city_id, district, filters, fits, known, latin, split_words, tail_city
+from .cities import (
+    canon,
+    city_id,
+    district,
+    filters,
+    fits,
+    inner_city,
+    known,
+    latin,
+    split_words,
+    tail_city,
+)
 from .config import Config, load
 from .db import Db
 from .engine import best_deal
@@ -45,7 +58,7 @@ from .hidden import seller_key
 from .http_client import Fetcher
 from .i18n import english_payload
 from .models import Listing
-from .normalize import condition_kind, norm_text, published_ts
+from .normalize import condition_kind, norm_text, published_slack, published_ts
 from .relay import Relay
 from .sources import REGISTRY, of_country, simple_search, world
 from .sources import fetch as fetch_source
@@ -63,6 +76,8 @@ MAX_TEMPLATE = 180   # знаков в сообщении продавцу: с �
 STOP_AFTER_SEEN = 5  # столько знакомых подряд: дальше листать нечего
 FRESH_GAP = 8.0      # пауза, пока лента отдаёт новые: секунды, а не минут
 HOT_FLOOR = {"avito": 60.0}  # сек, чаще не ходим даже за новыми
+DEALS_SHOWN = 15     # столько сделок показывает /deals
+LIST_AT_ONCE = 5     # столько карточек /list шлём сразу
 SEND_GAP = 1.0       # сек между карточками в один чат: Telegram просит не чаще раза в секунду
 DEFAULT_TEXT_EN = "Hello! Is “{title}” still available? I would like to buy it."
 DEFAULT_TEXT = "Здравствуйте! Объявление «{title}» ещё актуально? Готов забрать."
@@ -71,7 +86,8 @@ CURRENCIES = (("UZS", r"сум|sum|uzs|so['‘ʻ’]?m|сўм"), ("KZT", r"те�
               ("AMD", r"драм|amd|֏"), ("TJS", r"сомони|tjs"), ("USD", r"\$|долл|dollar|бакс|usd|(?<!\w)[уy]\.?\s?[еe]\.?(?!\w)"),
               ("EUR", r"€|евро|eur"), ("RUB", r"₽|руб|rub|(?<![^\W\d])р(?!\w)"))
 SIGNS = {"RUB": "₽", "UZS": "сум", "EUR": "€", "USD": "$", "KZT": "₸", "UAH": "грн", "PLN": "zł",
-         "RON": "lei", "KGS": "сом", "AMD": "֏", "TJS": "сомони", "GBP": "£"}
+         "RON": "lei", "KGS": "сом", "AMD": "֏", "TJS": "сомони", "GBP": "£", "UYE": "у.е.", "GEL": "₾", "CZK": "Kč", "HUF": "Ft",
+         "BGN": "лв", "SEK": "kr", "NOK": "kr", "DKK": "kr", "JPY": "¥", "KRW": "₩", "VND": "₫", "CAD": "C$", "MDL": "лей", "MAD": "дирхам"}
 CONDITIONS = {"": "любое", "new": "новое", "used": "б/у"}
 DEAL_NAMES = {"work": "в работе", "bought": "куплено", "sold": "продано", "dropped": "отказ"}
 HELP = (
@@ -101,6 +117,7 @@ PROMPTS = {
     "stop": "Стоп-слова через запятую: «копия, ремонт, запчасти». «0» снимает фильтр.",
 }
 
+MAX_PRICE = 1e13  # больше не стоит ничего: это опечатка
 _MULT = ((1e9, r"миллиард\w*|млрд|mlrd|milliard|billion"), (1e6, r"миллион\w*|млн|mln|million|лям\w*|(?:кк|kk)(?![a-zа-яё])"),
          (1e3, r"тысяч\w*|тыс|ming|минг|[кk](?![a-zа-яё])"))  # ming: тыс. по-узбекски
 _M = "(?:" + "|".join(rx for _, rx in _MULT) + ")"  # «300 kzt» это не 300 тысяч
@@ -149,6 +166,8 @@ def parse_price(text: str, default_cur: str = "RUB") -> tuple[float | None, floa
         ends = m.end()
     if not found:
         raise ValueError("не вижу числа")
+    if any(n * t > MAX_PRICE for n, t in found):
+        raise ValueError("слишком большое число")
     # «5-12 млн», «5 млн - 12»: множитель относится к обоим числам. Полную сумму «500 000 - 1 млн» не трогаем
     shared = next((t for _, t in reversed(found[:2]) if t > 1), 1.0)
     if len(found) > 1 and found[0][1] == 1 < found[1][1] and found[0][0] > found[1][0]:
@@ -185,15 +204,19 @@ def phones(text: str) -> list[str]:
     return out[:3]
 
 
-_HANDLE = re.compile(r"(?<![\w@./])@([a-z][a-z0-9_]{4,31})(?![\w.@])", re.I)
+_HANDLE = re.compile(r"(?<![\w@./])@([a-z][a-z0-9_]{4,31})(?![\w@]|\.\w)|(?<![\w.])(?:https?://)?t(?:elegram)?\.me/(?!joinchat|share|addstickers|\+)([a-z][a-z0-9_]{4,31})(?!\w)", re.I)
+_OTHER_NET = re.compile(r"(?:инст\w*|insta\w*|\big|tik\s?tok|тик\s?ток|facebook|фейсбук|\bvk|\bвк)\W{0,4}$", re.I)
 
 
 def handles(text: str) -> list[str]:
     """Telegram продавца из описания: на OLX.uz часто пишут «tg: @user» вместо телефона."""
     out: list[str] = []
     for m in _HANDLE.finditer(text or ""):
-        if m[1].lower() not in (h.lower() for h in out):
-            out.append(m[1])
+        name = m[1] or m[2]
+        if m[1] and _OTHER_NET.search(text[max(0, m.start() - 20):m.start()]):
+            continue  # «инстаграм @shop_uz» это не Telegram
+        if name.lower() not in (h.lower() for h in out):
+            out.append(name)
     return out[:2]
 
 
@@ -270,9 +293,10 @@ def plain(text: str) -> str:
 
 
 def money(value: float | None, cur: str = "RUB") -> str:
-    if not value:
+    if not value or not math.isfinite(value):
         return "цена не указана"
-    return f"{value:,.0f}".replace(",", " ") + f" {SIGNS.get(cur, cur)}"
+    digits = 2 if value < 100 and round(value, 2) != round(value) else 0  # «1.99 $» это не 2 $
+    return f"{value:,.{digits}f}".replace(",", " ") + f" {SIGNS.get(cur, cur)}"
 
 
 def whole_words(text: str, limit: int = MAX_QUERY) -> str:
@@ -392,8 +416,10 @@ _AMOUNT = (rf"(?:[$€₽£]\s*)?\d[\d\s\u00a0.,]*(?:{_M})?\.?\s*(?:\d{{1,3}}\s*
 _STRICT = r"(?:\d{1,3}(?:[.,]\d{3}){2,}|(?:\d{1,3}(?:[\s\u00a0]\d{3})+|\d+)(?:[.,]\d+)?)"
 _GACHA = (rf"{_STRICT}\s*(?:{_M})?\.?\s*"
           r"(?:[^\W\d_]{1,9}(?:['‘ʻ’][^\W\d_]{1,3})?|[$€₽₸₴֏£¥円])?\.?\s*gacha")
+# «15 pro max 256», «airpods max 300$»: тут max это модель, а не «не дороже»
+_MAX = r"(?<!pro )(?<!про )(?<!xs )(?<!mi )(?<!airpods )max"
 _PRICE_TAIL = re.compile(
-    rf"[\s,;]+((?:до|от|не дороже|дешевле|under|below|up to|from|over|do|bis|max)\s*{_AMOUNT}"
+    rf"[\s,;]+((?:до|от|не дороже|дешевле|under|below|up to|from|over|do|bis|{_MAX})\s*{_AMOUNT}"
     rf"(?:\s*(?:до|to|-|–)\s*{_AMOUNT})?|{_GACHA})\s*$", re.I)
 # «iphone 13 40-60 тыс», «iphone 13 4.5 mln», «iphone 13 500$»: без «до», зато с множителем или валютой
 _CUR = "(?:" + "|".join(rx for _, rx in CURRENCIES) + r")[^\W\d_]*(?:['‘ʻ’][^\W\d_]+)?\.?"
@@ -403,6 +429,47 @@ _ANY_UNIT = re.compile(rf"\d\s*{_M}|[$€₽₸₴֏£¥円]|\d\s*(?:{_CUR})", r
 # «камри от 2015 до 20000$»: год остаётся в запросе. Ровные 2000 это цена
 _YEAR_TAIL = re.compile(r"\s+(?:от|from|с)\s+((?:19[89]\d|20[0-3]\d)(?<!00))(?:\s*(?:г\.?|года?))?"
                         r"(?=\s+(?:до|не дороже|дешевле|under|below|up to|to)\s|\s*$)", re.I)
+
+
+_WORTH = rf"(?=[$€₽£]?\s?\d[\d\s\u00a0.,]*(?:{_M}|(?:{_CUR})(?!\w)|[$€₽₸₴֏£¥円]))"  # дальше сумма с единицей
+_ABOUT = re.compile(rf"(?<!\w)(?:в\s+районе|около|примерно|где-то|порядка|приблизительно|around|about|approx\w*|for|максимум|макс\.?|бюджет|budget"
+                    rf"|не\s+(?:более|больше)|no\s+more\s+than|less\s+than|~|≈)\s*:?\s*(?:(?:до|up\s+to|to)\s+)?{_WORTH}", re.I)
+_TO = re.compile(rf"(?<!\w)to\s+{_WORTH}", re.I)
+_AFTER = re.compile(rf"(?<!\S)((?:до\s+)?)({_ONE})\s+(?:max|maximum|максимум|макс\.?|примерно|atrofida)(?=\s|$)", re.I)
+_TWICE = re.compile(rf"(?<!\w)до\s+{_ONE}\s+(?=до\s+\d)", re.I)
+_INNER = re.compile(rf"(?<![^\s,;])((?:до|от|не\s+дороже|дешевле|under|below|up\s+to|from|over)\s*)?({_ONE}(?:\s*(?:(?(1)(?:до|to)|(?!))|[-–])\s*{_ONE})?)(?=[\s,;]|$)", re.I)
+
+
+def _after(m: re.Match[str]) -> str:
+    """«iphone 13 5 mln max»: 13 это модель, предел только 5 mln."""
+    skip = 0 if m[1] else _model_number(m.string[:m.start(2)], m[2])
+    price = m[2][skip:].strip()
+    return f"{m[2][:skip]} до {price}".strip() if _ANY_UNIT.search(price) else m[0]
+
+
+def _price_words(text: str) -> str:
+    """«около 4 млн», «бюджет 4 млн», «~4 млн», «5 mln max»: всё это «до»."""
+    text = re.sub(r"(?<=\d)\s?m(?=\s*(?:sum|so['‘ʻ’]?m|uzs|сум)(?!\w))", " mln", text, flags=re.I)
+    text = _AFTER.sub(_after, _ABOUT.sub("до ", text))
+    if not re.search(r"(?<!\w)(?:from|от|over)(?!\w)", text, re.I):
+        text = _TO.sub("до ", text)
+    return _TWICE.sub("", text)
+
+
+def _hoist_price(text: str) -> str:
+    """Цена из начала или середины в конец: «до 5 млн iphone 13» -> «iphone 13 до 5 млн». Только с единицей, иначе это модель."""
+    for m in _INNER.finditer(text):
+        start = m.start()
+        if not m[1] and (skip := _model_number(text[:start], m[2])):
+            start += skip
+        phrase = text[start:m.end()].strip()
+        alone = re.fullmatch(r"(\d+)\s*[кk]", phrase, re.I)
+        if not _ANY_UNIT.search(phrase) or (alone and int(alone[1]) < 20):
+            continue
+        rest = f"{text[:start].strip(' ,;')} {text[m.end():].strip(' ,;')}".strip()
+        if norm_text(rest):
+            return f"{rest} {phrase if m[1] else 'до ' + phrase}"  # без «до» сумма прилипла бы к «128» перед ней
+    return text
 
 
 def _model_number(before: str, tail: str) -> int:
@@ -486,12 +553,15 @@ def split_condition(text: str) -> tuple[str, str]:
 def split_city(text: str) -> tuple[str, str]:
     """«iphone 13 самарканд», «iphone 13 в Ташкенте» -> («iphone 13», город): город в конце запроса это фильтр."""
     rest, place = tail_city(text)
-    return (rest, place) if place and norm_text(rest) else (text, "")
+    if not place or not norm_text(rest):
+        return text, ""
+    shorter, again = tail_city(rest)  # «ташкент чиланзар»: город и его район
+    return (shorter if again and canon(again) == canon(place) and norm_text(shorter) else rest), place
 
 
 # «хочу купить айфон 13 срочно»: в названиях объявлений этого нет, а в чат так и пишут
 _TALK = re.compile(r"(?<![\w-])(?:привет|здравствуйте|пожалуйста|хочу|хотел\w*|купить|куплю|ищу|нужен|нужна|нужно|нужны|найди|найти|недорог\w*|подешевле"
-                   r"|д[её]шево|срочно|не\s*дорого|в\s+(?:очень\s+)?(?:хорошем|отличном|идеальном|нормальном)\s+состоянии|в\s+наличии|arzon|kerak)(?![\w-])", re.I)
+                   r"|д[её]шево|срочно|не\s*дорого|в\s+(?:очень\s+)?(?:хорошем|отличном|идеальном|нормальном)\s+состоянии|в\s+наличии|arzon|kerak|sotiladi|sotaman|сотилади|сотаман)(?![\w-])", re.I)
 
 
 def split_talk(text: str) -> str:
@@ -505,6 +575,7 @@ def _tidy_price(text: str) -> str:
     text = re.sub(r"(?<=\d)\s*т(?:ыс)?\.?\s?р\.?(?=$|[\s,;–-])", " тыс руб", text, flags=re.I)
     text = re.sub(r"(долл\w*)\s+сша(?!\w)", r"\1", text, flags=re.I)
     text = re.sub(r"(?<=[a-z\d$])(?<!\s)gacha(?!\w)", " gacha", text, flags=re.I)
+    text = re.sub(rf"(?<!\w)за\s+(?=[$€₽£]?\d[\d\s.,]*(?:{_M}|(?:{_CUR})))", "до ", text, flags=re.I)  # «128 за 400$» иначе читается как 128 400
     return re.sub(r"(?<!\w)(?:narxi|narx|цена|ценой|стоимость|за)\s+(?=(?:до\s+|от\s+)?\d)", "", text, flags=re.I)
 
 
@@ -515,15 +586,30 @@ def split_filters(text: str, default_cur: str = "RUB", city: bool = True
     Цена и город узнаются только последними, поэтому сначала убираем состояние, а потом
     снимаем их с конца по очереди: «iphone 13 до 5 млн сум ташкент б/у».
     """
-    query, condition = split_condition(split_talk(_tidy_price(text.strip())))
+    query, condition = split_condition(split_talk(_price_words(_tidy_price(asking.tidy(asking.split_minus(text)[0])))))
     price, place = None, ""
-    for _ in range(2):  # город за ценой либо цена за городом
+    for turn in range(4):  # город за ценой либо цена за городом
+        if turn == 2:  # в конце больше ничего нет: ищем в начале и в середине
+            query = query if price else _hoist_price(query)
+            if city and not place:
+                rest, place = inner_city(query)
+                query = rest if place and norm_text(rest) else query
         if city and not place:
             query, place = split_city(query)
         if not price:
             query, price = split_price(query, default_cur)
         query = _LOOSE.sub("", query)
     return query, price, condition, place
+
+
+_GAIN = re.compile(rf"(?<!\w)(?:с\s+)?(?:прибыл\w+|навар\w*|profit|gain|foyda\w*)\s*(?:от|from|over)?\s*((?:[$€₽£]\s?)?\d[\d\s\u00a0.,]*(?:{_M})?\.?\s*(?:{_CUR})?)", re.I)
+
+
+def split_gain(text: str, default_cur: str) -> tuple[str, str]:
+    """«iphone 13 прибыль 500 тыс» -> («iphone 13», «500 тыс»)."""
+    m = _GAIN.search(text)
+    rest = " ".join(f"{text[:m.start()]} {text[m.end():]}".split()) if m else text
+    return (rest, m[1].strip()) if m and norm_text(rest) else (text, "")
 
 
 _LOOSE = re.compile(r"[\s,]+(?:и|или|and|or)$", re.I)  # «до 5 млн и б/у»: союз остался от убранного условия
@@ -638,6 +724,7 @@ class Bot:
         self._send_lock = threading.Lock()
         self._send_at: dict[str, float] = {}  # чат -> когда можно слать следующую карточку
         self.send_gap = SEND_GAP
+        self.me = ""
 
     def config_mtime(self) -> float:
         try:
@@ -776,8 +863,8 @@ class Bot:
 
     def process(self, sub: Any, source: str, items: list[Listing]) -> int:
         primed = source in sub["primed"].split(",")
-        seen = {r["uid"]: r["price"] for r in self.db.conn.execute(
-            "SELECT uid, price FROM sub_seen WHERE sub_id=?", (sub["id"],))}
+        rows = self.db.conn.execute("SELECT uid, price, cur FROM sub_seen WHERE sub_id=?", (sub["id"],)).fetchall()
+        seen, seen_cur = {r["uid"]: r["price"] for r in rows}, {r["uid"]: r["cur"] for r in rows}
         hidden = {r["key"] for r in self.db.conn.execute(
             "SELECT key FROM hidden WHERE chat_id IN (?,?)", (sub["chat_id"], FROM_PAGE))}
         sent, stuck = 0, False
@@ -792,12 +879,18 @@ class Bot:
         for item in reversed(items):  # от старых к новым
             old = seen.get(item.uid)
             price = item.price or 0
+            was = seen_cur.get(item.uid) or item.currency
+            if moved := bool(old and was != item.currency):  # продавец сменил валюту: сравниваем деньги, а не числа
+                try:
+                    old = price_to(old, was, item.currency, self.fx)
+                except ValueError:
+                    old = None
             if item.uid not in seen:
                 ts = published_ts(item.published_at)
-                notify = bool(sub["gain"]) or (primed and (ts is None or ts >= sub["started"]))
+                notify = bool(sub["gain"]) or (primed and (ts is None or ts + published_slack(item.published_at) >= sub["started"]))
             else:
                 notify = bool(old and price and price <= old * DROP)
-                if not notify and price <= (old or 0):
+                if not notify and price <= (old or 0) and not moved:
                     continue  # мелкие колебания копим, иначе плавное снижение не заметим
             seen[item.uid] = price
             notify = (notify and f"uid:{item.uid}" not in hidden and seller_key(item) not in hidden
@@ -822,8 +915,8 @@ class Bot:
         """Одно объявление по двум подпискам чата приходит один раз."""
         return self.db.conn.execute(
             "SELECT 1 FROM sub_seen x JOIN subs s ON s.id=x.sub_id"
-            " WHERE s.chat_id=? AND x.uid=? AND x.sent=1 AND x.price<=?",
-            (sub["chat_id"], item.uid, item.price or 0)).fetchone() is not None
+            " WHERE s.chat_id=? AND x.uid=? AND x.sent=1 AND x.price<=? AND COALESCE(x.cur, ?)=?",
+            (sub["chat_id"], item.uid, item.price or 0, item.currency, item.currency)).fetchone() is not None
 
     def reposted(self, sub: Any, item: Listing, live: set[str]) -> bool:
         """Продавец снял объявление и выложил заново по той же цене: это не новое.
@@ -847,17 +940,19 @@ class Bot:
 
     def mark(self, sub_id: int, item: Listing, sent: bool) -> None:
         self.db.execute(
-            "INSERT INTO sub_seen (sub_id, uid, price, sent, seller_key) VALUES (?,?,?,?,?)"
-            " ON CONFLICT(sub_id, uid) DO UPDATE SET price=excluded.price,"
+            "INSERT INTO sub_seen (sub_id, uid, price, sent, seller_key, cur) VALUES (?,?,?,?,?,?)"
+            " ON CONFLICT(sub_id, uid) DO UPDATE SET price=excluded.price, cur=excluded.cur,"
             " sent=MAX(sent, excluded.sent)",
-            (sub_id, item.uid, item.price or 0, int(sent), seller_key(item)))
+            (sub_id, item.uid, item.price or 0, int(sent), seller_key(item), item.currency))
 
-    def seller_text(self, chat: str, title: str, source: str = "", price: str = "") -> str:
+    def seller_text(self, chat: str, title: str, source: str = "", price: str = "", ask: str = "", city: str = "") -> str:
         abroad = self.cfg.lang == "en" or source in world.SITES
         tpl = self.db.get_meta(f"bot_text:{chat}") or (DEFAULT_TEXT_EN if abroad else DEFAULT_TEXT)
-        if price:  # охота: сразу предлагаем свою цену
-            tpl += f" Would you take {price}?" if abroad else f" Отдадите за {price}?"
-        return tpl.replace("{title}", cut(title, 80))[:COPY_LIMIT]
+        text = tpl
+        for name, value in (("{price}", ask), ("{city}", city), ("{title}", cut(title, 80))):
+            text = text.replace(name, value)
+        tail = "" if not price else f" Would you take {price}?" if abroad else f" Отдадите за {price}?"  # охота: сразу предлагаем свою цену
+        return " ".join(text.split(" "))[:COPY_LIMIT - len(tail)] + tail
 
     def swap_text(self, give: str, item: Listing) -> str:
         title = cut(item.title, 80)
@@ -941,7 +1036,7 @@ class Bot:
             lines += ["", f"<i>{html.escape(cut(plain(item.description), 250))}</i>"]
         url = item.url.split("?")[0]
         rows = [[{"text": "🔗 Открыть", "url": url},
-                 {"text": "📋 Текст", "copy_text": {"text": self.swap_text(give, item) if give else self.seller_text(chat, item.title, item.source, money(start_price, item.currency) if start_price else "")}}],
+                 {"text": "📋 Текст", "copy_text": {"text": self.swap_text(give, item) if give else self.seller_text(chat, item.title, item.source, money(start_price, item.currency) if start_price else "", money(item.price, item.currency), item.city)}}],
                 [button("✅ В работу", f"work:{item.uid}"), button("🙈 Скрыть", f"hide:{item.uid}")]]
         if seller_key(item):
             rows.append([button("🚫 Скрыть продавца", f"hs:{item.uid}")])
@@ -983,12 +1078,21 @@ class Bot:
             return
         if text.startswith("/"):
             self.pending.pop(chat, None)
-            cmd, _, arg = text.partition(" ")
-            self.on_command(chat, cmd[1:].split("@")[0].lower(), arg.strip())
+            cmd, arg = (*text.split(maxsplit=1), "")[:2]  # запрос бывает и на следующей строке
+            name, _, bot = cmd[1:].partition("@")
+            if bot and (me := self.username()) and bot.lower() != me:
+                return  # «/status@SomeOtherBot»: команда другому боту в группе
+            self.on_command(chat, name.lower(), arg.strip())
         elif chat in self.pending:
             self.on_answer(chat, text)
         else:
             self.say(chat, HELP)
+
+    def username(self) -> str:
+        """Своё имя, один раз спросив Telegram. Нет связи: пусто, тогда команду не отбрасываем."""
+        if not self.me:
+            self.me = str((self.call("getMe", {}).get("result") or {}).get("username") or "").lower()
+        return self.me
 
     def on_command(self, chat: str, cmd: str, arg: str) -> None:
         if cmd == "new":
@@ -1008,8 +1112,10 @@ class Bot:
                 self.ask(chat, "compare", "", PROMPTS["query"])
         elif cmd == "list":
             subs = self.db.conn.execute("SELECT * FROM subs WHERE chat_id=? ORDER BY id", (chat,)).fetchall()
-            for sub in subs:
-                self.say(chat, sub_text(sub), sub_keyboard(sub))
+            if len(subs) > LIST_AT_ONCE:  # залп из десятков сообщений Telegram отбивает: шлём по одному в секунду, не держа команды
+                threading.Thread(target=self.show_subs, args=(chat, subs, True), daemon=True).start()
+            else:
+                self.show_subs(chat, subs)
             if not subs:
                 self.say(chat, "Подписок нет. Создай: /new iphone 13 128")
         elif cmd == "deals":
@@ -1023,11 +1129,18 @@ class Bot:
         elif cmd == "text":
             now = self.db.get_meta(f"bot_text:{chat}") or (DEFAULT_TEXT_EN if self.cfg.lang == "en" else DEFAULT_TEXT)
             self.ask(chat, "text", "", f"Сейчас: {html.escape(now)}\n\nПришли новый текст, до 180 знаков. "
-                                       "{title} заменится названием.")
+                                       "{title} заменится названием, {price} ценой, {city} городом.")
         elif cmd == "status":
             self.say(chat, self.status_text())
         else:
             self.say(chat, HELP)
+
+    def show_subs(self, chat: str, subs: list[Any], slow: bool = False) -> None:
+        for sub in subs:
+            if slow:
+                self.pace(chat)
+            if not self.say(chat, sub_text(sub), sub_keyboard(sub)).get("ok"):
+                return
 
     def status_text(self) -> str:
         lines = []
@@ -1046,7 +1159,7 @@ class Bot:
         return "\n".join(lines) or "Активных подписок нет."
 
     def start_compare(self, chat: str, query: str) -> None:
-        if not norm_text(query):
+        if len(norm_text(query)) < 2:
             self.say(chat, "Нужны слова для поиска, например: /compare iphone 13 128")
             return
         if nothing_asked(query):
@@ -1065,8 +1178,9 @@ class Bot:
             try:
                 keys = [k for k in self.cfg.sources if k in REGISTRY]
                 # «/compare iphone 13 до 5 млн сум»: цены в названиях нет, ищем без неё
+                query, stop = asking.split_minus(query)
                 query, price, condition, city = split_filters(query, self.default_cur(keys))
-                data = compare.run(self.cfg, self.db, self.fx, self.fetcher, self.relay, query, keys, city=city)
+                data = compare.run(self.cfg, self.db, self.fx, self.fetcher, self.relay, query, keys, stop, city=city)
                 text = compare_text(data, self.cash)
                 if left := price_left(query):
                     text += f"\n<i>Не понял цену «{html.escape(left)}» и искал её как слова. Напиши так: до 5 млн сум</i>"
@@ -1086,28 +1200,50 @@ class Bot:
             self.say(chat, NOTHING)
             return
         keys = ",".join(k for k in self.cfg.sources if k in REGISTRY) or "both"
-        query, price, condition, city = split_filters(query, self.default_cur(sub_sources({"source": keys})))
+        default = self.default_cur(sub_sources({"source": keys}))
+        query, gain = split_gain(query, default) if hunting else (query, "")
+        query, minus = asking.split_minus(query)
+        query, price, condition, city = split_filters(query, default)
         lo, hi, cur_code = price or (None, None, "RUB")
-        short = whole_words(query)
+        short, stop = whole_words(query), asking.add_stops("", minus)
         if short != " ".join(query.split()):
             self.say(chat, TOO_LONG)
+        if not hunting and (old := self.same_sub(chat, short, keys, (lo, hi, cur_code if price else None), condition, city, stop)):
+            self.say(chat, "Уже слежу за этим.\n\n" + sub_text(old), sub_keyboard(old))
+            return
         cur = self.db.execute("INSERT INTO subs (chat_id, query, source, price_min, price_max, price_cur, condition,"
-                              " city) VALUES (?,?,?,?,?,?,?,?)",
-                              (chat, short, keys, lo, hi, cur_code, condition, city[:100]))
+                              " city, stop) VALUES (?,?,?,?,?,?,?,?,?)",
+                              (chat, short, keys, lo, hi, cur_code, condition, city[:100], stop))
         sub = self.sub(chat, str(cur.lastrowid))
-        if hunting:
+        if hunting and gain:  # «/hunt iphone 13 прибыль 500 тыс»: сумма уже названа
+            self.set_gain(chat, sub, gain)
+            if self.pending.get(chat):
+                return
+            sub = self.sub(chat, str(cur.lastrowid))
+        elif hunting:
             self.ask(chat, "gain", str(cur.lastrowid), PROMPTS["gain"])
             return
         self.say(chat, sub_text(sub) + "\n\nНастрой фильтры и нажми «Запустить».", sub_keyboard(sub))
+
+    def same_sub(self, chat: str, query: str, keys: str, price: tuple[float | None, float | None, str | None], condition: str,
+                 city: str, stop: str) -> sqlite3.Row | None:
+        """Точно такая же подписка: второй раз её не заводим. Регистр букв не важен."""
+        for sub in self.db.conn.execute("SELECT * FROM subs WHERE chat_id=? AND source=? AND gain IS NULL", (chat, keys)).fetchall():
+            old = (sub["price_min"], sub["price_max"], sub["price_cur"] if sub["price_min"] or sub["price_max"] else None)
+            if (norm_text(sub["query"]) == norm_text(query) and not swap_of(sub) and old == price and sub["condition"] == condition
+                    and sub["city"].casefold() == city.casefold() and sub["stop"] == stop):
+                return sub
+        return None
 
     def digest_tick(self, now: float | None = None) -> bool:
         """Утренняя сводка, раз в день. Нечего сказать: молчим."""
         if not self.chats or not digest.due(self.db, now):
             return False
         text = digest.build(self.db, self.cfg, self.cash)
+        got = [(self.say(chat, text) or {"ok": True}).get("ok") for chat in sorted(self.chats)] if text else []
+        if got and not any(got):
+            return False  # нет связи с Telegram: попробуем ещё раз, а не пропустим день
         digest.done(self.db, now)
-        for chat in sorted(self.chats) if text else ():
-            self.say(chat, text)
         return bool(text)
 
     def digest_loop(self, stop: threading.Event) -> None:
@@ -1119,7 +1255,7 @@ class Bot:
 
     def show_deals(self, chat: str) -> None:
         rows = [r for r in stock.rows(self.db, self.cfg.match.get("max_age_days")) if r["status"] != "dropped"]
-        for r in rows[:15]:
+        for r in rows[:DEALS_SHOWN]:
             title = html.escape(cut(r["title"] or r["uid"], 100))
             link = f'<a href="{html.escape((r["url"] or "").split("?")[0])}">{title}</a>'
             lines = [link, DEAL_NAMES[r["status"]]]
@@ -1131,6 +1267,8 @@ class Bot:
                 lines.append(f"продано за {self.cash(r['sell_rub'])}, разница "
                              f"{self.diff(r['profit_rub'])}")
             self.say(chat, "\n".join(lines), deal_keyboard(r["uid"], r["status"]))
+        if len(rows) > DEALS_SHOWN:
+            self.say(chat, f"Показал {DEALS_SHOWN} из {len(rows)}. Остальные на странице, вкладка «Мой склад».")
         done = [r["profit_rub"] for r in rows if r["profit_rub"] is not None]
         mine = stock.summary(rows)
         if mine["count"]:
@@ -1192,8 +1330,11 @@ class Bot:
                 self.ask(chat, field, target, PROMPTS["query"])
                 return
             # как в /new: названные цена, состояние и город меняют фильтр, неназванные остаются прежними
+            text, minus = asking.split_minus(text)
             query, price, condition, city = split_filters(text, self.sub_cur(sub))
             new: dict[str, Any] = {"query": whole_words(query)}
+            if minus:
+                new["stop"] = asking.add_stops(sub["stop"], minus)
             if new["query"] != " ".join(query.split()):
                 self.say(chat, TOO_LONG)
             if price:

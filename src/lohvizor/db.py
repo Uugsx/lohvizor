@@ -182,7 +182,7 @@ CREATE TABLE IF NOT EXISTS hidden (
 # столбцы, которых нет в базах до 1.2.5
 ADDED = (("listings", "look", "TEXT"), ("deals", "plan_rub", "REAL"), ("listings", "seller_id", "TEXT"), ("listings", "mark", "TEXT"), ("listings", "photo", "TEXT"),
          ("subs", "gain", "REAL"), ("subs", "swap", "TEXT"), ("deals", "extra_rub", "REAL"), ("deals", "name", "TEXT"),
-         ("deals", "bought_at", "INTEGER"), ("deals", "sold_at", "INTEGER"))
+         ("sub_seen", "cur", "TEXT"), ("deals", "bought_at", "INTEGER"), ("deals", "sold_at", "INTEGER"))
 DEAL_STATUSES = ("work", "bought", "sold", "dropped")
 DEFAULT_MAX_AGE_DAYS = 14
 
@@ -268,7 +268,7 @@ class Db:
         from . import normalize
         # отпечаток правил храним в user_version базы: отдельной строки в таблицах не нужно
         rules = [getattr(normalize, name, None) for name in
-                 ("GB", "GLUED", "CONSOLE", "PS_PLUS", "PLUS_SIGN", "_PUNCT", "_STOP")]
+                 ("GB", "GLUED", "CONSOLE", "PS_PLUS", "PLUS_SIGN", "_PUNCT", "_STOP", "HIDDEN")]
         mark = int(hashlib.sha1(repr((sorted(normalize.ALIASES.items()),
                                       [sorted(r) if isinstance(r, set) else getattr(r, "pattern", r)
                                        for r in rules], dup.RULES)).encode()).hexdigest()[:7], 16)  # множество без порядка

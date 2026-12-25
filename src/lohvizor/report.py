@@ -21,6 +21,7 @@ RECEIVER = "https://lohvizor.jackdaw-mail.pro/v1/lohvizor/report"  # приём�
 ISSUES = "https://github.com/Uugsx/lohvizor/issues/new"
 MAX_SHOT = 2_000_000
 LOG_TAIL = 65536
+_NUMBER = re.compile(r"\+?\d[\d ()\u00a0-]{8,}\d")
 MAX_LINK = 7500     # длиннее GitHub не откроет
 TIMEOUT = 40
 
@@ -40,10 +41,11 @@ def clean_error(text: str, hide: list[str]) -> str:
     """Текст ошибки: ещё и запросы, почта, телефоны и адреса страниц."""
     for word in sorted({w.strip() for w in hide if len(w.strip()) > 1}, key=len, reverse=True):
         text = re.sub(re.escape(word), "[запрос]", text, flags=re.I)
-    text = re.sub(r"(https?://)(?:[^/\s@]*@)?([^/\s?#]+)[^\s\"'»)]*", r"\1\2", text)
+    text = re.sub(r"([a-z][a-z0-9+.-]*://)(?:[^/\s@]*@)?([^/\s?#]+)[^\s\"'»)]*", r"\1\2", text)
     text = re.sub(r"«[^»]*»", "«…»", text)
     text = re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+", "[почта]", clean(text))
-    return re.sub(r"\+?\d[\d ()\u00a0-]{8,}\d", "[номер]", text)
+    # дата «2026-12-24 10:15» не телефон
+    return _NUMBER.sub(lambda m: m[0] if re.match(r"(?:19|20)\d\d-\d\d-\d\d(?!\d)", m[0]) else "[номер]", text)
 
 
 def trace(log: Path) -> str:
@@ -67,9 +69,15 @@ def system() -> str:
     return re.sub(r"[^\w .,()/-]", "", f"{name} {platform.machine()}")[:80]
 
 
+def plain_version(version: str) -> str:
+    """«1.7.0rc1» -> «1.7.0»: приёмник понимает только числа, без этого сообщение из пробной сборки не уходит."""
+    m = re.match(r"\d{1,3}(?:\.\d{1,4}){1,3}", version)
+    return m[0] if m else "0.0"
+
+
 def build(text: str, contact: str, error: str, hide: list[str], lang: str, log: Path, details: bool) -> dict[str, str]:
     """То, что увидит человек и что уйдёт. details: приложить ошибку и место сбоя."""
-    return {"text": clean(text)[:2500], "contact": contact.strip()[:120], "version": __version__, "system": system(),
+    return {"text": clean(text)[:2500], "contact": contact.strip()[:120], "version": plain_version(__version__), "system": system(),
             "lang": "en" if lang == "en" else "ru",
             "error": clean_error(error, hide)[:500] if details else "", "trace": trace(log) if details else ""}
 
@@ -112,4 +120,4 @@ def send(body: dict[str, str], shot: str) -> dict[str, Any]:
         return {**failed, "why": "net"}
     if got.get("ok") is True:
         return {"ok": True, "id": re.sub(r"[^0-9a-f]", "", str(got.get("id")))[:12], "shot": bool(got.get("shot"))}
-    return {**failed, "why": "often" if r.status_code == 429 else "net"}
+    return {**failed, "why": {429: "often", 400: "bad", 413: "bad"}.get(r.status_code, "net")}

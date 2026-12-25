@@ -151,12 +151,13 @@ def test_receiver_limits(relay, monkeypatch):
     make = lambda n: report.build(f"Проблема {n}", "", "", [], "ru", Path("нет"), False)  # noqa: E731
     assert [post(make(n))[0] for n in range(4)] == [200, 200, 200, 429]
     assert post(make(9), ip="2.2.2.2")[0] == 200
-    assert post(make(9), ip="3.3.3.3")[0] == 200 and len(chat.texts) == 4  # повтор отброшен
+    assert post(make(9), ip="2.2.2.2")[0] == 200 and len(chat.texts) == 4  # повтор отброшен
+    assert post(make(9), ip="3.3.3.3")[0] == 200 and len(chat.texts) == 5  # то же от другого человека доходит
     clock[0] += receiver.WINDOW
     assert post(make(5))[0] == 200
     chat.broken = True
     assert post(make(6), ip="4.4.4.4")[0] == 502
     chat.broken = False
-    assert post(make(6), ip="4.4.4.4")[0] == 200 and len(chat.texts) == 6  # после сбоя повтор проходит
+    assert post(make(6), ip="4.4.4.4")[0] == 200 and len(chat.texts) == 7  # после сбоя повтор проходит
     monkeypatch.setattr(receiver, "ALL_DAY", 0)
     assert post(make(7), ip="5.5.5.5")[0] == 429

@@ -98,6 +98,18 @@ _TWINS = str.maketrans("аеорсухкмтвні", "aeopcyxkmtbhi")
 _MIXED = re.compile(r"[^\W_]+")
 
 
+# невидимое: мягкий перенос, «пробелы нулевой ширины», точка над турецкой i после lower()
+HIDDEN = re.compile("[\u00ad\u034f\u0307\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufe00-\ufe0f\ufeff]")
+_WIDE = {c: c - 0xFEE0 for c in range(0xFF01, 0xFF5F)} | {0x3000: 0x20}  # «ｉｐｈｏｎｅ»
+_GREEK = str.maketrans("αβεικνορτυχΑΒΕΖΗΙΚΜΝΟΡΤΥΧ", "abeikvoptuxABEZHIKMNOPTYX")
+_GREEK_MIXED = re.compile(r"(?=\w*[a-z])(?=\w*[α-ω])\w+", re.I)
+
+
+def plain_letters(text: str) -> str:
+    """Буквы, которые выглядят как латиница, но ею не являются."""
+    return _GREEK_MIXED.sub(lambda m: m[0].translate(_GREEK), text.translate(_WIDE))
+
+
 def respell(text: str) -> str:
     """PlayStation, как бы её ни написали, одним словом."""
     return _SPELLED.sub("playstation", text)
@@ -165,7 +177,7 @@ def word_rx(word: str) -> re.Pattern[str]:
 
 @lru_cache(maxsize=20000)
 def norm_text(text: str) -> str:
-    t = one_script((text or "").lower().replace("ё", "е"))
+    t = one_script(HIDDEN.sub("", plain_letters(text or "").lower()).replace("ё", "е"))
     t = _INNER_QUOTE.sub("", t)
     t = _ROOMS.sub(r"\1 комнатная", _ROOM_WORD.sub(lambda m: f"{_ROOM_NUM[m[1]]} комнатная", t))
     t = PLUS_SIGN.sub(" plus", t)
@@ -283,6 +295,14 @@ def condition_kind(condition: str, title: str = "") -> str:
         if _NEW.search(text):
             return "new"
     return ""
+
+
+def published_slack(value: str) -> float:
+    """На сколько секунд дата с площадки неточна: одна дата без времени это весь день, время без пояса это чужие часы."""
+    text = (value or "").strip()
+    if re.fullmatch(r"\d{4}-\d\d-\d\d(?:T00:00:00(?:[+-]\d\d:?\d\d|Z)?)?", text):
+        return 86400.0
+    return 43200.0 if re.fullmatch(r"\d{4}-\d\d-\d\d[T ][\d:.]+", text) else 0.0
 
 
 def published_ts(value: str) -> float | None:

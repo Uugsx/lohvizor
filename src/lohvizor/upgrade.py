@@ -20,7 +20,7 @@ MAX_BYTES = 600_000_000
 CHUNK = 1 << 18
 
 # Программа держит свои файлы, поэтому подменяет её отдельный процесс, когда она закроется.
-# Не закрылась за две минуты: ничего не трогаем, открываем прежнюю.
+# Не закрылась за две минуты: ничего не трогаем, остаётся прежняя.
 MAC = """
 app=$1; new=$2; old=$3; n=0
 while ps -axwwo command= | grep -F "$app/Contents/MacOS/" | grep -v grep >/dev/null; do
@@ -34,6 +34,7 @@ open "$app"
 LINUX = """
 app=$1; new=$2; old=$3; pid=$4; n=0
 while kill -0 "$pid" 2>/dev/null && [ $n -lt 120 ]; do n=$((n+1)); sleep 1; done
+if kill -0 "$pid" 2>/dev/null; then rm -f "$new"; exit 1; fi
 cp -p "$app" "$old"; mv -f "$new" "$app"
 exec "$app"
 """
@@ -43,6 +44,7 @@ for ($n = 0; $n -lt 120; $n++) {
   if (-not (Get-Process | Where-Object { $_.Path -eq $exe })) { break }
   Start-Sleep -Seconds 1
 }
+if (Get-Process | Where-Object { $_.Path -eq $exe }) { exit 1 }
 Start-Process -Wait -FilePath $env:LV_SETUP -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 Start-Process -FilePath $exe
 """
@@ -84,10 +86,10 @@ def download(url: str, sha: str, folder: Path, step: Callable[[str], None]) -> P
                         raise UpgradeError("Файл обновления слишком большой")
                     digest.update(piece)
                     f.write(piece)
-                    share = got * 100 // total if total else 0
+                    share = got * 100 // total if total else got // 1_000_000  # размер не прислали: считаем мегабайты
                     if share >= told + 5:
                         told = share
-                        step(f"Качаю: {share} %")
+                        step(f"Качаю: {share} %" if total else f"Качаю: {share} МБ")
         if digest.hexdigest() != sha.lower():
             raise UpgradeError("Файл обновления повреждён или подменён, ставить не буду")
         part.replace(path)

@@ -73,7 +73,17 @@ def _nodes(value: Any) -> Iterator[dict[str, Any]]:
 
 
 def _number(value: Any) -> float | None:
-    text = re.sub(r"[^\d.,]", "", str(value or "")).replace(",", ".")
+    """«12.990 ₽», «$1,099», «1.299,00», «1,299.00», «12 990,50»: точка и запятая бывают и дробью, и разрядом."""
+    if isinstance(value, int | float):
+        return float(value) or None
+    text = re.sub(r"[^\d.,]", "", str(value or "")).strip(".,")
+    if "." in text and "," in text:  # дробь отделяет тот знак, что правее
+        comma = text.rfind(",") > text.rfind(".")
+        text = text.replace(".", "").replace(",", ".") if comma else text.replace(",", "")
+    elif re.fullmatch(r"[1-9]\d{0,2}(?:[.,]\d{3})+", text):  # ровно по три цифры: разряды
+        text = re.sub(r"[.,]", "", text)
+    else:
+        text = text.replace(",", ".")
     try:
         return float(text) or None
     except ValueError:
@@ -256,7 +266,11 @@ def collect(db: Db, fetcher: Fetcher, say: Say, every: int = DEALS_AGAIN) -> int
 def add_words(db: Db, words: str, max_rub: float | None) -> int:
     if not norm_text(words):
         raise ShopError("впиши товар словами, например «наушники akg»")
-    old = db.conn.execute("SELECT id FROM shop_words WHERE words=?", (words.strip(),)).fetchone()
+    from .bot import split_filters  # бот опирается на этот модуль
+    query, price, _, _ = split_filters(words, "RUB", city=False)
+    if price and price[1] and price[2] == "RUB":  # «iphone 13 до 50 тыс»: это «Не дороже», а не слова
+        words, max_rub = query, max_rub or price[1]
+    old = next((r for r in db.conn.execute("SELECT id, words FROM shop_words").fetchall() if norm_text(r["words"]) == norm_text(words)), None)
     if old:
         db.execute("UPDATE shop_words SET max_rub=? WHERE id=?", (max_rub, old["id"]))
         return int(old["id"])

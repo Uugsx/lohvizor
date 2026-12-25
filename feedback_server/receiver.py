@@ -31,7 +31,7 @@ DAY, REPEAT = 86400, 3600
 AT_ONCE = 4         # столько сообщений разбираем одновременно, остальным «занято»
 PIECE = 2000        # длина одного сообщения: у Telegram предел 4096, эмодзи считаются за два
 FIELDS = {"text": 2500, "contact": 120, "error": 500, "trace": 700}
-PATTERNS = {"version": r"\d{1,3}(\.\d{1,4}){1,3}", "system": r"[\w .,()/-]{0,80}", "lang": r"ru|en"}
+PATTERNS = {"version": r"\d{1,3}(\.\d{1,4}){1,3}((a|b|rc|\.dev|\.post)\d{1,5})?", "system": r"[\w .,()/-]{0,80}", "lang": r"ru|en"}
 KNOWN = {*FIELDS, *PATTERNS, "shot", "website"}
 
 
@@ -175,7 +175,8 @@ def make_handler(send: Any, guard: Guard) -> type[BaseHTTPRequestHandler]:
                 return {"ok": True, "id": number}
             # слушаем только 127.0.0.1 за Caddy, последний адрес в списке дописал он
             ip = self.headers.get("X-Forwarded-For", "").split(",")[-1].strip() or self.client_address[0]
-            mark = hashlib.sha256((got["text"] + "\0" + got["error"]).encode() + shot).hexdigest()
+            # вместе с адресом: «поиск не работает» от двух людей это два сообщения, а не повтор
+            mark = hashlib.sha256("\0".join((ip, got["contact"], got["text"], got["error"])).encode() + shot).hexdigest()
             if not guard.allow(ip, mark):
                 return {"ok": True, "id": number}
             try:

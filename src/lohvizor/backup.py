@@ -17,6 +17,7 @@ from .db import Db
 BASE, SETTINGS = "base.sqlite3", "settings.json"
 KEYS = ("home", "cur", "lang", "econ", "match", "routes", "sources")
 MAX_BYTES = 2_000_000_000
+KEEP_SAFE = 3  # сколько баз «до восстановления» держим рядом
 NEEDED = {"listings", "deals", "subs"}
 
 
@@ -68,7 +69,12 @@ def check(data: bytes) -> None:
 def restore(db: Db, data: bytes) -> dict[str, Any]:
     """Заменить базу содержимым копии. Нынешняя остаётся рядом в before-restore.sqlite3. Возвращает настройки из копии."""
     def put(new: sqlite3.Connection) -> None:
-        _copy(db.conn, db.path.with_name("before-restore.sqlite3"))
+        safe = db.path.with_name("before-restore.sqlite3")
+        for n in range(KEEP_SAFE - 1, 0, -1):  # прежние запасные сдвигаем: второе восстановление подряд не сотрёт исходную базу
+            old = safe if n == 1 else safe.with_name(f"before-restore-{n}.sqlite3")
+            if old.exists():
+                old.replace(safe.with_name(f"before-restore-{n + 1}.sqlite3"))
+        _copy(db.conn, safe)
         new.backup(db.conn)
 
     settings = _unpack(data, put)

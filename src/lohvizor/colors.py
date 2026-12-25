@@ -7,7 +7,7 @@ COLORS = {
     "black": r"black|midnight|graphite|черн\w*|графит\w*|qora|schwarz\w*|noir\w*|negr[oa]|nero|czarn\w*|siyah",
     "white": r"white|starlight|бел(?:ый|ая|ое|ые|ого|ую)|oq|weiss\w*|weiß\w*|blanc\w*|bianc\w*|bial\w*|beyaz",
     "blue": r"blue|син(?:ий|яя|ее|ие)|голуб\w*|ko['‘’]?k|blau\w*|bleu\w*|azul|blu|niebiesk\w*|mavi",
-    "red": r"red|красн\w*|qizil|rot|rouge|roj[oa]|rosso|czerwon\w*|kirmizi",
+    "red": r"(?:\(?product\)?\s*)?red|красн\w*|qizil|rot|rouge|roj[oa]|rosso|czerwon\w*|kirmizi",
     "green": r"green|зелен\w*|yashil|grun\w*|grün\w*|vert|verde|zielon\w*|yesil",
     "pink": r"pink|розов\w*|pushti|rosa|rose|pembe",
     "purple": r"purple|violet|lavender|фиолетов\w*|сиренев\w*|лаванд\w*|lila|mor",
@@ -19,6 +19,10 @@ COLORS = {
 _RX = {name: re.compile(rf"(?<!\w)(?:{rx})(?!\w)") for name, rx in COLORS.items()}
 _ANY = re.compile(rf"(?<!\w)(?:{'|'.join(COLORS.values())})(?!\w)")
 _TAIL = re.compile(r"[\s,]*(?:titanium|титан\w*|matte|матов\w*|(?:\d+\s*(?:gb|гб|tb|тб))|(?:64|128|256|512|1024))?")  # что бывает после цвета
+
+
+# имя вещи, а не её цвет
+_NAMES = re.compile(r"(?<!\w)(?:бел\w+\s+(?:медвед|ноч)|сер\w+\s+кардинал|красн\w+\s+(?:шапочк|полян)|черн\w+\s+(?:квадрат|пантер|вдов)|золот\w+\s+(?:рыбк|петуш))", re.I)
 
 
 def _low(text: str) -> str:
@@ -35,7 +39,7 @@ def split(query: str) -> tuple[str, set[str]]:
     """«iphone 17 black» → («iphone 17», {black}). Цвет в середине имени («call of duty black ops») не трогаем."""
     low = _low(query)
     found = list(_ANY.finditer(low))
-    if not found:
+    if not found or _NAMES.search(low):
         return query, set()
     first, last = found[0], found[-1]
     if first.start() == 0 and len(found) == 1 and re.match(r"[а-я]", low) and len(low.split()) > 2:
