@@ -35,7 +35,8 @@ const jobTimers = {};
 /* последняя ошибка: её предложим отправить автору (report.js) */
 const trouble = { last: "" };
 function oops(why) { trouble.last = String(why || "").slice(0, 2000); document.dispatchEvent(new Event("oops")); }
-const OFFLINE = "Lot(h)vizor не отвечает: программа выключена или компьютер засыпал. Запусти её снова с ярлыка";
+const PHONE = document.documentElement.classList.contains("phone");
+const OFFLINE = PHONE ? "Lot(h)vizor не отвечает. Закрой приложение и открой снова" : "Lot(h)vizor не отвечает: программа выключена или компьютер засыпал. Запусти её снова с ярлыка";
 async function api(path, opts = {}) {
   let r;
   try { r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts }); }

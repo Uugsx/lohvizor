@@ -673,13 +673,19 @@ class App:
         return jid
 
 
-def create_app(cfg_path: str) -> FastAPI:
+def create_app(cfg_path: str, wait_rates: bool = True) -> FastAPI:
+    """wait_rates=False: страница открывается сразу, курсы догрузятся сами."""
     app = App(cfg_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        with contextlib.suppress(Exception):
-            app.fx.rates()
+        def rates() -> None:
+            with contextlib.suppress(Exception):
+                app.fx.rates()
+        if wait_rates:
+            rates()
+        else:
+            threading.Thread(target=rates, daemon=True).start()
         yield
         app.db.close()
 
@@ -1518,18 +1524,40 @@ class NetworkGuard:
         await self.app(scope, receive, send)
 
 
+KEY_COOKIE = "lohvizor-key"
+
+
+class KeyGuard:
+    """Телефон: к 127.0.0.1 может обратиться любое приложение, поэтому отвечаем только своему окну, у него есть ключ."""
+
+    def __init__(self, app: Any, key: str) -> None:
+        self.app, self.key = app, key.encode()
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket"):
+            sent = b"; ".join(v for k, v in scope["headers"] if k == b"cookie").split(b";")
+            values = [value for name, _, value in (part.strip().partition(b"=") for part in sent) if name == KEY_COOKIE.encode()]
+            if scope["type"] != "http" or not any(secrets.compare_digest(value, self.key) for value in values):
+                await JSONResponse({"detail": "только из приложения"}, status_code=403)(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
-          open_browser: bool = True) -> None:
+          open_browser: bool = True, key: str = "", sock: socket.socket | None = None) -> None:
+    """key: отвечать только тому, кто знает ключ. sock: уже занятый порт, тогда port нужен лишь для адреса."""
     import uvicorn
 
     if open_browser:
         threading.Timer(1.2, lambda: webbrowser.open(f"http://{host}:{port}/")).start()
-    api = create_app(cfg_path)
+    api = create_app(cfg_path, wait_rates=False) if key else create_app(cfg_path)  # мобильная сеть бывает медленной
     if host in ("127.0.0.1", "localhost"):  # чужой домен, направленный на 127.0.0.1, не пройдёт
         api.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     else:
         api.add_middleware(NetworkGuard)
         print(tr(OPEN_WARNING), flush=True)
+    if key:
+        api.add_middleware(KeyGuard, key=key)
     api.lohvizor.db.set_meta("page_url", f"http://{'127.0.0.1' if host in ('0.0.0.0', '::') else host}:{port}")  # type: ignore[attr-defined]  # вторая копия на той же базе найдёт первую
     server = uvicorn.Server(uvicorn.Config(api, host=host, port=port, log_level="warning",
                                            timeout_graceful_shutdown=3))
@@ -1543,7 +1571,7 @@ def serve(cfg_path: str, host: str = "127.0.0.1", port: int = 8765,
     lot = api.lohvizor  # type: ignore[attr-defined]
     threading.Thread(target=shops.watch, args=(lot.db, lot.fetcher, announcer(lot.cfg), done), daemon=True).start()
     threading.Thread(target=demand.watch, args=(lot, done), daemon=True).start()
-    server.run()
+    server.run(sockets=[sock] if sock else None)
     done.set()
     if not server.started:
         raise SystemExit(1)

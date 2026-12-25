@@ -1,6 +1,7 @@
 "use strict";
 // Тема страницы: как в системе, пока не выбрана своя. Подключён в <head> до стилей, чтобы страница не мигала.
 (() => {
+  if (navigator.userAgent.includes("LohvizorPhone")) document.documentElement.classList.add("phone"); // приложение для телефона
   const light = matchMedia("(prefers-color-scheme: light)");
   let own = "";
   try { own = localStorage.getItem("theme") || ""; } catch (e) { /* хранилище закрыто */ }

@@ -192,7 +192,7 @@ async function runSearch(order) {
   showBusy(true); $("#howto").hidden = true;
   if (home.mode !== "flip") home.sort = "profit";
   $("#home-result").replaceChildren(button("quiet", "Остановить", () => $("#home-halt").click()), skeleton()); note.textContent = home.mode === "flip" ? "Ищу и сравниваю цены, это займёт до минуты…" : "Ищу, это займёт 5–20 секунд…";
-  note.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); // иначе не видно, что поиск пошёл
+  note.scrollIntoView({ behavior: PHONE || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); // иначе не видно, что поиск пошёл
   try {
     const jid = (await api("/api/compare", { method: "POST", body: JSON.stringify({ query: q, sources: keys, deep: home.mode === "flip", budget_rub: home.mode === "flip" && Number($("#home-budget").value) > 0 ? inRub($("#home-budget").value) : null,
       stop: $("#home-stop").value.split(",").map((x) => x.trim()).filter(Boolean),
@@ -327,6 +327,7 @@ function lotCard(lot, typical) {
 
 /* подключение бота без терминала */
 function connectBox() {
+  if (PHONE) return el("p", "muted", "В пробной версии для телефона бота нет. Он работает в программе на компьютере.");
   const box = el("div", "connect"), go = button("btn", "Подключить Telegram", () => {
     const steps = el("ol"), f = el("form", "saved-act"), i = el("input"), ok = el("button", "btn", "Подключить"), msg = el("p", "note");
     msg.setAttribute("role", "status");
@@ -356,6 +357,7 @@ function connectBox() {
 }
 
 function watchBox(d) {
+  if (PHONE) return el("div"); // следит бот, а его в приложении нет
   const PLAIN = "Бот напишет в Telegram, когда появится новое объявление или снизится цена." + (d.markets.some((m) => m.count) ? " Цена, состояние и продавец берутся из фильтров выше." : ""); // без находок и фильтров на странице нет
   const HUNT = "Бот сам посчитает, за сколько это уйдёт на той же площадке, и пришлёт только то, что приносит нужную прибыль. Сломанное и заблокированное пропустит.";
   const box = el("div", "watch"), text = el("div", "watch-text"), note = el("p", null, PLAIN), f = home.filter || {};
@@ -632,7 +634,7 @@ function flipBlock(found, terms = {}) {
     if (found.length && found.every((m) => src(m.source).retail)) box.append(el("p", null, "Цены нашлись только в магазинах, а свою вещь там не продать. Отметь доску объявлений, например Avito, или повтори поиск позже."));
     else if (eaten.length) box.append(el("p", null, "Дешевле обычного нашлось: " + eaten.length + ". Но расходы съедают всю разницу, доставка здесь около " + cash(net(eaten[0].deal).shipping_rub) + ". Забираешь сам или везёшь дешевле: сними галочку или впиши своё число выше."));
     else if (terms.budget || terms.gain || terms.margin) box.append(el("p", null, "С таким бюджетом и прибылью ничего нет. Подними бюджет, снизь прибыль или попробуй другой товар."));
-    else box.append(el("p", null, found.some((m) => m.count > 5) ? "Заметно дешевле рынка сейчас никто не продаёт. Поставь слежение ниже: бот напишет, когда появится."
+    else box.append(el("p", null, found.some((m) => m.count > 5) ? PHONE ? "Заметно дешевле рынка сейчас никто не продаёт. Загляни позже." : "Заметно дешевле рынка сейчас никто не продаёт. Поставь слежение ниже: бот напишет, когда появится."
       : "Объявлений мало, рыночную цену не посчитать. Убери город или напиши запрос короче."));
     return box;
   }
@@ -777,6 +779,11 @@ function download(d, list) {
 }
 
 const yearsNote = (d) => el("p", "note", "Тут машины " + d.years[0] + "-" + d.years[1] + " годов вместе. Допиши год, и обычная цена станет точнее.");
+/* телефон с крупным шрифтом: цена шире экрана растягивала всю страницу */
+function fitPrice() {
+  const price = $("#home-result .answer strong"); if (!price) return;
+  for (let size = 42; size > 16 && price.offsetWidth > price.parentElement.clientWidth; size -= 2) price.style.fontSize = size + "px"; // системное увеличение шрифта в расчёт не попадает, поэтому меряем
+}
 function renderHome(d) {
   if (d.mixed) d.links = []; // разные модели вместе: разница их средних цен не прибыль
   const box = $("#home-result"); box.innerHTML = "";
@@ -807,6 +814,8 @@ function renderHome(d) {
   }
   if (d.price_unknown) box.append(el("p", "note", "Курса " + d.price_unknown + " нет, поэтому цена из запроса не учтена. Впиши её в фильтр ниже в рублях."));
   const typical = Object.fromEntries(found.map((m) => [m.source, m.median_rub]));
+  const early = lost && d.markets.some((m) => m.partial || m.old_at); // показано не всё или старое: об этом говорим до объявлений, а не под ними
+  if (early) { lost.querySelectorAll("p").forEach((p) => { p.className = "note"; }); box.append(lost); }
   if (d.mode === "resell") {
     live(box, ["shipping", "duty", "fees", "reserve"], () => {
     const box = el("div");
@@ -851,7 +860,8 @@ function renderHome(d) {
   box.append(el("h2", null, d.mode === "resell" ? "Что можно купить: " + from.map((m) => m.title).join(", ") : d.mode === "flip" ? "Все найденные объявления" : "Объявления"));
   if (d.mode === "flip") box.append(el("p", "muted", "Это просто список с сайта, без расчёта прибыли. Выгодное показано выше."));
   box.append(lotsBlock(d, pool, typical, from));
-  if (lost) box.append(lost);
+  if (lost && !early) box.append(lost);
+  if (PHONE) requestAnimationFrame(fitPrice);
   if (d.no_color) box.append(el("p", "muted", "Цвет в названии пишут не все. Объявлений без цвета: " + d.no_color + ". Смотри на фото."));
   box.append(watchBox(d));
 }
@@ -896,7 +906,7 @@ function newsBox() {
 /* новая версия: ставится только по кнопке, а где не выйдет, остаётся ссылка на файл */
 const NEWS_AGAIN = 6 * 3600 * 1000;
 function drawUpdate(u) {
-  const box = $("#update"); box.hidden = !u.version || u.hidden;
+  const box = $("#update"); box.hidden = PHONE || !u.version || u.hidden;
   if (box.hidden) return;
   const text = el("div"); text.append(el("strong", null, "Вышла версия " + u.version), ...(u.stuck ? [el("p", "note", "Прошлый раз обновление не встало: программа не закрылась за две минуты. Закрой её совсем и попробуй ещё раз.")] : []), el("p", "muted", "У тебя " + u.current + (u.can ? ". Настройки и база сохранятся." : ". Поставь новую поверх, настройки и база сохранятся.")));
   const install = button("btn", "Обновить", async () => {
@@ -930,9 +940,9 @@ async function loadSaved() {
   let watches, deals, off;
   try { [watches, deals, off] = await Promise.all([api("/api/watch"), api("/api/deals"), api("/api/hidden")]); }
   catch (e) { box.append(el("p", null, "Не загрузилось: " + e.message)); return; }
-  box.append(el("h2", null, "Бот следит"));
-  if (!watches.length) box.append(el("p", "muted", home.bot.ready ? "Пока ни за чем. Найди товар и нажми «Следить» под результатами." : "Подключи бота, и он будет писать о новых объявлениях."));
-  if (!home.bot.ready) box.append(connectBox());
+  if (!PHONE || watches.length) box.append(el("h2", null, "Бот следит"));
+  if (!watches.length && !PHONE) box.append(el("p", "muted", home.bot.ready ? "Пока ни за чем. Найди товар и нажми «Следить» под результатами." : "Подключи бота, и он будет писать о новых объявлениях."));
+  if (!home.bot.ready && (!PHONE || watches.length)) box.append(connectBox());
   watches.forEach((w) => {
     const r = el("div", "saved-row"), t = el("div");
     const terms = [w.sources.map(srcTitle).join(", ")];
@@ -948,7 +958,7 @@ async function loadSaved() {
     r.append(t, button("quiet", "Не следить", async (ev) => { ev.target.disabled = true; try { await api("/api/watch/" + w.id, { method: "DELETE" }); } catch (e) { console.warn(e); } loadSaved(); }));
     box.append(r);
   });
-  box.append(autoBox());
+  if (!PHONE) box.append(autoBox());
   box.append(el("h2", null, "Сохранённые объявления"));
   const mine = deals.filter((d) => d.status === "work");
   if (!mine.length) box.append(el("p", "muted", "Здесь появятся объявления, которые ты сохранишь."));
@@ -1045,13 +1055,17 @@ $("#home-city").onfocus = async () => {
   catch (e) { console.warn(e); } // без подсказок город можно вписать руками
 };
 $("#modes").onclick = (e) => { const b = e.target.closest("button"); if (b && !(home.busy && b.dataset.mode === home.mode)) setMode(b.dataset.mode); };
-$("#home-form").onsubmit = (e) => { e.preventDefault(); runSearch(); };
+function go() {
+  if (PHONE) document.activeElement?.blur(); // клавиатура закрывала ответ
+  return runSearch();
+}
+$("#home-form").onsubmit = (e) => { e.preventDefault(); go(); };
 document.addEventListener("keydown", (e) => { // «/» ставит курсор в поиск, как на больших сайтах
   if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) return;
   const q = $("#home-q"); if (!q.offsetParent) return;
   e.preventDefault(); q.focus(); q.select();
 });
-$("#examples").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("#home-q").value = b.textContent; runSearch(); } };
+$("#examples").onclick = (e) => { const b = e.target.closest("button"); if (b) { $("#home-q").value = b.textContent; go(); } };
 $("#btn-off").onclick = async () => {
   if (!confirm(tr("Выключить Lot(h)vizor? Бот тоже перестанет следить за объявлениями."))) return;
   try {
@@ -1082,7 +1096,7 @@ function tabHash(view) {
   if (!quiet && location.hash !== hash) history.pushState(null, "", hash || location.pathname + location.search);
 }
 function openTab(view) { quiet = true; try { document.querySelector('.tab[data-view="' + view + '"]').click(); } finally { quiet = false; } }
-document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => tabHash(t.dataset.view)));
+document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => { tabHash(t.dataset.view); if (PHONE) t.scrollIntoView({ inline: "center", block: "nearest" }); }));
 function applyHash() {
   const link = new URLSearchParams(location.hash.slice(1)), mode = link.get("mode"), sort = link.get("sort");
   if (home.last && location.hash === home.link) { openTab("home"); return; } // «Назад» к уже найденному: второй раз не ищем
@@ -1127,7 +1141,7 @@ window.addEventListener("hashchange", applyHash);
     showRecent();
     applyHash();
     checkUpdate(); setInterval(checkUpdate, NEWS_AGAIN);
-  } catch (e) { $("#home-status").textContent = "Программа не отвечает: " + e.message + ". Запусти её с ярлыка и обнови страницу."; }
+  } catch (e) { $("#home-status").textContent = "Программа не отвечает: " + e.message + (PHONE ? ". Закрой приложение и открой снова." : ". Запусти её с ярлыка и обнови страницу."); }
 })();
 
 /* ---------- склад ---------- */
@@ -1247,7 +1261,7 @@ async function loadSites() {
   try { drawSites(await api("/api/sites")); } catch (e) { $("#sites-note").textContent = "Не загрузилось: " + e.message; }
 }
 async function checkSites(keys) {
-  const note = $("#sites-note"), all = [$("#btn-sites"), $("#btn-sites-all")]; all.forEach((b) => { b.disabled = true; }); note.textContent = "Проверяю…";
+  const note = $("#sites-note"), all = [$("#btn-sites"), $("#btn-sites-all")]; if (!keys.length) { note.textContent = "Выбери, в какой стране искать"; return; } all.forEach((b) => { b.disabled = true; }); note.textContent = "Проверяю…";
   try {
     const jid = (await api("/api/sites/check", { method: "POST", body: JSON.stringify({ sources: keys }) })).job;
     drawSites((await watchJob(jid, (j) => { note.textContent = "Проверено " + j.log.length + " из " + keys.length; })).result); note.textContent = "Готово";
@@ -1260,7 +1274,7 @@ $("#btn-sites-all").onclick = () => checkSites(state.sources.map((s) => s.key));
 /* ---------- копия данных ---------- */
 $("#btn-backup").onclick = async (e) => {
   const note = $("#backup-note"), b = e.currentTarget; b.disabled = true; note.textContent = "Собираю копию…";
-  try { note.textContent = "Готово: " + (await api("/api/backup", { method: "POST" })).path; } catch (err) { note.textContent = "Копия не сохранилась: " + err.message; }
+  try { const path = (await api("/api/backup", { method: "POST" })).path; if (PHONE) window.Phone.keep(path); note.textContent = PHONE ? "" : "Готово: " + path; } catch (err) { note.textContent = "Копия не сохранилась: " + err.message; }
   b.disabled = false;
 };
 $("#btn-restore").onclick = () => $("#restore-file").click();

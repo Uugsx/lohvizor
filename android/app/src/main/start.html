@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* движения те же, что у мамонта в web/style.css */
+html, body { height: 100%; margin: 0; background: #ffd60a; overflow: hidden; }
+body { display: grid; place-items: center; }
+.scene { width: 220px; }
+.mammoth { animation: bob .32s ease-in-out infinite alternate; }
+svg { display: block; width: 100%; overflow: visible; }
+.leg, .trunk, .price-tag, .tail, .ear { transform-box: fill-box; transform-origin: 50% 0; }
+.leg.a { animation: step .32s ease-in-out infinite alternate; }
+.leg.b { animation: step .32s ease-in-out infinite alternate-reverse; }
+.trunk { transform-origin: 90% 0; animation: sway 1.7s ease-in-out infinite alternate; }
+.price-tag { animation: sway .8s ease-in-out infinite alternate; }
+.tail { transform-origin: 100% 0; animation: sway .6s ease-in-out infinite alternate; }
+.lid { display: none; }
+.road { height: 4px; margin-top: 2px; background: repeating-linear-gradient(90deg, #15140c 0 26px, transparent 26px 44px); animation: road .55s linear infinite; }
+@keyframes step { from { transform: rotate(17deg); } to { transform: rotate(-17deg); } }
+@keyframes sway { from { transform: rotate(-5deg); } to { transform: rotate(7deg); } }
+@keyframes bob { to { transform: translateY(-3px); } }
+@keyframes road { to { background-position: -44px 0; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<body><div class="scene"><div class="mammoth"><!--mammoth--></div><div class="road"></div></div></body>
+</html>

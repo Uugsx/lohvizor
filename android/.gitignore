@@ -1,0 +1,11 @@
+.gradle/
+build/
+local.properties
+wheels/ready/
+wheels/work/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+signing.properties

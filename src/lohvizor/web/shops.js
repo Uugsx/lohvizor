@@ -87,7 +87,7 @@ async function loadShops() {
     () => post("/api/shops/words", { words: words.value.trim(), max_rub: Number(max.value) || null })));
   shopAt = d.deals_at;
   d.words.forEach((w) => out.push(wordBlock(w, d.deals)));
-  if (!home.bot.ready) out.push(el("p", "note", "Бот не подключён, поэтому новое увидишь только здесь. Подключить его можно в «Сохранённом»."));
+  if (!home.bot.ready && !PHONE) out.push(el("p", "note", "Бот не подключён, поэтому новое увидишь только здесь. Подключить его можно в «Сохранённом»."));
   box.replaceChildren(...out);
 }
 
@@ -160,7 +160,7 @@ function drawMarketList(shops, items, out, keys) {
   if (!items.length) {
     // без ключа магазин отвечает пусто, а не ошибкой: иначе человек ищет поломку у себя
     const mute = (keys || []).filter((k) => (shops.find((s) => s.key === k) || {}).keyless);
-    const why = mute.length === keys?.length && mute.length ? " Этому магазину нужен ключ: впиши EBAY_OAUTH_TOKEN в файл .env рядом с config.yaml и перезапусти программу." : " Магазин мог не пустить: посмотри его состояние в «Настройках», «Проверить площадки».";
+    const why = mute.length === keys?.length && mute.length ? (PHONE ? " Этот магазин в приложении для телефона не работает." : " Этому магазину нужен ключ: впиши EBAY_OAUTH_TOKEN в файл .env рядом с config.yaml и перезапусти программу.") : " Магазин мог не пустить: посмотри его состояние в «Настройках», «Проверить площадки».";
     out.replaceChildren(el("p", "muted", "Пусто." + why)); return;
   }
   out.replaceChildren(...items.map((x) => {
