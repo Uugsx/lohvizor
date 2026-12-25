@@ -634,7 +634,7 @@ function flipBlock(found, terms = {}) {
     if (found.length && found.every((m) => src(m.source).retail)) box.append(el("p", null, "Цены нашлись только в магазинах, а свою вещь там не продать. Отметь доску объявлений, например Avito, или повтори поиск позже."));
     else if (eaten.length) box.append(el("p", null, "Дешевле обычного нашлось: " + eaten.length + ". Но расходы съедают всю разницу, доставка здесь около " + cash(net(eaten[0].deal).shipping_rub) + ". Забираешь сам или везёшь дешевле: сними галочку или впиши своё число выше."));
     else if (terms.budget || terms.gain || terms.margin) box.append(el("p", null, "С таким бюджетом и прибылью ничего нет. Подними бюджет, снизь прибыль или попробуй другой товар."));
-    else box.append(el("p", null, found.some((m) => m.count > 5) ? "Заметно дешевле рынка сейчас никто не продаёт. Поставь слежение ниже: бот напишет, когда появится."
+    else box.append(el("p", null, found.some((m) => m.count > 5) ? PHONE ? "Заметно дешевле рынка сейчас никто не продаёт. Загляни позже." : "Заметно дешевле рынка сейчас никто не продаёт. Поставь слежение ниже: бот напишет, когда появится."
       : "Объявлений мало, рыночную цену не посчитать. Убери город или напиши запрос короче."));
     return box;
   }
@@ -779,6 +779,11 @@ function download(d, list) {
 }
 
 const yearsNote = (d) => el("p", "note", "Тут машины " + d.years[0] + "-" + d.years[1] + " годов вместе. Допиши год, и обычная цена станет точнее.");
+/* телефон с крупным шрифтом: цена шире экрана растягивала всю страницу */
+function fitPrice() {
+  const price = $("#home-result .answer strong"); if (!price) return;
+  for (let size = 42; size > 16 && price.offsetWidth > price.parentElement.clientWidth; size -= 2) price.style.fontSize = size + "px"; // системное увеличение шрифта в расчёт не попадает, поэтому меряем
+}
 function renderHome(d) {
   if (d.mixed) d.links = []; // разные модели вместе: разница их средних цен не прибыль
   const box = $("#home-result"); box.innerHTML = "";
@@ -809,6 +814,8 @@ function renderHome(d) {
   }
   if (d.price_unknown) box.append(el("p", "note", "Курса " + d.price_unknown + " нет, поэтому цена из запроса не учтена. Впиши её в фильтр ниже в рублях."));
   const typical = Object.fromEntries(found.map((m) => [m.source, m.median_rub]));
+  const early = lost && d.markets.some((m) => m.partial || m.old_at); // показано не всё или старое: об этом говорим до объявлений, а не под ними
+  if (early) { lost.querySelectorAll("p").forEach((p) => { p.className = "note"; }); box.append(lost); }
   if (d.mode === "resell") {
     live(box, ["shipping", "duty", "fees", "reserve"], () => {
     const box = el("div");
@@ -853,7 +860,8 @@ function renderHome(d) {
   box.append(el("h2", null, d.mode === "resell" ? "Что можно купить: " + from.map((m) => m.title).join(", ") : d.mode === "flip" ? "Все найденные объявления" : "Объявления"));
   if (d.mode === "flip") box.append(el("p", "muted", "Это просто список с сайта, без расчёта прибыли. Выгодное показано выше."));
   box.append(lotsBlock(d, pool, typical, from));
-  if (lost) box.append(lost);
+  if (lost && !early) box.append(lost);
+  if (PHONE) requestAnimationFrame(fitPrice);
   if (d.no_color) box.append(el("p", "muted", "Цвет в названии пишут не все. Объявлений без цвета: " + d.no_color + ". Смотри на фото."));
   box.append(watchBox(d));
 }
@@ -932,9 +940,9 @@ async function loadSaved() {
   let watches, deals, off;
   try { [watches, deals, off] = await Promise.all([api("/api/watch"), api("/api/deals"), api("/api/hidden")]); }
   catch (e) { box.append(el("p", null, "Не загрузилось: " + e.message)); return; }
-  box.append(el("h2", null, "Бот следит"));
+  if (!PHONE || watches.length) box.append(el("h2", null, "Бот следит"));
   if (!watches.length && !PHONE) box.append(el("p", "muted", home.bot.ready ? "Пока ни за чем. Найди товар и нажми «Следить» под результатами." : "Подключи бота, и он будет писать о новых объявлениях."));
-  if (!home.bot.ready) box.append(connectBox());
+  if (!home.bot.ready && (!PHONE || watches.length)) box.append(connectBox());
   watches.forEach((w) => {
     const r = el("div", "saved-row"), t = el("div");
     const terms = [w.sources.map(srcTitle).join(", ")];
@@ -1253,7 +1261,7 @@ async function loadSites() {
   try { drawSites(await api("/api/sites")); } catch (e) { $("#sites-note").textContent = "Не загрузилось: " + e.message; }
 }
 async function checkSites(keys) {
-  const note = $("#sites-note"), all = [$("#btn-sites"), $("#btn-sites-all")]; all.forEach((b) => { b.disabled = true; }); note.textContent = "Проверяю…";
+  const note = $("#sites-note"), all = [$("#btn-sites"), $("#btn-sites-all")]; if (!keys.length) { note.textContent = "Выбери, в какой стране искать"; return; } all.forEach((b) => { b.disabled = true; }); note.textContent = "Проверяю…";
   try {
     const jid = (await api("/api/sites/check", { method: "POST", body: JSON.stringify({ sources: keys }) })).job;
     drawSites((await watchJob(jid, (j) => { note.textContent = "Проверено " + j.log.length + " из " + keys.length; })).result); note.textContent = "Готово";
@@ -1266,7 +1274,7 @@ $("#btn-sites-all").onclick = () => checkSites(state.sources.map((s) => s.key));
 /* ---------- копия данных ---------- */
 $("#btn-backup").onclick = async (e) => {
   const note = $("#backup-note"), b = e.currentTarget; b.disabled = true; note.textContent = "Собираю копию…";
-  try { note.textContent = "Готово: " + (await api("/api/backup", { method: "POST" })).path; } catch (err) { note.textContent = "Копия не сохранилась: " + err.message; }
+  try { const path = (await api("/api/backup", { method: "POST" })).path; if (PHONE) window.Phone.keep(path); note.textContent = PHONE ? "" : "Готово: " + path; } catch (err) { note.textContent = "Копия не сохранилась: " + err.message; }
   b.disabled = false;
 };
 $("#btn-restore").onclick = () => $("#restore-file").click();

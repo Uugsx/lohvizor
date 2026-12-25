@@ -2,6 +2,7 @@ package io.github.uugsx.lohvizor;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,6 +20,7 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsResult;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -34,6 +36,11 @@ import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 import java.util.Locale;
@@ -50,16 +57,21 @@ public class MainActivity extends Activity {
             + " r.readAsDataURL(await (await fetch(url)).blob()); };"
             + " document.addEventListener('click', (e) => { const a = e.target.closest && e.target.closest('a[download]');"
             + " if (a) { e.preventDefault(); window.__save(a.href, a.download || 'lohvizor'); } }, true); }";
-    /** «Назад» сначала закрывает открытое окошко страницы. */
+    /** «Назад» сначала закрывает то, что открыто поверх страницы: окошко, настройки, список в шапке. */
     private static final String CLOSE_DIALOG = "(() => { const d = document.querySelector('dialog[open]');"
-            + " if (d) d.close(); return !!d; })()";
+            + " if (d) { d.close(); return true; }"
+            + " const s = document.querySelector('.drawer.open'); if (s) { s.classList.remove('open'); return true; }"
+            + " const m = document.querySelector('.top details[open]'); if (m) { m.open = false; return true; }"
+            + " return false; })()";
 
     private FrameLayout root;
     private TextView message;
     private WebView web;
+    private WebView start;
     private String home;
     private ValueCallback<Uri[]> picked;
     private byte[] toSave;
+    private File toKeep;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -67,13 +79,34 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         root.setOnApplyWindowInsetsListener(this::fit);
         message = new TextView(this);
-        message.setText(R.string.starting);
+        message.setVisibility(View.GONE);
         message.setTextSize(16);
         message.setPadding(48, 48, 48, 48);
         message.setGravity(Gravity.CENTER);
         root.addView(message, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        greet();
         setContentView(root);
         new Thread(() -> launch(state), "lohvizor-start").start();
+    }
+
+    /** Пока программа запускается, идёт мамонт. Страница собирается из рисунка в web/index.html. */
+    private void greet() {
+        root.setBackgroundResource(R.color.tile);
+        start = new WebView(this);
+        start.setBackgroundColor(getColor(R.color.tile));
+        start.setContentDescription(getString(R.string.starting));
+        start.setVerticalScrollBarEnabled(false);
+        start.getSettings().setTextZoom(100);
+        start.loadUrl("file:///android_asset/start.html");
+        root.addView(start, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void stopGreeting() {
+        if (start == null) return;
+        root.removeView(start);
+        start.destroy();
+        start = null;
+        root.setBackground(null);
     }
 
     /** Android 15 рисует окно под строкой состояния и клавиатурой: отступаем от них сами. */
@@ -101,7 +134,11 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> show(address, key, state));
         } catch (Throwable error) {
             Log.e(TAG, "start", error);
-            runOnUiThread(() -> message.setText(getString(R.string.failed, String.valueOf(error.getMessage()))));
+            runOnUiThread(() -> {
+                stopGreeting();
+                message.setText(getString(R.string.failed, String.valueOf(error.getMessage())));
+                message.setVisibility(View.VISIBLE);
+            });
         }
     }
 
@@ -111,7 +148,6 @@ public class MainActivity extends Activity {
         home = address + "/";
         WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0);
         web = new WebView(this);
-        web.setVisibility(View.INVISIBLE);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -125,7 +161,7 @@ public class MainActivity extends Activity {
         web.setDownloadListener((url, agent, disposition, type, size) -> {
             if (own(Uri.parse(url))) web.evaluateJavascript("window.__save(" + quoted(url) + ", 'lohvizor.csv')", null);
         });
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         CookieManager.getInstance().setCookie(home, "lohvizor-key=" + key + "; Path=/; HttpOnly; SameSite=Strict", ok -> {
             if (state == null || web.restoreState(state) == null) web.loadUrl(home);
@@ -175,6 +211,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopGreeting();
         if (web != null) {
             root.removeView(web);
             web.destroy();
@@ -203,8 +240,14 @@ public class MainActivity extends Activity {
         @Override
         public void onPageFinished(WebView view, String url) {
             view.evaluateJavascript(DOWNLOADS, null);
-            view.setVisibility(View.VISIBLE);
-            message.setVisibility(View.GONE);
+            if (start == null) return;
+            // заставка лежит сверху, пока страница не нарисована: иначе мелькает пустой экран
+            view.postVisualStateCallback(0, new WebView.VisualStateCallback() {
+                @Override
+                public void onComplete(long id) {
+                    stopGreeting();
+                }
+            });
         }
 
         @Override
@@ -218,6 +261,26 @@ public class MainActivity extends Activity {
     }
 
     private final class Files extends WebChromeClient {
+        /** Своё окошко: обычное подписано «Страница на http://127.0.0.1 сообщает». */
+        private boolean say(String text, JsResult result, boolean choice) {
+            AlertDialog.Builder box = new AlertDialog.Builder(MainActivity.this).setMessage(text)
+                    .setPositiveButton(android.R.string.ok, (d, which) -> result.confirm())
+                    .setOnCancelListener(d -> result.cancel());
+            if (choice) box.setNegativeButton(android.R.string.cancel, (d, which) -> result.cancel());
+            box.show();
+            return true;
+        }
+
+        @Override
+        public boolean onJsAlert(WebView view, String url, String text, JsResult result) {
+            return say(text, result, false);
+        }
+
+        @Override
+        public boolean onJsConfirm(WebView view, String url, String text, JsResult result) {
+            return say(text, result, true);
+        }
+
         @Override
         public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result, FileChooserParams params) {
             if (picked != null) picked.onReceiveValue(null);
@@ -239,14 +302,33 @@ public class MainActivity extends Activity {
             byte[] bytes = Base64.decode(content, Base64.DEFAULT);
             runOnUiThread(() -> {
                 toSave = bytes;
-                Intent where = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                        .setType(name.endsWith(".csv") ? "text/csv" : "application/octet-stream").putExtra(Intent.EXTRA_TITLE, name);
-                try {
-                    startActivityForResult(where, SAVE_FILE);
-                } catch (ActivityNotFoundException error) {
-                    Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
-                }
+                ask(name, name.endsWith(".csv") ? "text/csv" : "application/octet-stream");
             });
+        }
+
+        /** Копия данных: программа собрала её во внутренней папке, а человеку туда не попасть. */
+        @JavascriptInterface
+        public void keep(String path) {
+            try {
+                File copy = new File(path).getCanonicalFile();
+                if (!copy.isFile() || !new File(getFilesDir(), "lohvizor/data/backups").getCanonicalFile().equals(copy.getParentFile())) return;
+                runOnUiThread(() -> {
+                    toKeep = copy;
+                    ask(copy.getName(), "application/zip");
+                });
+            } catch (IOException error) {
+                Log.e(TAG, "keep", error);
+            }
+        }
+
+        private void ask(String name, String type) {
+            Intent where = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(type).putExtra(Intent.EXTRA_TITLE, name);
+            try {
+                startActivityForResult(where, SAVE_FILE);
+            } catch (ActivityNotFoundException error) {
+                Toast.makeText(MainActivity.this, R.string.no_app, Toast.LENGTH_LONG).show();
+            }
         }
     }
 
@@ -256,21 +338,29 @@ public class MainActivity extends Activity {
         if (request == PICK_FILE && picked != null) {
             picked.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             picked = null;
-        } else if (request == SAVE_FILE && result == RESULT_OK && data != null && data.getData() != null && toSave != null) {
+        } else if (request == SAVE_FILE && result == RESULT_OK && data != null && data.getData() != null && (toSave != null || toKeep != null)) {
             byte[] bytes = toSave;
+            File copy = toKeep;
             Uri target = data.getData();
             new Thread(() -> {
                 int note = R.string.saved;
-                try (OutputStream out = getContentResolver().openOutputStream(target)) {
-                    out.write(bytes);
+                try (InputStream in = copy != null ? new FileInputStream(copy) : new ByteArrayInputStream(bytes);
+                     OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                    byte[] part = new byte[1 << 16];
+                    for (int n; (n = in.read(part)) > 0; ) out.write(part, 0, n);
                 } catch (Exception error) {
                     Log.e(TAG, "save", error);
                     note = R.string.not_saved;
                 }
+                if (copy != null) copy.delete();
                 int shown = note;
                 runOnUiThread(() -> Toast.makeText(this, shown, Toast.LENGTH_LONG).show());
             }, "lohvizor-save").start();
         }
-        if (request == SAVE_FILE) toSave = null;
+        if (request == SAVE_FILE) {
+            if (toKeep != null && result != RESULT_OK) toKeep.delete();
+            toSave = null;
+            toKeep = null;
+        }
     }
 }

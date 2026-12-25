@@ -25,7 +25,22 @@ def signingFile = new File(System.getenv("LOHVIZOR_SIGNING") ?: "${System.getPro
 def signing = new Properties()
 if (signingFile.file) signingFile.withInputStream { signing.load(it) }
 
+// Заставка: мамонт берётся из страницы программы, чтобы рисунок был один
+def startPage = layout.buildDirectory.dir("start-page")
+def drawStart = tasks.register("drawStart") {
+    def page = new File(repo, "src/lohvizor/web/index.html")
+    def template = file("src/main/start.html")
+    inputs.files(page, template)
+    outputs.dir(startPage)
+    doLast {
+        def found = page.getText("UTF-8") =~ /(?s)id="mammoth"[^>]*>(<svg.*?<\/svg>)/
+        if (!found.find()) throw new GradleException("В index.html не найден мамонт для заставки")
+        startPage.get().file("start.html").asFile.setText(template.getText("UTF-8").replace("<!--mammoth-->", found.group(1)), "UTF-8")
+    }
+}
+
 android {
+    sourceSets.main.assets.srcDir(startPage)
     namespace = "io.github.uugsx.lohvizor"
     compileSdk = 36
     ndkVersion = "27.1.12297006"
@@ -70,5 +85,6 @@ chaquopy {
 }
 
 tasks.configureEach {
+    if ((name.startsWith("merge") && name.endsWith("Assets")) || name.toLowerCase().contains("lint")) dependsOn drawStart
     if (name.startsWith("merge") && name.endsWith("PythonSources")) dependsOn copyProgram
 }

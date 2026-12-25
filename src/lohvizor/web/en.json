@@ -552,7 +552,6 @@
 "Снимок не подходит, выбери другой": "The screenshot does not fit, choose another",
 "Открой форму ещё раз": "Open the form again",
 "Ошибка": "Error",
-"Версия": "Version",
 "Язык": "Language",
 "Покажу самые дешёвые объявления и обычную цену, чтобы не переплатить.": "Shows the cheapest listings and the usual price, so you do not overpay.",
 "Сравню цены в разных странах и посчитаю, сколько останется после доставки.": "Compares prices across countries and works out what is left after shipping.",
@@ -1424,5 +1423,10 @@
 "Lot(h)vizor не отвечает. Закрой приложение и открой снова": "Lot(h)vizor is not responding. Close the app and open it again",
 "В пробной версии для телефона бота нет. Он работает в программе на компьютере.": "The phone trial has no bot. It works in the computer version.",
 "Программа не отвечает: {}. Закрой приложение и открой снова.": "The program is not responding: {}. Close the app and open it again.",
-"Программа и все данные находятся только на твоём телефоне, автор их не видит. Ему уходит только то, что ты отправишь кнопкой «Сообщить о проблеме».": "The app and all its data stay on your phone, the author cannot see them. Only what you send with “Report a problem” reaches them."
+"Программа и все данные находятся только на твоём телефоне, автор их не видит. Ему уходит только то, что ты отправишь кнопкой «Сообщить о проблеме». Сделки, проверка продавцов, налоги, пошлины и правила площадок остаются на тебе. Программа показывает оценки, а не обещает прибыль.": "The app and all its data stay on your phone, the author cannot see them. Only what you send with “Report a problem” reaches them. Deals, checking sellers, taxes, duties and site rules are up to you. The app shows estimates and does not promise profit.",
+"Напиши продавцу или сохрани, чтобы вернуться позже.": "Message the seller or save it to come back later.",
+"Не знаешь, на что поменять? Оставь «Что хочу» пустым: увидишь всех, кому нужна твоя вещь. «Текст продавцу» скопирует готовое сообщение. Доплата это оценка по объявлениям, окончательно решаете вы вдвоём.": "Not sure what to swap for? Leave “What I want” empty to see everyone who needs your item. “Text for the seller” copies a ready message. The top-up is an estimate from listings, the two of you decide.",
+"Один файл: объявления, склад и настройки. Куда его положить, выбери в следующем окне.": "One file: listings, stock and settings. Choose where to keep it in the next window.",
+"Заметно дешевле рынка сейчас никто не продаёт. Загляни позже.": "Nobody is selling well below the market right now. Check back later.",
+"Этот магазин в приложении для телефона не работает.": "This shop does not work in the phone app."
 }
