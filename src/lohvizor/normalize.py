@@ -29,7 +29,7 @@ ALIASES = {
     "برو": "pro", "ماكس": "max", "ميني": "mini", "بلس": "plus",
     "эпл": "apple", "apple": "apple",
     "телефон": "phone", "смартфон": "phone", "phone": "phone",
-    "пылесос": "vacuum", "плойка": "styler", "стайлер": "styler",
+    "пылесос": "vacuum", "пилосос": "vacuum", "пилесос": "vacuum", "пылисос": "vacuum", "плойка": "styler", "стайлер": "styler",
     "airwrap": "airwrap", "dyson": "dyson",
     # линейка модели по-русски: без этого «Айфон 13 Про Макс» считался обычным iPhone 13
     "про": "pro", "макс": "max", "промакс": "pro max", "promax": "pro max", "мини": "mini",
@@ -64,7 +64,12 @@ ALIASES = {
     "мерседес": "mercedes", "мерс": "mercedes", "лексус": "lexus", "ауди": "audi", "фольксваген": "volkswagen",
     "поло": "polo", "лада": "lada", "ладу": "lada", "приора": "priora", "веста": "vesta", "гранта": "granta", "нива": "niva",
     "бид": "byd", "чери": "chery", "тигго": "tiggo", "джили": "geely", "монджаро": "monjaro", "хавал": "haval",
-    "тико": "tico",
+    "тико": "tico", "хонда": "honda", "фит": "fit", "цивик": "civic", "аккорд": "accord", "королла": "corolla", "тайота": "toyota",
+    "ниссан": "nissan", "мазда": "mazda", "субару": "subaru", "форд": "ford", "опель": "opel", "kobilt": "cobalt", "кобилт": "cobalt", "коболт": "cobalt", "кобольт": "cobalt",
+    # марки и вещи, которые пишут с ошибкой или по-русски
+    "lenova": "lenovo", "леново": "lenovo", "ленова": "lenovo", "ленво": "lenovo", "делонги": "delonghi", "delongi": "delonghi", "deloghi": "delonghi", "delonghii": "delonghi",
+    "макита": "makita", "expres": "ekspres", "espres": "ekspres", "шурупаверт": "шуруповерт", "шуроповерт": "шуруповерт", "крассовки": "кроссовки", "кросовки": "кроссовки", "кросівки": "кроссовки",
+    "kolyaska": "коляска", "kolyaskasi": "коляска", "monitor": "монитор", "монітор": "монитор", "divan": "диван",
     # квартиры: «2 xonali kvartira» и «2-комн. квартира» это та же «2 комнатная квартира»
     "kvartira": "квартира", "kvartirasi": "квартира", "xonali": "комнатная", "комн": "комнатная",
     "комнатную": "комнатная", "комнатной": "комнатная",
@@ -74,7 +79,7 @@ ALIASES = {
 # «ps5», «PS 5», «пс4»: номер приставки остаётся, иначе запрос «ps5» находил PlayStation 4
 # «Play Station 5», «Playstaion», «плейстейшин», «بلايستيشن»: пишут кто как, а приставка одна
 _SPELLED = re.compile(r"(?<!\w)(?:play\s?(?:st?ation|staion|stion|statoin|staton)|playsatiton|plays?teyshon"
-                      r"|пл[еэ]й?\s?ст[еэ]й?ш[иеыэ]?н|плейсштейсон|بلا?ي\s?ستي?شن)(?=\s?[1-5٥](?!\d)|pro|\W|$)", re.IGNORECASE)
+                      r"|пл[еэ]й?\s?ст[еэ]й?[шщ][иеыэ]?н|плейсштейсон|بلا?ي\s?ستي?شن)(?=\s?[1-5٥](?!\d)|pro|\W|$)", re.IGNORECASE)
 CONSOLE = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?([1-5])(?!\d)")
 PS_PLUS = re.compile(r"(?<![a-zа-я0-9])(?:ps|пс)\s?(?:plus|плюс)(?![a-zа-я])")
 GB = re.compile(r"(\d+)\s*(gb|гб|тб|tb|мб|mb)\b", re.IGNORECASE)
@@ -89,9 +94,14 @@ PLUS_SIGN = re.compile(r"(?<=[0-9a-z])(?<!(?<!\w)[a-z])(?<![gt]b)\+(?![\w+])")
 
 # «i phone 13»; «самсунг с23» с русской «с»; «редми ноут 12» это Redmi Note, а не ноутбук
 _I_PHONE = re.compile(r"(?<!\w)(?:i\s+phone|ай\s+фон)(?=\s?\d|\s|$)")
-_RU_GALAXY = re.compile(r"(?<!\w)((?:самсунг|samsung|галакси|galaxy)\s+)([са])\s?(?=\d{2}(?!\d))")
+_RU_GALAXY = re.compile(r"(?<!\w)((?:самсунг|samsung|галакси|galaxy)\s+)([саsa])\s?(?=\d{2}(?!\d))")
 # опечатки продавцов перед номером модели: «Samsun S23», «iphon 13»
-_SLIPS = ((re.compile(r"(?<!\w)(?:samsun|samsng|samung|sumsung|samsyng|самсун|сумсунг|самсунк)(?=\s+(?:galaxy|галакси|note|[saса]\s?\d))"), "samsung"),
+_SLIPS = ((re.compile(r"(?<!\w)(?:samsun|samasung|samsumg|samsng|samung|sumsung|samsyng|самсун|сумсунг|самсунк)(?=\s+(?:galaxy|галакси|note|[saса]\s?\d))"), "samsung"),
+          (re.compile(r"(?<!\w)нр(?!\w)"), "hp"),  # «НР» русскими буквами
+          (re.compile(r"(?<!\w)de\s+longhi(?!\w)"), "delonghi"),
+          # «самокат электрический» и «электросамокат» это одно и то же
+          (re.compile(r"(?<!\w)электр(?:о|ическ\w+|онн\w+)[\s-]?(?=(?:самокат|велосипед|скутер)\w*)"), "электро"),
+          (re.compile(r"(?<!\w)((?:самокат|велосипед|скутер)\w*)\s+электр(?:ическ|онн)\w+"), r"электро\1"),
           (re.compile(r"(?<!\w)(?:iphon|ipone|iphne|ihpone|iphnoe|афон|айфо|айфн|аифон)(?=\s?\d{1,2}(?!\d))"), "iphone"))
 _IPHONE_PM = re.compile(r"(?<!\w)((?:iphone|айфон)\s?\d{2})\s?(?:pm|пм)(?!\w)")  # «iPhone 13 PM» это Pro Max
 _IPHONE_X = re.compile(r"(?<!\w)(iphone|айфон)(?=(?:x[rs]?|se)(?:\s?max)?(?!\w))")
@@ -136,7 +146,7 @@ def one_script(text: str) -> str:
 
 _CYRILLIC = re.compile(r"[а-яі]+")
 # окончания, по которым «коляску» и «коляска» это одно слово. «Домкрат» и «дом» разные: «крат» не окончание
-_ENDS = ("иями|ями|ами|ьями|ьев|ьям|ьях|ого|его|ому|ему|ыми|ими|иях|иям|ой|ей|ою|ею|ом|ем|ам|ям|ах|ях|ов|ев|ий|ый|ая|яя|ое|ее"
+_ENDS = ("иями|ями|ами|ьями|ьев|ьям|ьях|ого|его|ому|ему|ыми|ими|иях|иям|ой|ей|ою|ею|ые|ие|ом|ем|ам|ям|ах|ях|ов|ев|ий|ый|ая|яя|ое|ее"
          "|ую|юю|ым|им|ых|их|ье|ья|ью|ьи|ии|ию|ия|а|я|ы|и|у|ю|е|о|ь|й")
 _END = re.compile(rf"(?:{_ENDS})$")
 _MODEL_WORDS = {"pro", "max", "mini", "plus", "ultra", "air", "note", "series"}
@@ -194,7 +204,7 @@ def norm_text(text: str) -> str:
     t = _ROOMS.sub(r"\1 комнатная", _ROOM_WORD.sub(lambda m: f"{_ROOM_NUM[m[1]]} комнатная", t))
     t = _FLAT.sub(r"\1 квартира", _FLAT_WORD.sub(lambda m: ("1" if m[1] == "одн" else "2") + " комнатная квартира", t))
     t = PLUS_SIGN.sub(" plus", t)
-    t = _RU_NOTE.sub(r"\1note", _RU_GALAXY.sub(lambda m: m[1] + ("s" if m[2] == "с" else "a"), _I_PHONE.sub("iphone", t)))
+    t = _RU_NOTE.sub(r"\1note", _RU_GALAXY.sub(lambda m: m[1] + ("s" if m[2] in "сs" else "a"), _I_PHONE.sub("iphone", t)))
     # «128 гб» и «128GB» — один и тот же объём памяти
     t = GB.sub(lambda m: m.group(1) + UNIT[m.group(2).lower()], t)
     t = GLUED.sub(lambda m: f"{m[1]} {m[2]}", t)  # «iphone13» и «13mini» пишут слитно
@@ -247,7 +257,7 @@ MAKER = {"apple": {"iphone", "ipad", "macbook", "airpods", "imac"}, "google": {"
 CARS = {"chevrolet": {"cobalt", "gentra", "nexia", "spark", "malibu", "damas", "matiz", "lacetti", "captiva", "tracker", "onix",
                       "equinox", "tahoe", "traverse", "monza", "aveo", "cruze"},
         "daewoo": {"nexia", "gentra", "matiz", "damas", "tico", "lacetti"},
-        "toyota": {"camry", "corolla", "prado", "highlander", "yaris"}, "hyundai": {"sonata", "elantra", "solaris", "tucson", "creta", "accent"},
+        "honda": {"fit", "civic", "accord"}, "toyota": {"camry", "corolla", "prado", "highlander", "yaris"}, "hyundai": {"sonata", "elantra", "solaris", "tucson", "creta", "accent"},
         "kia": {"k5", "sportage", "sorento", "cerato", "optima", "rio"}, "lada": {"priora", "vesta", "granta", "niva", "kalina", "largus"},
         "volkswagen": {"polo", "tiguan", "passat", "jetta"}, "chery": {"tiggo"}, "geely": {"monjaro"}, "bmw": set(), "mercedes": set(),
         "audi": set(), "lexus": set(), "haval": set(), "byd": set()}
@@ -261,6 +271,30 @@ def is_car(query: str) -> bool:
     return bool(tokens(query) & CAR_WORDS) and not _CAR_TOYS.search(query)
 
 
+# «Lenovo IdeaPad» и «HP Pavilion» это ноутбук, «DeLonghi Magnifica» кофемашина, хоть слова этого в названии и нет
+_KNOWN = {"laptop": re.compile(r"(?<!\w)(?:ideapad|thinkpad|thinkbook|yoga|legion(?!\s+(?:go|tower|phone))|loq|elitebook|probook|pavilion|victus|zbook|vivobook|zenbook|expertbook|aspire|latitude|inspiron|vostro)(?!\w)"),
+          "ekspres": re.compile(r"(?<!\w)(?:magnifica|dinamica|eletta|primadonna|dedica|specialista|rivelia|autentica|e[cs]am\s?\d*)(?!\w)")}
+_PIECE = re.compile(r"(?<!\w)(?:modul|moduł|obudowa|płytka|uchwyt|zbiornik|pojemnik|cz[eę][sś][cć]|док|dock|корпус|матрица|петли|шлейф)(?!\w)")
+_GALAXY_S = re.compile(r"s(?:[89]|[12]\d)")
+
+
+def _implied(word: str, words: list[str], norm: str) -> bool:
+    """Слова запроса в названии нет, но и так ясно, что это оно: «S23 Ultra» без «Samsung»."""
+    if rx := _KNOWN.get(word):
+        return len(words) > 1 and bool(rx.search(norm)) and not _PIECE.search(norm)
+    return word == "samsung" and any(_GALAXY_S.fullmatch(w) and re.search(rf"(?<!\w){w}(?!\w)", norm) for w in words)
+
+
+def _squeezed(query: str, norm: str) -> set[str]:
+    """Куски кода, который в названии записан иначе: «WH-1000XM5», «WH1000XM5» и «WH 1000 XM 5»."""
+    flat, out = norm.replace(" ", ""), set()
+    for raw in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)+", query.lower()):
+        code = raw.replace("-", "")
+        if len(code) > 5 and re.search(r"[a-z]", code) and re.search(r"\d", code) and re.search(rf"{code}(?!\d)", flat):
+            out.update(raw.split("-"))
+    return out
+
+
 def title_has(title: str, query: str) -> bool:
     """Все слова запроса есть в заголовке. Число «13» не находится внутри «130», модель «a5» внутри «a54»."""
     query, asked = colors.split(query)  # цвет в заголовке пишут не все: без него подходит, с другим нет
@@ -268,7 +302,10 @@ def title_has(title: str, query: str) -> bool:
         return False
     norm = norm_text(title)
     words = norm_text(query).split()
+    coded = _squeezed(query, norm) if "-" in query else set()
     for word in words:
+        if word in coded:
+            continue
         if MAKER.get(word, set()) & set(words):
             continue  # «apple iphone 13» находит и «iPhone 13»: Apple тут и так понятен
         mem = re.fullmatch(r"(\d+)g", word)
@@ -280,7 +317,9 @@ def title_has(title: str, query: str) -> bool:
                 + (r"(?!\d)" if word[-1].isdigit() else "")
             if not re.search(pattern, norm):
                 return False
-        elif not word_rx(word).search(norm):
+        # «Akku-Schrauber» и «akkuschrauber»; короткие слова так искать нельзя, найдутся на стыке чужих
+        elif not (word_rx(word).search(norm) or (len(word) > 9 and word.isascii() and word in norm.replace(" ", ""))
+                  or _implied(word, words, norm)):
             return False
     return True
 

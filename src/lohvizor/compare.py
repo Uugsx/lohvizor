@@ -61,7 +61,7 @@ ACCESSORIES = ("макет", "амбушюр", "чехол", "чехл", "сте
                "bontott", "ケース", "フィルム", "케이스", "كفر", "جراب", "ốp lưng", "for parts", "disc drive only", "disk drive only", "i buy", "we buy",
                "cash for", "аккаунт", "подписк", "аренд", "прокат", "сдаю ", "сдам ", "сдает", "сдаёт", "сдаем", "сдаём",
                "аналог ", "совместим", "для кукол", "кукольн", "для куклы",
-               "правый наушник", "левый наушник", "правый или левый", "дача", "dacha", "ijara", "посуточно",  # жильё, где приставка входит в удобства
+               "инвалидн", "чохол", "чохл", "запчастин", "keysi", "правый наушник", "левый наушник", "правый или левый", "дача", "dacha", "ijara", "посуточно",  # жильё, где приставка входит в удобства
                # OLX.uz: узбекская латиница и русские слова латиницей
                "chexol", "g'ilof", "gʻilof", "g‘ilof", "steklo", "zapchast", "displey",
                # сломанный «на запчасти»: цена не про рабочий товар и тянет обычную цену вниз
@@ -117,12 +117,17 @@ _STILL_SALE = re.compile(r"(?<!\w)(?:не|без|not|no)\s+(?:муляж|реп�
 
 # эти слова бывают и про сам телефон («аккумулятор 89%», «камера отличная», «с коробкой»),
 # поэтому деталь это только «Плата iPhone 13» либо «iPhone 13 аккумулятор» без продолжения
-_PART_WORDS = {"коробк": "", "аккумулятор": "", "акб": "", "батаре": "", "плат[аы]": "phone", "крышк": "", "камер": "phone",
+_PART_WORDS = {"коробк": "", "акк?умулятор(?!н)": "", "акб": "", "батаре": "", "плат[аы]": "phone", "крышк": "", "камер": "phone",
                "ремеш": "", "бампер": "", "фар[аыу]": "car", "диски?": "car", "шин[аы]": "car", "резин": "car", "капот": "car",
                "двигател": "car", "коврик": "car", "установк": "before", "монтаж": "before", "заправк": "before", "чистк": "before",
                "кейс": "", "футляр": "", "зарядк": "", "зарядн": "", "пл[её]нк": "", "держател": "", "насад": "",
                "кабел": "", "провод(?!н)": "", "наклейк": "", "накладк": "", "подставк": "", "хаб(?!\\w)": "", "лоток": "", "(?:сим|sim)\\W?лоток": "",
-               "корпус": "phone", "динамик": "phone", "модул": "phone", "(?:face|touch)\\s?id\\s+модул": "phone", "клавиатур": "phone", "матриц": "phone", "экран": "phone", "кнопк": "phone",
+               "корпус": "phone", "динамик": "phone", "модул": "phone", "(?:face|touch)\\s?id\\s+модул": "phone", "клав[иі]атур": "phone", "матриц": "phone", "экран": "phone", "кнопк": "phone",
+               "кришк": "", "плівк": "", "тримач": "", "ремінец": "", "кл[іе]тк": "camera",
+               "щ[іе]тк": "vacuum", "турбощ": "vacuum", "валик": "vacuum", "ф[иі]льтр": "vacuum", "труб": "vacuum", "контейнер": "vacuum", "адаптер": "vacuum", "мотор": "car",
+               "курок": "vacuum", "док-?станц": "vacuum", "колб": "vacuum", "електронасад": "vacuum",
+               "решетк": "car", "спойлер": "car", "молдинг": "car", "полик": "car", "фонар": "car", "датчик": "car", "катушк": "car", "подкрыл": "car", "колодк": "car",
+               "привод": "car", "накидк": "car", "заглушк": "car", "ноускат": "car", "крес(?:ел|л)": "car", "аммортизатор": "car", "порог": "car", "брызговик": "car",
                "двер[ьи]": "car", "генератор": "car", "радиатор": "car", "глушител": "car", "магнитол": "car", "стартер": "car", "зеркал": "car", "сидень": "car",
                "руль": "car", "багажник": "car", "крыл[оь]": "car", "амортизатор": "car", "карбюратор": "car", "лобов": "car"}
 _PART_AFTER = re.compile(r"\s*(?:(?:оригинал\w*|нов\w+|задн\w+|пуст\w+|original|в\s+наличии|есть\s+в\s+наличии)\s*)*[.!]*$", re.I)
@@ -130,7 +135,13 @@ _SERVICE = re.compile(r"установк|монтаж|заправк|чистк"
 _PHONE = re.compile(r"(?<!\w)(?:iphone|ipad|macbook|samsung|xiaomi|pixel|realme|honor|huawei|poco|airpods|watch|playstation|xbox|laptop|thinkpad|lenovo|asus|acer|dell|hp|msi)(?!\w)")
 
 
-_FOR = {"для", "for", "под", "на", "für", "pour", "para", "per", "do", "voor"}
+_CAMERA = re.compile(r"(?<!\w)(?:canon|nikon|sony|fujifilm|lumix|gopro)(?!\w)")
+_VACUUM = re.compile(r"(?<!\w)(?:dyson|vacuum)(?!\w)")
+_BRUSH = re.compile(r"щ[іе]тк|турбощ|валик|ф[иі]льтр|труб|контейнер|адаптер|курок|док-?станц|колб|електронасад|акк?умулятор|батаре|держател|тримач")
+_STYLER = re.compile(r"(?<!\w)(?:airwrap|supersonic|corrale|стайлер\w*|фен)(?!\w)")
+_FOR = {"для", "for", "под", "на", "für", "pour", "para", "per", "do", "до", "voor"}
+# «для пилососа Dyson V11»: между «для» и моделью стоит, что это за вещь
+_GENUS = re.compile(r"п[иы]л[еио]сос\w*|телефон\w*|смартфон\w*|фотоапп?арат\w*|камер\w*|приставк\w*|планшет\w*|ноутбук\w*|часов|наушник\w*|автомобил\w*|авто|машин\w*|шурупов[её]рт\w*|телев[иі]зор\w*")
 
 
 def made_for(title: str, query: str) -> bool:
@@ -144,12 +155,16 @@ def made_for(title: str, query: str) -> bool:
     at = next((i for i, w in enumerate(words) if (n := norm_text(w).split()[:1]) and word_rx(first[0]).fullmatch(n[0])), -1)
     if at >= 0 and "uchun" in words[at + 1:]:  # по-узбекски «для» стоит после: «Dyson uchun nasadka»
         return True
+    if at > 2 and words[at - 2] in _FOR and _GENUS.fullmatch(words[at - 1]):
+        return True
+    if at > 0 and words[at - 1] == "от" and is_car(query):
+        return True  # «Двигатель от Camry 70»; «смартфон от Samsung» сюда не относится
     return at > 1 and words[at - 1] in _FOR  # «для» в самом начале («Для iPhone 13 …») не считаем
 
 
 # «iPhone 13 + чехол», «mit Hülle», «со стеклом и чехлом»: чехол в придачу к телефону;
 # «без ремонта», «не ремонтировался»: про сам телефон. Такие слова аксессуаром не считаем
-_BUNDLED = re.compile(r"(?:(?:\+|&|(?<!\w)(?:и|с|со|без|не|mit|inkl|incl|with|and|und|ohne|kein\w*|no|plus|nicht|not|nie|pas|non|niet|в\s+комплекте))"
+_BUNDLED = re.compile(r"(?:(?:\+|&|(?<!\w)(?:и|с|со|без|не|та|з|із|i|z|ze|oraz|mit|inkl|incl|with|and|und|ohne|kein\w*|no|plus|nicht|not|nie|pas|non|niet|в\s+комплекте))"
                       r"[\s.,:]*"
                       # «+ 2 Hüllen», «med MagSafe-deksel», «med blått skal»: между ними число или одно слово
                       r"|(?:\+|&)\s*\d\s+|(?<!\w)(?:mit|med|with|avec|con|com|met)\s+(?:\d\s+)?(?:[^\W\d][\w]*[\s-]+)?)$")
@@ -164,7 +179,7 @@ _AFTER = re.compile(r"^\w*[\s,]*(?:в\s+подарок|подарок|беспл
 def _part_rx(query: str) -> re.Pattern[str] | None:
     query = _wide(query)
     norm = norm_text(query)
-    about = {"": True, "before": True, "phone": bool(_PHONE.search(norm)), "car": is_car(query)}
+    about = {"": True, "before": True, "phone": bool(_PHONE.search(norm)), "car": is_car(query), "camera": bool(_CAMERA.search(norm)), "vacuum": bool(_VACUUM.search(norm))}
     stems = [stem for stem, only in _PART_WORDS.items() if about[only] and not re.search(rf"(?<!\w){stem}", query)]
     return re.compile(rf"(?<!\w)(?:{'|'.join(stems)})\w*", re.I) if norm and stems else None
 
@@ -178,11 +193,16 @@ def _spare(low: str, query: str) -> bool:
     model = [w for w in re.finditer(r"[^\W_]+", low) if any(word_rx(n).fullmatch(t) for t in norm_text(w[0]).split() for n in norm)]
     if not model:
         return False
+    vacuum = _VACUUM.search(" ".join(norm)) and not re.search(r"(?<!\w)п[иы]л[еио]сос(?!\w)", low) and not _STYLER.search(low)
     for m in parts:
         if _BUNDLED.search(low[max(0, m.start() - 16):m.start()]):
             continue  # «iPhone 13 с коробкой»
         if re.match(r"\W*\d{2,3}\s*(?:%|проц)", low[m.end():]):
             continue  # «акб 89%»: это про сам телефон
+        if vacuum and _BRUSH.match(m[0]) and (m.start() < 3 or (m.start() >= model[-1].end() and not re.search(r"[,+&]", low[model[-1].end():m.start()]))):
+            return True  # «Dyson V11 щітка роликова»: сам пылесос так не называют
+        if m.start() < 3 and re.match(r"кл[іе]тк", m[0]):
+            return True  # «Клетка Puluz для Sony FX3, Canon R5 R6»: перечислены камеры, а не комплект
         if m.end() <= model[0].start():
             # «Коробка, чек, iPhone 13»: перечислили комплект
             return not re.search(r"[,+&]|(?<!\w)(?:и|с|есть)(?!\w)", low[m.end():model[0].start()])
@@ -260,7 +280,7 @@ def junk(title: str, query: str = "") -> bool:
 
 
 # «Скутер, обмен на iPhone 16»: продают скутер. «Обмен» в начале или после модели это сам товар
-_SWAP = re.compile(r"(?<!\w)(?:обмен|обмін|меняю|[ao]bmen|almash)", re.I)
+_SWAP = re.compile(r"(?<!\w)(?:обмен|обмін|меняю|[ao]bmen|almash|zam(?:iana|ieni\w*)?(?!\w))", re.I)
 
 
 def swapped_for(title: str, query: str) -> bool:
@@ -381,13 +401,42 @@ def same_model(title: str, query: str) -> bool:
     return not asked or match.generation(title) in ("", asked)  # «iPhone 6 16gb» это не iPhone 16
 
 
+_REDMI = re.compile(r"(?<!\w)(?:redmi|редми|poco|поко)(?=\W|\d|$)", re.I)
+_XIAOMI = re.compile(r"xiaomi (?:note )?(\d{1,2})(?!\w)")
+
+
+def _other_xiaomi(title: str, query: str) -> bool:
+    """«Redmi 13» и «Xiaomi 13T» по запросу «xiaomi 13»: соседние линейки стоят в разы иначе."""
+    if not (m := _XIAOMI.search(norm_text(query))):
+        return False
+    if _REDMI.search(title) and not _REDMI.search(query):
+        return True
+    return bool(re.search(rf"(?<!\d){m[1]}\s?[tcrsx](?!\w)", norm_text(title)))
+
+
+_CODE = re.compile(r"(?<!\w)([a-z])(\d{1,2})(?!\d)")
+
+
+def _fits_many(title: str, query: str) -> bool:
+    """«Щетка Dyson v10 v11 v12», «Клетка для Canon R5, R6, R7»: три соседних модели подряд бывают у вещи к ним."""
+    if (dyson := re.search(r"dyson v(\d+)(?!\w)", norm_text(query))) and not re.search(rf"(?<!s)v\s?{dyson[1]}(?!\d)", norm_text(title)):
+        return True  # «Dyson V7 SV11»: SV11 это заводской номер V7
+    asked = {m[1] for m in _CODE.finditer(norm_text(query))} - {"s", "a"}  # Galaxy магазины пишут списком
+    if not asked or not (_VACUUM.search(norm_text(query)) or _CAMERA.search(norm_text(query))):
+        return False
+    found: dict[str, set[str]] = {}
+    for m in _CODE.finditer(norm_text(title)):
+        found.setdefault(m[1], set()).add(m[2])
+    return any(len(found.get(letter, ())) > 2 for letter in asked)
+
+
 _LITE = re.compile(r"(?<!\w)(?:lite|лайт)(?!\w)", re.I)
 _MARK = {"mk1", "mk2", "mk3", "mk4"}
 
 
 def _other_version(title: str, query: str) -> bool:
     """Соседняя версия: RTX 4070 Ti, ПК с такой картой, Switch Lite, Canon R6 Mark II."""
-    if editions.foreign(title, query):
+    if editions.foreign(title, query) or _other_xiaomi(title, query) or _fits_many(title, query) or hardware.other_size(title, query):
         return True
     if goods.chips(query):
         return goods.chips(title) != goods.chips(query) or (goods.whole(hardware.plain(title)) and not goods.whole(query))
@@ -591,6 +640,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
         search = sources.simple_search(key, query, DEEP_LIMIT if paged else first, city_id=native,
                                        city=cities.latin(city))
         search.pages, search.best = PAGES, True
+        search.cars = whole
         channel = cfg.avito_channel
         if channel == "auto" and not cfg.proxies:
             channel = "relay"

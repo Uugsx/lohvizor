@@ -39,6 +39,9 @@ SITES = {s.key: s for s in (
     Site("olx_ro", "ro", "OLX.ro", "RO", "RON"), Site("olx_bg", "bg", "OLX.bg", "BG", "EUR"),
     Site("olx_pt", "pt", "OLX.pt", "PT", "EUR"))}
 
+# раздел легковых машин. По «camry 70» во всех разделах сразу одни фары да бамперы: самих машин в выдаче не остаётся
+CARS = {"olx": 108, "olx_kz": 108, "olx_ua": 108, "olx_pl": 84, "olx_ro": 84, "olx_pt": 378}
+
 # id проверены по ответам API
 CITIES = {"ташкент": 4, "андижан": 94, "бухара": 104, "джизак": 114, "нукус": 121, "карши": 132,
           "навои": 147, "наманган": 153, "самарканд": 161, "термез": 172, "гулистан": 182,
@@ -162,6 +165,7 @@ def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterat
     seen: set[str] = set()
     got = 0
     streak = 0
+    cars = CARS.get(site.key) if search.cars else None
     while got < limit and orders:
         order = min(orders, key=lambda o: offsets[o] * (2 if o.startswith("created") else 1))
         offset = offsets[order]
@@ -179,8 +183,13 @@ def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterat
         if hi:
             params["filter_float_price:to"] = int(hi)
         params.update(sq)
+        if cars and "category_id" not in sq:
+            params["category_id"] = cars
         data = fetcher.get_json(site.api, params=params, headers=site.headers)
         offers = data.get("data") or []
+        if not offers and cars and not got:
+            cars = None  # в разделе машин пусто: ищем везде, как раньше
+            continue
         if not offers:
             orders.remove(order)
             continue
