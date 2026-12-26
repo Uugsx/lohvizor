@@ -70,7 +70,7 @@ def test_looks_deeper_until_enough(monkeypatch):
 
 
 def test_stops_after_first_page_when_enough(monkeypatch):
-    assert _run(monkeypatch, [f"iPhone 16 128 n{n}" for n in range(400)])[1] == compare.LIMIT
+    assert _run(monkeypatch, [f"iPhone 16 128 n{n}" for n in range(400)])[1] == compare.ENOUGH
 
 
 def test_failed_next_page_keeps_found(monkeypatch):

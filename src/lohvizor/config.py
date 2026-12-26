@@ -59,6 +59,7 @@ class Search:
     known: Callable[[Listing], bool] | None = None
     stop_after: int = 0  # 0 — листать до limit
     pages: int = 1  # сколько страниц выдачи можно открыть, если на первой мало подходящих
+    best: bool = False  # вперемешку с новыми брать и самые подходящие, если площадка умеет
     swap: bool = False  # ищут обмен: нужны и объявления без цены
 
     def source_query(self, key: str) -> SourceQuery:

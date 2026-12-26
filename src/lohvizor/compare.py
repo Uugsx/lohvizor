@@ -20,6 +20,7 @@ from . import (
     flags,
     flip,
     goods,
+    hardware,
     match,
     routes,
     sites,
@@ -40,8 +41,9 @@ CITY_LIMIT = 200   # город отбираем сами: берём больш
 AVITO_LIMIT = 300  # больше шести страниц Avito не листаем
 DEEP_LIMIT = 400   # OLX листаем дальше, пока подходящих мало: среди «iphone 16» почти все Pro
 PAGES = 4          # и остальные площадки: столько страниц, если подходящих мало
+ENOUGH = 80        # столько подходящих хватает для обычной цены и выбора: дальше не листаем
 DEEP_SECONDS = 40  # но не дольше этого: площадку ждут остальные. На медленной сети за 25 с успевали одну-две страницы из шести
-SHOW = 40          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
+SHOW = 80          # сколько дешёвых объявлений отдаём с площадки: страница фильтрует их сама
 SHOP_FRESH = 86400  # старее суток цены магазина не показываем
 CAR_FLOOR = 40000  # руб.: дешевле машин на ходу не бывает, это запчасть или цена «от балды»
 MIN_SAMPLE = 3     # меньше объявлений: связку не считаем, это не рынок
@@ -388,7 +390,7 @@ def _other_version(title: str, query: str) -> bool:
     if editions.foreign(title, query):
         return True
     if goods.chips(query):
-        return goods.chips(title) != goods.chips(query) or (goods.whole(title) and not goods.whole(query))
+        return goods.chips(title) != goods.chips(query) or (goods.whole(hardware.plain(title)) and not goods.whole(query))
     if "switch" in norm_text(query) and bool(_LITE.search(title)) != bool(_LITE.search(query)):
         return True
     return bool(re.search(r"\d", query)) and bool(_MARK & match.variant(title)) and not _MARK & match.variant(query)
@@ -405,6 +407,9 @@ def relevant(title: str, query: str, stop: list[str], accessories: bool = False,
     """year: год выпуска, если площадка отдаёт его отдельно от названия."""
     query, low_year, top_year = split_years(query)
     query, one = exact_year(query)
+    if hardware.inside(title, query):
+        return False  # «Ноутбук Core i5 / SSD 1TB»: SSD у него внутри
+    title = hardware.respell(title, query)
     if not same_model(title, query):
         return False
     years = title_years(title) or ([year] if year else [])
@@ -585,7 +590,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             first = AVITO_LIMIT  # незнакомый город отбираем сами, а для перепродажи чем больше цен, тем точнее обычная
         search = sources.simple_search(key, query, DEEP_LIMIT if paged else first, city_id=native,
                                        city=cities.latin(city))
-        search.pages = PAGES
+        search.pages, search.best = PAGES, True
         channel = cfg.avito_channel
         if channel == "auto" and not cfg.proxies:
             channel = "relay"
@@ -615,7 +620,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             for item in offers:
                 found.append(item)
                 good += relevant(item.title, query, stop or [], accessories, made(item)) and cities.fits(city, item)
-                if len(found) >= first and good >= SHOW:
+                if len(found) >= first and good >= ENOUGH:
                     break
                 if len(found) >= first and time.monotonic() > stop_at:
                     cut[key] = "не успела показать всё"
@@ -633,7 +638,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     seen: Counter[str] = Counter()
     # у запроса с моделью точный вариант не должен утонуть в чужом дешёвом
     same = ((lambda t: match.variant(t) == match.variant(query))
-            if match.generation(query) else None)
+            if match.generation(query) else (lambda t: hardware.exact(t, query)) if hardware.asked(query) == "drive" else None)
     to_console = not accessories and consoles.asked(query)
     whole = not accessories and whole_car(query)
     for key in keys:

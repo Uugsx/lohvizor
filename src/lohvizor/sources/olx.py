@@ -156,15 +156,20 @@ def is_gone(fetcher: Fetcher, ext_id: str, site: Site = SITES["olx"]) -> bool:
 def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterator[Listing]:
     limit = max(1, min(search.limit, MAX_ITEMS))
     page_size = 50
-    offset = 0
+    # среди новых по «ssd 1tb» почти одни ноутбуки: на страницу новых берём две самых подходящих
+    orders = ["created_at:desc", "relevance:desc"] if search.best else ["created_at:desc"]
+    offsets = dict.fromkeys(orders, 0)
+    seen: set[str] = set()
     got = 0
     streak = 0
-    while got < limit:
+    while got < limit and orders:
+        order = min(orders, key=lambda o: offsets[o] * (2 if o.startswith("created") else 1))
+        offset = offsets[order]
         params: dict[str, Any] = {
             "offset": offset,
             "limit": min(page_size, limit - got),
             "query": search.query,
-            "sort_by": "created_at:desc",
+            "sort_by": order,
         }
         sq = search.source_query(site.key).as_params()
         # площадка понимает только filter_float_price:from/to, price_min/max игнорирует
@@ -177,10 +182,12 @@ def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterat
         data = fetcher.get_json(site.api, params=params, headers=site.headers)
         offers = data.get("data") or []
         if not offers:
-            return
+            orders.remove(order)
+            continue
         for offer in offers:
             item = parse_offer(offer, site.key, True) if search.swap else parse_offer(offer, site.key)
-            if item:
+            if item and not (search.best and item.ext_id in seen):
+                seen.add(item.ext_id)
                 got += 1
                 yield item
                 if search.known:
@@ -190,5 +197,6 @@ def fetch(fetcher: Fetcher, search: Search, site: Site = SITES["olx"]) -> Iterat
         if search.stop_after and streak >= search.stop_after:
             return
         offset += len(offers)
+        offsets[order] = offset
         if offset >= int((data.get("metadata") or {}).get("total_elements") or 0) and len(offers) < page_size:
-            return
+            orders.remove(order)
