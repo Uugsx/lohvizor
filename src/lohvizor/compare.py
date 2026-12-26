@@ -32,7 +32,7 @@ from .db import Db, fresh_since
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
-from .normalize import CAR_WORDS, condition_kind, is_car, norm_text, title_has, word_rx
+from .normalize import CAR_WORDS, condition_kind, is_car, latin_query, norm_text, title_has, word_rx
 from .relay import Relay
 from .sources.olx import SITES as OLX_SITES
 
@@ -79,6 +79,9 @@ NOT_FOR_SALE = ("wanted", "busco ", "recherche ", "odkup", "prednaročil", "sell
                 # Craigslist и Kijiji: «WTB»; узбекская кириллица и казахский: «куплю». «looking for» не берём: «looking for quick sale»
                 "wtb ", "want to buy", "сотиб оламан", "сатып аламын", "сатып алам ")
 
+FEW = 10           # подходящих меньше: спрашиваем площадку ещё раз, марку пишем латиницей
+AGAIN = 3          # сек: пауза перед повтором, если соединение с площадкой не открылось
+_NO_LINE = re.compile(r"curl: \(7\)|Failed to connect")
 DEADLINE = 90      # сек: дольше не ждём площадку, показываем то, что уже пришло. Три попытки по 25 с должны улечься
 
 
@@ -125,7 +128,7 @@ _PART_WORDS = {"коробк": "", "акк?умулятор(?!н)": "", "акб"
                "корпус": "phone", "динамик": "phone", "модул": "phone", "(?:face|touch)\\s?id\\s+модул": "phone", "клав[иі]атур": "phone", "матриц": "phone", "экран": "phone", "кнопк": "phone",
                "кришк": "", "плівк": "", "тримач": "", "ремінец": "", "кл[іе]тк": "camera",
                "щ[іе]тк": "vacuum", "турбощ": "vacuum", "валик": "vacuum", "ф[иі]льтр": "vacuum", "труб": "vacuum", "контейнер": "vacuum", "адаптер": "vacuum", "мотор": "car",
-               "курок": "vacuum", "док-?станц": "vacuum", "колб": "vacuum", "електронасад": "vacuum",
+               "курок": "vacuum", "кноп[к]": "vacuum", "клавиш": "vacuum", "блок\\s+(?:питани|живленн)": "vacuum", "док-?станц": "vacuum", "колб": "vacuum", "електронасад": "vacuum",
                "решетк": "car", "спойлер": "car", "молдинг": "car", "полик": "car", "фонар": "car", "датчик": "car", "катушк": "car", "подкрыл": "car", "колодк": "car",
                "привод": "car", "накидк": "car", "заглушк": "car", "ноускат": "car", "крес(?:ел|л)": "car", "аммортизатор": "car", "порог": "car", "брызговик": "car",
                "двер[ьи]": "car", "генератор": "car", "радиатор": "car", "глушител": "car", "магнитол": "car", "стартер": "car", "зеркал": "car", "сидень": "car",
@@ -137,7 +140,8 @@ _PHONE = re.compile(r"(?<!\w)(?:iphone|ipad|macbook|samsung|xiaomi|pixel|realme|
 
 _CAMERA = re.compile(r"(?<!\w)(?:canon|nikon|sony|fujifilm|lumix|gopro)(?!\w)")
 _VACUUM = re.compile(r"(?<!\w)(?:dyson|vacuum)(?!\w)")
-_BRUSH = re.compile(r"щ[іе]тк|турбощ|валик|ф[иі]льтр|труб|контейнер|адаптер|курок|док-?станц|колб|електронасад|акк?умулятор|батаре|держател|тримач")
+_BRUSH = re.compile(r"щ[іе]тк|турбощ|валик|ф[иі]льтр|труб|контейнер|адаптер|курок|кнопк|клавиш|блок\s+(?:питани|живленн)|док-?станц|колб|електронасад|акк?умулятор|батаре|держател|тримач")
+_OPENS = re.compile(r"\W*(?:\w+\W+)?$")  # «HEPA фільтр …»: деталь названа первым или вторым словом
 _STYLER = re.compile(r"(?<!\w)(?:airwrap|supersonic|corrale|стайлер\w*|фен)(?!\w)")
 _FOR = {"для", "for", "под", "на", "für", "pour", "para", "per", "do", "до", "voor"}
 # «для пилососа Dyson V11»: между «для» и моделью стоит, что это за вещь
@@ -150,7 +154,7 @@ def made_for(title: str, query: str) -> bool:
     if not first:
         return False
     words = re.findall(r"\w+", title.lower().replace("ё", "е"))
-    if not _FOR.intersection(words[1:]) and "uchun" not in words:
+    if not _FOR.intersection(words[1:]) and "uchun" not in words and "от" not in words:
         return False  # нет ни «для», ни «for»: дальше не смотрим, это половина времени сравнения
     at = next((i for i, w in enumerate(words) if (n := norm_text(w).split()[:1]) and word_rx(first[0]).fullmatch(n[0])), -1)
     if at >= 0 and "uchun" in words[at + 1:]:  # по-узбекски «для» стоит после: «Dyson uchun nasadka»
@@ -199,7 +203,7 @@ def _spare(low: str, query: str) -> bool:
             continue  # «iPhone 13 с коробкой»
         if re.match(r"\W*\d{2,3}\s*(?:%|проц)", low[m.end():]):
             continue  # «акб 89%»: это про сам телефон
-        if vacuum and _BRUSH.match(m[0]) and (m.start() < 3 or (m.start() >= model[-1].end() and not re.search(r"[,+&]", low[model[-1].end():m.start()]))):
+        if vacuum and _BRUSH.match(m[0]) and (_OPENS.match(low[:m.start()]) or (m.start() >= model[-1].end() and not re.search(r"[,+&]", low[model[-1].end():m.start()]))):
             return True  # «Dyson V11 щітка роликова»: сам пылесос так не называют
         if m.start() < 3 and re.match(r"кл[іе]тк", m[0]):
             return True  # «Клетка Puluz для Sony FX3, Canon R5 R6»: перечислены камеры, а не комплект
@@ -630,6 +634,29 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
     came: dict[str, list[Listing]] = {}  # что площадка уже отдала: не успела до дедлайна, покажем хотя бы это
 
     def pull(key: str) -> list[Listing]:
+        try:
+            found = ask(key, query)
+        except Exception as exc:
+            if not _NO_LINE.search(str(exc)):
+                raise
+            found = []
+            cut[key] = str(exc)
+        if not found and _NO_LINE.search(cut.get(key, "")):  # сеть моргнула: через пару секунд площадка обычно отвечает
+            cut.pop(key)
+            time.sleep(AGAIN)
+            found = ask(key, query)
+        # Somon по «хендай соната» находит одни колпаки, а сами машины подписаны «Hyundai Sonata»
+        spelled = latin_query(query)
+        floor = CAR_FLOOR if whole else 0
+        if spelled and key not in cut and sum(relevant(x.title, query, stop or [], accessories, made(x))
+                                              and (fx.to_rub(x.price, x.currency) or 0) >= floor for x in found) < FEW:
+            try:
+                found = found + ask(key, spelled)
+            except Exception:  # первый ответ уже есть, второй был попыткой найти больше
+                cut.pop(key, None)
+        return found
+
+    def ask(key: str, query: str) -> list[Listing]:
         city = town(key)
         native = cities.city_id(city, key)
         local = not native and cities.filters(city, key)

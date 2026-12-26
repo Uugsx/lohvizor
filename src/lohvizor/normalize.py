@@ -149,6 +149,7 @@ _CYRILLIC = re.compile(r"[а-яі]+")
 _ENDS = ("иями|ями|ами|ьями|ьев|ьям|ьях|ого|его|ому|ему|ыми|ими|иях|иям|ой|ей|ою|ею|ые|ие|ом|ем|ам|ям|ах|ях|ов|ев|ий|ый|ая|яя|ое|ее"
          "|ую|юю|ым|им|ых|их|ье|ья|ью|ьи|ии|ию|ия|а|я|ы|и|у|ю|е|о|ь|й")
 _END = re.compile(rf"(?:{_ENDS})$")
+_SORTS = {"vacuum", "laptop", "styler", "phone"}  # это наши общие имена вещей, а не марки: искать по ним на площадке нельзя
 _MODEL_WORDS = {"pro", "max", "mini", "plus", "ultra", "air", "note", "series"}
 
 
@@ -192,6 +193,18 @@ def word_rx(word: str) -> re.Pattern[str]:
         return re.compile(body)  # длинное слово случайно внутри другого не окажется
     glued = "" if len(word) < 4 else rf"|{body}(?!\w)"  # «sofa» в «ecksofa»
     return re.compile(rf"(?<!\w){body}(?:{_LATIN_ENDS}|\w*\d\w*)?(?!\w){glued}")
+
+
+def latin_query(query: str) -> str:
+    """«хендай соната» -> «hyundai sonata». Пусто, если русских названий марок в запросе нет."""
+    def name(word: str) -> str:
+        if re.fullmatch(r"[ас]\d{2}", word.lower()):  # «самсунг а54» с русской «а»
+            return {"а": "a", "с": "s"}[word[0].lower()] + word[1:]
+        known = _alias(word.lower())
+        return known if _CYRILLIC.fullmatch(word.lower()) and known.isascii() and known not in _SORTS else word
+    words = query.split()
+    out = [name(w) for w in words]
+    return " ".join(out) if out != words else ""
 
 
 @lru_cache(maxsize=20000)
