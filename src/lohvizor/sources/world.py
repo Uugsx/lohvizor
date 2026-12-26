@@ -418,6 +418,8 @@ def fetch(fetcher: Fetcher, search: Search, site: Site) -> Iterator[Listing]:
                               under=quote(words.replace(" ", "_"), safe="_"), more=more)
         if search.city and site.city_url:
             url += site.city_url.format(city=quote(search.city.title()))
+        if search.cars and "cat=sss" in url:
+            url = url.replace("cat=sss", "cat=cta")  # Craigslist: ищут машину, а не бампер к ней
         if "{more}" not in site.url:
             url += more
         # прямой запрос, а если площадка закрыта программам — сразу читалка (sources/access.py)

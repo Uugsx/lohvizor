@@ -32,7 +32,7 @@ from .db import Db, fresh_since
 from .fx import Fx
 from .http_client import Fetcher
 from .models import Listing
-from .normalize import CAR_WORDS, condition_kind, is_car, latin_query, norm_text, title_has, word_rx
+from .normalize import CAR_WORDS, condition_kind, is_car, norm_text, one_name, title_has, word_rx
 from .relay import Relay
 from .sources.olx import SITES as OLX_SITES
 
@@ -69,7 +69,11 @@ ACCESSORIES = ("макет", "амбушюр", "чехол", "чехл", "сте
                "ricambi", "onderdelen", "kapot", "broken", "rotto", "cassé", "za části", "за части",
                "na díly", "pentru piese", "alkatrész", "para peças", "para piezas", "para repuesto", "varaosiksi", "til reservedel", "reservdelar",
                "ecran original", "left side", "right side", "left earbud", "right earbud", "left ear", "right ear", "replacement earbud", "lewa ", "prawa ", "seul fonctionne",
-               "boîtier airpods", "høyre ørep", "venstre ørep", "oikea kuuloke", "vasen kuuloke", "1:1", "1 в 1", "люкс копия", "model compatibil", "display ecran", "original lcd", "logic board", "headless", "液晶パネル", "ジャンク", "էկրան", "ανταλλακτικ")
+               "boîtier airpods", "høyre ørep", "venstre ørep", "oikea kuuloke", "vasen kuuloke", "1:1", "1 в 1", "люкс копия", "model compatibil", "display ecran", "original lcd", "logic board", "headless", "液晶パネル", "ジャンク", "էկրան", "ανταλλακτικ",
+               # чехлы и стёкла, которыми забита выдача Греции, Грузии, Чехии, Финляндии, Дании
+               "θήκη", "θήκες", "ქეის", "დამცავ", "kryt", "kuori ", "kuoret", "takakuori", "suojakuor", "suojakotel", "panssarilas", "näytönsuoj", "kotelo",
+               "beskyttelse", "panserglas", "skærmbesk", "skjermbesk", "skärmskydd", "tvrzen", "ochrann", "каишк", "докинг", "handytasche", "karabinhage",
+               "ქირავდ", "օրավարձ", "προστατευτικ", "скло дисплея", "hot wheels", "hotwheels", "playmobil", "staubsaugerbeutel")
 # латинского «display» в списке нет: на европейских площадках так пишут про сам товар («Retina Display»),
 # а экран на замену там почти всегда «Display für iPhone 13», это ловит made_for
 # не продажа: «куплю» и «ищу» (цена тут желание покупателя), муляж и подделка
@@ -89,8 +93,17 @@ RENT = ("аренд", "прокат", "сдаю", "сдам", "сдает", "с�
 _ALPHABET = re.compile(r"[a-zа-яёα-ωà-ÿąćęłńśźżăâîșț]", re.I)
 
 
+# короткие слова только целиком: «capa» нашлось бы в «capacity», «cover» в «CoverPro», «case» в «casement»
+_SHORT = {"case", "cover", "capa", "funda", "coque", "skal", "etui"}
+_ENDING = r"(?:s|r|n|er|en|et|erne|ene|i|y|a|ami|ą|ę|u)?(?!\w)"
+
+
 def _word_rx(word: str) -> str:
     body = re.escape(word.strip())
+    if word in _SHORT:
+        return rf"(?<!\w){body}{_ENDING}"
+    if word == "1:1":
+        return r"(?<![\d:])1:1(?![.,:\d])"  # «50mm 1:1.8» это светосила объектива
     if not _ALPHABET.match(word):
         return body  # японский, корейский, арабский: там слова пишут слитно
     return rf"(?<!\w){body}" + (r"(?!\w)" if word.endswith(" ") else "")
@@ -110,6 +123,8 @@ def _accessory_rx(query: str) -> re.Pattern[str] | None:
     query = _wide(query)
     rent = any(w in query for w in RENT)  # ищут аренду: тогда «сдаю» и «аренда» это и есть товар
     parts = [_word_rx(w) for w in ACCESSORIES if w.strip() not in query and not (rent and w.strip() in RENT)]  # ищут сам чехол: такие не отбрасываем
+    if not re.search(r"h[üu]lle|cover|etui|kotelo|kuori", query):
+        parts.append(r"(?<!\w)[^\W\d]{3,}(?:h[üu]llen?|(?<!dis)(?<!re)covers?|kotelo\w*|kuor[ie]\w*)(?!\w)")  # «Handyhülle», «Beskyttelsescover»
     return re.compile("|".join(parts), re.I) if parts else None
 
 
@@ -120,7 +135,7 @@ _STILL_SALE = re.compile(r"(?<!\w)(?:не|без|not|no)\s+(?:муляж|реп�
 
 # эти слова бывают и про сам телефон («аккумулятор 89%», «камера отличная», «с коробкой»),
 # поэтому деталь это только «Плата iPhone 13» либо «iPhone 13 аккумулятор» без продолжения
-_PART_WORDS = {"коробк": "", "акк?умулятор(?!н)": "", "акб": "", "батаре": "", "плат[аы]": "phone", "крышк": "", "камер": "phone",
+_PART_WORDS = {"մարտկոց(?!ով)": "", "აკუმულატორ(?!ზე|იან)": "", "μπαταρί": "", "коробк": "", "акк?умулятор(?!н)": "", "акб": "", "батаре": "", "плат[аы]": "phone", "крышк": "", "камер": "phone",
                "ремеш": "", "бампер": "", "фар[аыу]": "car", "диски?": "car", "шин[аы]": "car", "резин": "car", "капот": "car",
                "двигател": "car", "коврик": "car", "установк": "before", "монтаж": "before", "заправк": "before", "чистк": "before",
                "кейс": "", "футляр": "", "зарядк": "", "зарядн": "", "пл[её]нк": "", "держател": "", "насад": "",
@@ -143,9 +158,12 @@ _VACUUM = re.compile(r"(?<!\w)(?:dyson|vacuum)(?!\w)")
 _BRUSH = re.compile(r"щ[іе]тк|турбощ|валик|ф[иі]льтр|труб|контейнер|адаптер|курок|кнопк|клавиш|блок\s+(?:питани|живленн)|док-?станц|колб|електронасад|акк?умулятор|батаре|держател|тримач")
 _OPENS = re.compile(r"\W*(?:\w+\W+)?$")  # «HEPA фільтр …»: деталь названа первым или вторым словом
 _STYLER = re.compile(r"(?<!\w)(?:airwrap|supersonic|corrale|стайлер\w*|фен)(?!\w)")
-_FOR = {"для", "for", "под", "на", "für", "pour", "para", "per", "do", "до", "voor"}
+_FOR = {"для", "for", "под", "на", "für", "pour", "para", "per", "do", "до", "voor", "за", "για", "til", "till", "för", "pentru"}
 # «для пилососа Dyson V11»: между «для» и моделью стоит, что это за вещь
 _GENUS = re.compile(r"п[иы]л[еио]сос\w*|телефон\w*|смартфон\w*|фотоапп?арат\w*|камер\w*|приставк\w*|планшет\w*|ноутбук\w*|часов|наушник\w*|автомобил\w*|авто|машин\w*|шурупов[её]рт\w*|телев[иі]зор\w*")
+
+
+_EXTRA = re.compile("|".join([re.escape(w.strip()) for w in ACCESSORIES] + list(_PART_WORDS)) + r"|(?<!\w)(?:для|под|for|für)(?!\w)")
 
 
 def made_for(title: str, query: str) -> bool:
@@ -156,10 +174,12 @@ def made_for(title: str, query: str) -> bool:
     words = re.findall(r"\w+", title.lower().replace("ё", "е"))
     if not _FOR.intersection(words[1:]) and "uchun" not in words and "от" not in words:
         return False  # нет ни «для», ни «for»: дальше не смотрим, это половина времени сравнения
-    at = next((i for i, w in enumerate(words) if (n := norm_text(w).split()[:1]) and word_rx(first[0]).fullmatch(n[0])), -1)
+    if not _EXTRA.search(query.lower()):  # «dyson пылесос» и «пылесос dyson»: порядок слов в запросе не важен
+        first = [w for w in norm_text(query).split() if len(w) > 2 and w.isalpha()] or first
+    at = next((i for i, w in enumerate(words) if (n := norm_text(w).split()[:1]) and any(word_rx(f).fullmatch(n[0]) for f in first)), -1)
     if at >= 0 and "uchun" in words[at + 1:]:  # по-узбекски «для» стоит после: «Dyson uchun nasadka»
         return True
-    if at > 2 and words[at - 2] in _FOR and _GENUS.fullmatch(words[at - 1]):
+    if at > 2 and words[at - 2] in _FOR and not hardware.asked(query) and _GENUS.fullmatch(words[at - 1]):
         return True
     if at > 0 and words[at - 1] == "от" and is_car(query):
         return True  # «Двигатель от Camry 70»; «смартфон от Samsung» сюда не относится
@@ -223,16 +243,46 @@ _SERVICE_LOT = re.compile(r"^\W*(замен|ремонт|переклейк|пр
 _FOR_BIKE = re.compile(r"^\W*велосипедн\w+\s+(\w{3,})", re.I)
 
 
+_ALONG = re.compile(r"[+&]|(?<!\w)(?:mit|med|with|avec|con|com|met|inkl\w*|incl\w*|och|og|und|и|с|со|та|з|oraz|με|και)(?!\w)|(?<!\w)w/", re.I)
+# в придачу кладут чехол и стекло; «for parts», «на прокат» и «ремонт» после плюса это уже о самом товаре
+_WRAP = re.compile(r"ч[еио]х|стекл|скло|chexol|g.ilof|steklo|\w*case|\w*cover|\w*etui|\w*h[üu]lle|husa|folie|capa|pelicula|funda|coque|custodia|hoesje|skal|\w*deksel|θήκ|\w*kotelo|\w*kuor|szkło|\w*schutz|протектор|panserglas|калъф|ケース|kryt")
+_ONLY = re.compile(r"(?<!\w)(?:only|kun|nur|tylko|только|лише|solo|sólo|seul\w*|endast|bare|csak)(?!\w)", re.I)
+_METAL = re.compile(r"(?:alumini?um|alu|steel|titanium|ceramic|mm|gold|silver|midnight|starlight|graphite)\s*$", re.I)
+_HANDSET = re.compile(r"iphone|айфон|ipad|айпад|samsung|самсунг|galaxy|xiaomi|redmi|редми|honor|huawei|realme|poco|pixel|macbook|макбук|watch")
+
+
+def _named(low: str, query: str) -> int:
+    """Где в названии кончается товар из запроса. -1, если оно начинается не с него."""
+    norm = [w for w in norm_text(query).split() if len(w) > 1]
+    words = [w for w in re.finditer(r"[^\W_]+", low) if any(word_rx(n).fullmatch(t) for t in norm_text(w[0]).split() for n in norm)]
+    if not norm or not words or len(re.findall(r"\w+", low[:words[0].start()])) > 2:
+        return -1
+    return words[min(len(norm), len(words)) - 1].end()
+
+
+def _along(between: str) -> bool:
+    """Чехол назван после товара и через «+», «mit», «и»: он идёт в придачу. Другая модель по дороге значит, что это чехол к обеим."""
+    return bool(_ALONG.search(between)) and len(between) < 70 and not re.search(r"iphone|айфон|galaxy|(?<!\w)1\d(?!\s?(?:гб|gb|\w))", between)
+
+
 def accessory(title: str, query: str) -> bool:
     """Чехол, стекло, запчасть к товару из запроса, если запрос не про них самих."""
     low = title.lower()
     rx = _accessory_rx(query.lower())
+    named = _named(low, query)
     extra = -1  # где кончилось последнее слово «в придачу»
     for m in rx.finditer(low) if rx else ():
         if (_BUNDLED.search(low[max(0, m.start() - 32):m.start()]) or _AFTER.match(low[m.end():m.end() + 30])
                 or (extra >= 0 and _LISTED.fullmatch(low[extra:m.start()]))):
             extra = m.end()
             continue  # чехол в придачу или «без ремонта»: объявление про сам товар
+        if named >= 0 and m.start() > named and _WRAP.match(m[0]) and _along(low[named:m.start()]) and not _ONLY.search(low):
+            extra = m.end()
+            continue  # «Kindle 16Gb + фирменный смарт чехол», «Galaxy S23 mit OVP und Spigen Hülle»
+        if m[0] == "case" and "watch" in query.lower() and _METAL.search(low[:m.start()]):
+            continue  # «Midnight Aluminium Case»: корпус самих часов
+        if m[0].startswith(("дисплей", "οθόνη")) and not _HANDSET.search(query.lower()):
+            continue  # «LED дисплей» у стиральной машины, «οθόνη» у монитора: это о самом товаре
         if re.search(r", (?:защитн\w+ )?$", low[:m.start()]) and (low.count(",", 0, m.start()) > 2 or _DETAILS.search(low[:m.start()])):
             continue  # Lalafo: «iPhone 13, Б/у, 128 ГБ, Белый, Чехол»: комплект перечислен через запятую
         return True
@@ -265,7 +315,7 @@ def _only_extra(title: str, query: str) -> bool:
 
 # в объявлении «в рассрочку» часто стоит месячный платёж; «можно в рассрочку» это обычная цена
 _CREDIT = re.compile(r"(?<!\w)(?:в\s+(?:рассрочк|кредит)\w*|muddatli\s+to\w+ga)", re.I)
-_CASH_TOO = re.compile(r"(?<!\w)(?:можно|возможн\w*|есть|или|налич\w*|также|доступн\w*|без|не)(?!\w)|[/+]", re.I)
+_CASH_TOO = re.compile(r",\s*в\s+рассрочку\s*(?:,|$)|(?<!\w)(?:можно|возможн\w*|есть|или|налич\w*|также|доступн\w*|без|не)(?!\w)|[/+]", re.I)
 _WRECK = re.compile(r"(?<!\w)(?:авто)?разбор(?:к\w*|е|у)?(?!\w)", re.I)
 
 
@@ -304,7 +354,10 @@ def _gift(title: str, query: str) -> bool:
     main = _MAIN.search(title)
     if not main or _MAIN.search(query):
         return False
-    first = re.search(re.escape(query.split()[0]), title, re.I) if query.split() else None
+    found = [m for w in query.split() if len(w) > 2 and (m := re.search(re.escape(w), title, re.I))]
+    first = min(found, key=lambda m: m.start()) if found else None
+    if first and "airpods" in query.lower() and re.fullmatch(r"\s*", title[main.end():first.start()]):
+        return False  # «наушники Apple iPhone Airpods Pro»
     if first and first.start() < main.end():
         return False  # ищут «s23», а главное тут и есть «Galaxy S23»
     before = re.findall(r"\w+", title[:main.start()].lower())
@@ -458,7 +511,7 @@ _ROOM_IN = re.compile(r"(?<!\w)комнат[ау]\s+(?:в|во)(?!\w)", re.I)
 
 def relevant(title: str, query: str, stop: list[str], accessories: bool = False, year: int = 0) -> bool:
     """year: год выпуска, если площадка отдаёт его отдельно от названия."""
-    query, low_year, top_year = split_years(query)
+    query, low_year, top_year = split_years(one_name(query))
     query, one = exact_year(query)
     if hardware.inside(title, query):
         return False  # «Ноутбук Core i5 / SSD 1TB»: SSD у него внутри
@@ -495,6 +548,8 @@ def relevant(title: str, query: str, stop: list[str], accessories: bool = False,
 def whole_car(query: str) -> bool:
     """Ищут саму машину: в запросе только марка, модель, поколение и год, а не «коврики cobalt»."""
     words = norm_text(exact_year(split_years(query)[0])[0]).split()
+    if words and all(w in {"honda", "suzuki", "mitsubishi"} for w in words):
+        return False  # просто «honda»: бывает и мотоцикл, и генератор
     return is_car(query) and all(w in CAR_WORDS or any(c.isdigit() for c in w) or len(w) < 3 for w in words)
 
 
@@ -646,7 +701,9 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             time.sleep(AGAIN)
             found = ask(key, query)
         # Somon по «хендай соната» находит одни колпаки, а сами машины подписаны «Hyundai Sonata»
-        spelled = latin_query(query)
+        spelled = one_name(query)
+        if spelled == query.lower():
+            spelled = ""
         floor = CAR_FLOOR if whole else 0
         if spelled and key not in cut and sum(relevant(x.title, query, stop or [], accessories, made(x))
                                               and (fx.to_rub(x.price, x.currency) or 0) >= floor for x in found) < FEW:

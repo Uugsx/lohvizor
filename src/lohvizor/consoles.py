@@ -25,7 +25,7 @@ _PLATFORM = re.compile(
     r"|(?:nintendo|нинтендо)\W+(?:switch|свитч)(?:\s*(?P<sw>2)(?!\w)(?!\s*(?:pad|joy|джо|дж|игр|gr[ay]|gam|con(?!s)|man|jeu|jue|spel|spiel|пульт|гейм)))?(?!\w)"
     r"|steam\s+deck(?!\w))", re.I)
 
-_CONSOLE = r"konsol|console|consola|konsool|консол|приставк|pristavk|prystavk|máy\s+(?:chơi\s+)?game|κονσόλ|კონსოლ"
+_CONSOLE = r"konsol|konzol|console|consola|konsool|консол|приставк|pristavk|prystavk|máy\s+(?:chơi\s+)?game|κονσόλ|კონსოლ"
 # слова, которые бывают только у самой приставки
 _BODY = re.compile(rf"\w*(?:{_CONSOLE})\w*|(?<!\w)(?:slim|слим|fat|фат|cfi|cuh|chassis|سليم)(?!\w)"
                    r"|(?<!\w)(?:500|512|800|825|1000)\s*(?:gb|гб|go)?(?!\w)|(?<!\w)[12]\s*(?:tb|тб|to)(?!\w)"
@@ -81,9 +81,12 @@ def asked(query: str) -> bool:
     return bool(_PLATFORM.search(query)) and not _THING.search(query) and not _left(query)
 
 
+_REVISION = re.compile(r"(switch|свитч)\s+(?=[12]\s*(?:-?[а-я]{1,2}\s+)?(?:ревизи|rev))", re.I)
+
+
 def other_switch(title: str, query: str) -> bool:
     """Switch и Switch 2 это разные приставки, вторая вдвое дороже."""
-    asked_for, sold = ([bool(m["sw"]) for m in _PLATFORM.finditer(text) if re.search("switch|свитч", m[0], re.I)] for text in (query, title))
+    asked_for, sold = ([bool(m["sw"]) for m in _PLATFORM.finditer(text) if re.search("switch|свитч", m[0], re.I)] for text in (query, _REVISION.sub(r"\1 v", title)))
     return bool(asked_for and sold) and asked_for[0] not in sold
 
 

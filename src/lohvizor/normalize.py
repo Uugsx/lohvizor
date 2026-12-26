@@ -69,6 +69,14 @@ ALIASES = {
     # марки и вещи, которые пишут с ошибкой или по-русски
     "lenova": "lenovo", "леново": "lenovo", "ленова": "lenovo", "ленво": "lenovo", "делонги": "delonghi", "delongi": "delonghi", "deloghi": "delonghi", "delonghii": "delonghi",
     "макита": "makita", "expres": "ekspres", "espres": "ekspres", "шурупаверт": "шуруповерт", "шуроповерт": "шуруповерт", "крассовки": "кроссовки", "кросовки": "кроссовки", "кросівки": "кроссовки",
+    # марки по-русски: по «кроссовки найк» терялись все «Nike»
+    "найк": "nike", "адидас": "adidas", "асус": "asus", "делл": "dell", "эйсер": "acer", "асер": "acer", "бош": "bosch", "кэнон": "canon", "кенон":
+    "canon", "никон": "nikon", "ямаха": "yamaha", "элджи": "lg", "филипс": "philips", "пума": "puma", "рибок": "reebok", "штиль": "stihl", "хускварна":
+    "husqvarna", "девольт": "dewalt", "девалт": "dewalt", "метабо": "metabo", "хитачи": "hitachi", "панасоник": "panasonic", "тошиба": "toshiba", "хайер":
+    "haier", "хаер": "haier", "индезит": "indesit", "аристон": "ariston", "браун": "braun", "тефаль": "tefal", "касио": "casio", "ролекс": "rolex",
+    "шкода": "skoda", "рено": "renault", "пежо": "peugeot", "ситроен": "citroen", "вольво": "volvo", "митсубиси": "mitsubishi", "мицубиси": "mitsubishi",
+    "сузуки": "suzuki", "инфинити": "infiniti", "порше": "porsche", "дэу": "daewoo", "пассат": "passat", "октавия": "octavia", "логан": "logan", "дастер":
+    "duster", "прадо": "prado", "лего": "lego", "стимдек": "steamdeck", "мерида": "merida", "айфоне": "iphone", "pc": "пк",
     "kolyaska": "коляска", "kolyaskasi": "коляска", "monitor": "монитор", "монітор": "монитор", "divan": "диван",
     # квартиры: «2 xonali kvartira» и «2-комн. квартира» это та же «2 комнатная квартира»
     "kvartira": "квартира", "kvartirasi": "квартира", "xonali": "комнатная", "комн": "комнатная",
@@ -99,13 +107,16 @@ _RU_GALAXY = re.compile(r"(?<!\w)((?:самсунг|samsung|галакси|galax
 _SLIPS = ((re.compile(r"(?<!\w)(?:samsun|samasung|samsumg|samsng|samung|sumsung|samsyng|самсун|сумсунг|самсунк)(?=\s+(?:galaxy|галакси|note|[saса]\s?\d))"), "samsung"),
           (re.compile(r"(?<!\w)нр(?!\w)"), "hp"),  # «НР» русскими буквами
           (re.compile(r"(?<!\w)de\s+longhi(?!\w)"), "delonghi"),
+          (re.compile(r"(?<!\w)x\s+box(?!\w)"), "xbox"), (re.compile(r"(?<!\w)airpod(?!\w)"), "airpods"),
+          (re.compile(r"(?<!\w)go\s+pro(?=\s+(?:hero|max|\d))"), "gopro"), (re.compile(r"(?<!\w)пральн\w+"), "стиральная"),
+          (re.compile(r"(?<!\w)vw(?!\w)"), "volkswagen"), (re.compile(r"(?<!\w)r([3579])\s+(?=\d{4})"), r"ryzen \1 "),
           # «самокат электрический» и «электросамокат» это одно и то же
-          (re.compile(r"(?<!\w)электр(?:о|ическ\w+|онн\w+)[\s-]?(?=(?:самокат|велосипед|скутер)\w*)"), "электро"),
+          (re.compile(r"(?<!\w)[эе]лектр(?:о|ическ\w+|ичн\w+|онн\w+)[\s-]?(?=(?:самокат|велосипед|скутер)\w*)"), "электро"),
           (re.compile(r"(?<!\w)((?:самокат|велосипед|скутер)\w*)\s+электр(?:ическ|онн)\w+"), r"электро\1"),
           (re.compile(r"(?<!\w)(?:iphon|ipone|iphne|ihpone|iphnoe|афон|айфо|айфн|аифон)(?=\s?\d{1,2}(?!\d))"), "iphone"))
 _IPHONE_PM = re.compile(r"(?<!\w)((?:iphone|айфон)\s?\d{2})\s?(?:pm|пм)(?!\w)")  # «iPhone 13 PM» это Pro Max
 _IPHONE_X = re.compile(r"(?<!\w)(iphone|айфон)(?=(?:x[rs]?|se)(?:\s?max)?(?!\w))")
-_RU_NOTE = re.compile(r"(?<!\w)((?:редми|redmi)\s+)ноут(?=\s?\d)")
+_RU_NOTE = re.compile(r"(?<!\w)((?:редми|redmi)\s+)(?:ноуте?|ноте?|not|nout)(?=\s?\d)")
 # «2 комнаты», «двухкомнатная», «2-к. квартира»: одна и та же «2 комнатная»
 _ROOMS = re.compile(r"(?<!\w)(\d)\s?-?\s?(?:х|ух|ех)?\s?-?\s?(?:комнат\w*|комн(?!\w)\.?|к\.?(?=\s+(?:квартир|kvartir)))")
 _FLAT = re.compile(r"(\d комнатная)\s*кв(?!\w)(?!\.?\s*м)\.?")  # «2-комн. кв.»
@@ -149,6 +160,7 @@ _CYRILLIC = re.compile(r"[а-яі]+")
 _ENDS = ("иями|ями|ами|ьями|ьев|ьям|ьях|ого|его|ому|ему|ыми|ими|иях|иям|ой|ей|ою|ею|ые|ие|ом|ем|ам|ям|ах|ях|ов|ев|ий|ый|ая|яя|ое|ее"
          "|ую|юю|ым|им|ых|их|ье|ья|ью|ьи|ии|ию|ия|а|я|ы|и|у|ю|е|о|ь|й")
 _END = re.compile(rf"(?:{_ENDS})$")
+_OWN = {"редми": "redmi", "поко": "poco", "галакси": "galaxy"}  # внутри это Xiaomi и Samsung, но на площадке ищем линейку
 _SORTS = {"vacuum", "laptop", "styler", "phone"}  # это наши общие имена вещей, а не марки: искать по ним на площадке нельзя
 _MODEL_WORDS = {"pro", "max", "mini", "plus", "ultra", "air", "note", "series"}
 
@@ -188,11 +200,38 @@ def word_rx(word: str) -> re.Pattern[str]:
         if len(stem) > 4 and re.search(r"[^аеиоуыэюя][ое][кнцлр]$", stem):  # «носок» и «носки»
             stems.add(stem[:-2] + stem[-1])
         forms = rf"(?<!\w)(?:{'|'.join(sorted(stems, key=len, reverse=True))})(?:{_ENDS})?(?!\w)"
-        return re.compile(f"{forms}|{body}" if len(word) > 4 else forms)
+        # «самокат» есть и в «электросамокат», но «аквариумные рыбки» это не аквариум
+        return re.compile(rf"{forms}|{body}(?:{_ENDS})?(?!\w)" if len(word) > 4 else forms)
     if not re.fullmatch(r"[a-z\u00df-\u024f]+", word) or len(word) > 5:
         return re.compile(body)  # длинное слово случайно внутри другого не окажется
     glued = "" if len(word) < 4 else rf"|{body}(?!\w)"  # «sofa» в «ecksofa»
     return re.compile(rf"(?<!\w){body}(?:{_LATIN_ENDS}|\w*\d\w*)?(?!\w){glued}")
+
+
+# видеокарта, процессор и часы пишутся по-разному, а модель одна: «RTX3070Ti», «RTX-3070 Ti»; «Core i5», «i5»; «Watch Series 9», «Watch 9»
+_CARDS = re.compile(r"(?<![a-z])(rtx|gtx|rx)[\s-]?(\d{3,4})\s?-?(ti|super|xtx|xt)?(?![a-z0-9])")
+_CORE = re.compile(r"(?<!\w)(?:intel\s+)?core\s+(?=i[3579](?!\w))")
+_WATCH = re.compile(r"(?<!\w)(watch)\s+series\s+(?=\d)")
+_GLUED_NAMES = re.compile(r"(?<!\w)(steam|macbook|playstation|air|star)(deck|air|pro|max|wars|[1-5](?!\d))(?!\w)")
+# «швейная машинка» и «швейная машина»; игрушечную машинку не трогаем
+_LAUNDRY = re.compile(r"(?<!\w)((?:стиральн|швейн|пральн)\w*\s+(?:[^\W\d]+\s+)?)машинк\w*")
+_SERIES_X = re.compile(r"(?<!\w)(?:xbox|хбокс|иксбокс)\s+(?:series|сери[еэя]с?|сириес)\s*([xsхс])(?!\w)", re.I)
+_STATION = re.compile(r"(?<!\w)(?:(?:sony|сони)\s+)?(?:playstation|ps|пс)\s?([1-5])(?!\d)", re.I)
+_MAKER_FIRST = re.compile(r"(?<!\w)(?:apple|эпл)\s+(?=iphone|ipad|macbook|airpods|imac|айфон|айпад|макбук)", re.I)
+
+
+@lru_cache(maxsize=4000)
+def one_name(query: str) -> str:
+    """Запрос в одном виде, как бы его ни написали: «пс5», «Sony PlayStation 5» и «PlayStation5» ищут одно и то же."""
+    q = respell(_I_PHONE.sub("iphone", query.lower()))
+    q = " ".join(GLUED.sub(lambda m: f"{m[1]} {m[2]}", q).split())  # «iphone15 pro», «айфон13»
+    q = _RU_GALAXY.sub(lambda m: m[1] + ("s" if m[2] in "сs" else "a"), q)  # «самсунг с9», «samsung s 23»
+    q = _STATION.sub(r"playstation \1", q)
+    q = _SERIES_X.sub(lambda m: "xbox series " + {"х": "x", "с": "s"}.get(m[1], m[1]), q)
+    q = _CARDS.sub(lambda m: " ".join(x for x in m.groups() if x), q)
+    q = _GLUED_NAMES.sub(r"\1 \2", _WATCH.sub(r"\1 ", _CORE.sub("", q)))
+    q = _MAKER_FIRST.sub("", q)
+    return latin_query(q) or q
 
 
 def latin_query(query: str) -> str:
@@ -200,7 +239,7 @@ def latin_query(query: str) -> str:
     def name(word: str) -> str:
         if re.fullmatch(r"[ас]\d{2}", word.lower()):  # «самсунг а54» с русской «а»
             return {"а": "a", "с": "s"}[word[0].lower()] + word[1:]
-        known = _alias(word.lower())
+        known = _OWN.get(word.lower()) or _alias(word.lower())
         return known if _CYRILLIC.fullmatch(word.lower()) and known.isascii() and known not in _SORTS else word
     words = query.split()
     out = [name(w) for w in words]
@@ -210,7 +249,10 @@ def latin_query(query: str) -> str:
 @lru_cache(maxsize=20000)
 def norm_text(text: str) -> str:
     t = one_script(HIDDEN.sub("", plain_letters(text or "").lower()).replace("ё", "е"))
-    t = _INNER_QUOTE.sub("", t)
+    t = _INNER_QUOTE.sub("", t).replace("_", " ")
+    t = _LAUNDRY.sub(r"\1машина", t)
+    t = _GLUED_NAMES.sub(lambda m: f"{m[1]} {m[2]}", _CARDS.sub(lambda m: " ".join(x for x in m.groups() if x), t))
+    t = _WATCH.sub(r"\1 ", _CORE.sub("", t))
     for rx, brand in _SLIPS:
         t = rx.sub(brand, t)
     t = _IPHONE_X.sub(r"\1 ", _IPHONE_PM.sub(r"\1 pro max", t))
@@ -272,7 +314,10 @@ CARS = {"chevrolet": {"cobalt", "gentra", "nexia", "spark", "malibu", "damas", "
         "daewoo": {"nexia", "gentra", "matiz", "damas", "tico", "lacetti"},
         "honda": {"fit", "civic", "accord"}, "toyota": {"camry", "corolla", "prado", "highlander", "yaris"}, "hyundai": {"sonata", "elantra", "solaris", "tucson", "creta", "accent"},
         "kia": {"k5", "sportage", "sorento", "cerato", "optima", "rio"}, "lada": {"priora", "vesta", "granta", "niva", "kalina", "largus"},
-        "volkswagen": {"polo", "tiguan", "passat", "jetta"}, "chery": {"tiggo"}, "geely": {"monjaro"}, "bmw": set(), "mercedes": set(),
+        "nissan": {"qashqai", "almera", "teana", "juke", "leaf"}, "ford": {"mondeo", "fiesta", "kuga"},
+        "opel": {"astra", "corsa", "insignia", "vectra", "zafira"}, "renault": {"logan", "duster", "megane", "clio", "sandero"},
+        "skoda": {"octavia", "fabia", "superb", "kodiaq"}, "mitsubishi": {"lancer", "outlander", "pajero"}, "subaru": {"forester", "impreza", "outback"},
+        "volkswagen": {"golf", "polo", "tiguan", "passat", "jetta"}, "chery": {"tiggo"}, "geely": {"monjaro"}, "bmw": set(), "mercedes": set(),
         "audi": set(), "lexus": set(), "haval": set(), "byd": set()}
 MAKER |= {maker: models for maker, models in CARS.items() if models}
 CAR_WORDS = frozenset(CARS).union(*CARS.values())
@@ -288,7 +333,7 @@ def is_car(query: str) -> bool:
 _KNOWN = {"laptop": re.compile(r"(?<!\w)(?:ideapad|thinkpad|thinkbook|yoga|legion(?!\s+(?:go|tower|phone))|loq|elitebook|probook|pavilion|victus|zbook|vivobook|zenbook|expertbook|aspire|latitude|inspiron|vostro)(?!\w)"),
           "ekspres": re.compile(r"(?<!\w)(?:magnifica|dinamica|eletta|primadonna|dedica|specialista|rivelia|autentica|e[cs]am\s?\d*)(?!\w)")}
 _PIECE = re.compile(r"(?<!\w)(?:modul|moduł|obudowa|płytka|uchwyt|zbiornik|pojemnik|cz[eę][sś][cć]|док|dock|корпус|матрица|петли|шлейф)(?!\w)")
-_GALAXY_S = re.compile(r"s(?:[89]|[12]\d)")
+_GALAXY_S = re.compile(r"s2\d")  # у S8, S9 и S10 тёзки: пылесосы, наушники, часы
 
 
 def _implied(word: str, words: list[str], norm: str) -> bool:
@@ -298,13 +343,18 @@ def _implied(word: str, words: list[str], norm: str) -> bool:
     return word == "samsung" and any(_GALAXY_S.fullmatch(w) and re.search(rf"(?<!\w){w}(?!\w)", norm) for w in words)
 
 
+# «wh-1000xm5», «wh 1000xm5», «wh1000xm5»
+_CODES = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+|(?<!\w)[a-z]{1,4}\s?\d{3,4}[a-z]{1,3}\d?(?!\w)")
+
+
 def _squeezed(query: str, norm: str) -> set[str]:
     """Куски кода, который в названии записан иначе: «WH-1000XM5», «WH1000XM5» и «WH 1000 XM 5»."""
-    flat, out = norm.replace(" ", ""), set()
-    for raw in re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)+", query.lower()):
-        code = raw.replace("-", "")
+    flat = norm.replace(" ", "")
+    out: set[str] = set()
+    for raw in _CODES.findall(query.lower()):
+        code = re.sub(r"[\s-]", "", raw)
         if len(code) > 5 and re.search(r"[a-z]", code) and re.search(r"\d", code) and re.search(rf"{code}(?!\d)", flat):
-            out.update(raw.split("-"))
+            out.update(re.split(r"[\s-]", raw), (code,))
     return out
 
 
@@ -315,7 +365,7 @@ def title_has(title: str, query: str) -> bool:
         return False
     norm = norm_text(title)
     words = norm_text(query).split()
-    coded = _squeezed(query, norm) if "-" in query else set()
+    coded = _squeezed(query, norm) if re.search(r"\d", query) else set()
     for word in words:
         if word in coded:
             continue

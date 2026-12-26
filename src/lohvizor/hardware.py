@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 
 _DRIVE = r"ssd|hdd|nvme|m\.2|накопител\w*|(?:ж[её]стк\w+|внешн\w+)\s+диск\w*|винчестер\w*|hard\s?(?:disk|drive)"
-_CARD = r"видеокарт\w*|(?:rtx|gtx|rx)\s?\d{3,4}(?:\s?(?:ti|super|xtx?))?|geforce|radeon"
+_CARD = r"видеокарт\w*|(?:rtx|gtx|rx)[\s-]?\d{3,4}(?:\s?(?:ti|super|xtx?))?|geforce|radeon"
 _CHIP = r"процессор\w*|ryzen(?:\s\d)?|core\s+(?:i|ultra\s)\d|i[3579](?:-\s?\d{4,5}\w*)?|ultra\s[579]|r[3579]\s\d{4}\w*|xeon"
 _MEMORY = r"оператив\w*|озу|ddr\d\w?|ram|sodimm|so-dimm"
 _SCREEN = r"монитор\w*|монітор\w*|monitor\w*"
@@ -25,6 +25,7 @@ _MACHINE = re.compile(
     r"|tuf\s(?:gaming\s)?[af]\d\d|predator\s(?:helios|neo|triton)|nitro\s?(?:v\s?)?\d\d?|g1[4-8]|g[67]1[4-8]\w+)(?!\w)|\d{2}[.,]\d\s?[\"″”']|(?<!\w)1[4-8]\.\d\s?fhd", re.I)
 # «SSD для ноутбука и ПК», «noutbuk uchun SSD»: вещь к компьютеру, а не он сам
 _MEANT = re.compile(r"(?<!\w)(?:для|под|for|für|pour|para|per|pentru|do|на|из|от|с|from)\s+(?:[\w.+-]+[\s,/&]*){1,6}|(?:[\w-]+\s+){1,2}uchun(?!\w)", re.I)
+_KIND_OF = re.compile(r"(?<!\w)(?:laptop|notebook|desktop|pc|server|ноутбучн\w+|серверн\w+)\s+(?=(?:ram|memory|memóri\w*|ssd|hdd|ddr\d|память|озу|cpu|gpu)(?!\w))", re.I)  # «laptop RAM»: память, а не ноутбук
 _SAME_DRIVE = re.compile(r"(?<!\w)(?:nvme|m\.2|твердотельн\w*)(?!\w)", re.I)
 # NVMe часто не называют: пишут «M.2 Gen4», «PCIe» или модель, у которой другого разъёма нет
 _FAST = re.compile(r"(?<![\w.])(?:m\.?2|pci-?e|gen\s?[345](?:\.0)?(?:x4)?|9[6-9]0\s?(?:pro|evo)|9100\s?pro|sn\d{3,4}x?|nv[123])(?!\w)", re.I)
@@ -64,7 +65,7 @@ def _sizes(text: str) -> set[int]:
 
 def plain(title: str) -> str:
     """Название без «для игрового ПК»: к чему вещь подходит, а не что продают."""
-    return _MEANT.sub(" ", title)
+    return _MEANT.sub(" ", _KIND_OF.sub("", title))
 
 
 _KIT = re.compile(r"(?<!\d)([1248])\s?[xх×*]\s?(\d{1,3})(?!\d)", re.I)

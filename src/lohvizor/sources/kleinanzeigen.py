@@ -55,6 +55,8 @@ def url_for(search: Search) -> str:
     price = ""
     if sq.price_min or sq.price_max:
         price = f"preis:{int(sq.price_min or 0) or ''}:{int(sq.price_max or 0) or ''}/"
+    if search.cars and not search.city:
+        return f"{SITE}/s-autos/sortierung:neueste/{price}{slug}/k0c216"  # только раздел машин, без запчастей
     return f"{SITE}/s-sortierung:neueste/{price}{slug}/k0"
 
 
