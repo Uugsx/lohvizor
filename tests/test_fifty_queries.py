@@ -115,7 +115,7 @@ def test_latin_query(query: str, latin: str) -> None:
     assert latin_query(query) == latin
 
 
-def search(tmp_path, monkeypatch, query: str, answer) -> tuple[dict, list[str]]:
+def search(tmp_path, monkeypatch, query: str, answer, site: str = "somon") -> tuple[dict, list[str]]:
     from lohvizor.db import Db
     from tests.test_smoke import make_cfg
 
@@ -135,7 +135,7 @@ def search(tmp_path, monkeypatch, query: str, answer) -> tuple[dict, list[str]]:
     monkeypatch.setattr(sources, "fetch", fetch)
     monkeypatch.setattr(compare, "AGAIN", 0)
     cfg = make_cfg(tmp_path)
-    return compare.run(cfg, Db(cfg.db), Rates(), None, None, query, ["somon"])["markets"][0], asked
+    return compare.run(cfg, Db(cfg.db), Rates(), None, None, query, [site])["markets"][0], asked
 
 
 def car(title: str, n: int) -> Listing:
@@ -159,3 +159,8 @@ def test_lost_connection_is_asked_twice(tmp_path, monkeypatch) -> None:
         return [car("Honda Civic, 2008", 1)]
     row, asked = search(tmp_path, monkeypatch, "honda civic", answer)
     assert len(asked) == 2 and row["count"] == 1 and not row["error"] and not row["partial"]
+
+
+def test_avito_is_not_asked_twice(tmp_path, monkeypatch) -> None:
+    _, asked = search(tmp_path, monkeypatch, "хендай соната", lambda n, q: [], site="avito")
+    assert asked == ["хендай соната"]

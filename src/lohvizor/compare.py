@@ -702,7 +702,7 @@ def run(cfg: Config, db: Db, fx: Fx, fetcher: Fetcher, relay: Relay, query: str,
             found = ask(key, query)
         # Somon по «хендай соната» находит одни колпаки, а сами машины подписаны «Hyundai Sonata»
         spelled = one_name(query)
-        if spelled == query.lower():
+        if spelled == query.lower() or key == "avito":  # Avito быстро закрывается от лишних запросов, а марки по-русски понимает сам
             spelled = ""
         floor = CAR_FLOOR if whole else 0
         if spelled and key not in cut and sum(relevant(x.title, query, stop or [], accessories, made(x))
